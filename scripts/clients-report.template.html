@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModelPort · 50 轮实测 · 缓存和长流</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f6;color:#183245;font:15px/1.55 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}main{max-width:1230px;padding:32px 4vw;margin:auto}h1{font-size:clamp(25px,4vw,38px);margin:6px 0}h2{font-size:19px}small,p{color:#506677}header{color:#147269;letter-spacing:2px;font-weight:650;font-size:12px}section{padding:20px;border:1px solid #dfe6ea;background:white;margin:20px 0;border-radius:14px;overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}th,td{text-align:right;padding:11px;border-bottom:1px solid #edf1f2}th{font-weight:500;color:#5c6c7a;background:#f7f9fb}td:first-child,th:first-child{text-align:left}strong{color:#006a60}button,select{color:inherit;cursor:pointer;padding:7px 11px;border-radius:6px;border:1px solid #c3d0d7;background:white;margin:3px}button[aria-pressed=true]{background:#133f4d;color:white}#chart{height:165px;display:flex;align-items:end;gap:3px;position:relative;background:repeating-linear-gradient(0deg,#e6edf1,#e6edf1 1px,transparent 1px,transparent 25%);margin-top:20px}#chart button{display:block;flex:1;padding:0;margin:0;min-width:1px;border:0;border-radius:3px 3px 0 0;background:#128679}#chart button:hover,#chart button:focus{outline:2px solid #163d4c}#chart .special{background:#cb7129}#chart .long{background:#545ab5}#detail{min-height:30px;margin-top:8px}#grid{max-height:450px;overflow:auto}#grid th{position:sticky;top:0}.ticks{display:flex;justify-content:space-between;color:#617788;font-size:12px}.badge{color:#83440c}
+</style>
+<main><header>2026-12-26 &nbsp; / &nbsp; GPT-6.3-ASTRA &nbsp; · &nbsp; LOW</header><h1>50 轮会话中的缓存与长输出</h1>
+<p>四条本机代理路径，另附真实 GUI 直连对照。命中率按输入 Token 加权。每组包括 10 轮读文件、工具结果回传、记忆校验和两次序列输出。</p>
+<section><table><thead><tr><th>客户端与链路</th><th>正确 / 轮次</th><th>读取 / 输入 Token</th><th>命中率</th><th>工具调用</th><th>第 46 轮长流</th><th>最大收包间隔</th></tr></thead><tbody id="scores"></tbody></table></section>
+<p>代理按首末文本分片计时。GUI 直连采用首 Token 至完成的估算值，无法测量上游收包间隔。GUI 额外发送的 /compact 仅返回摘要，未计入 50 轮。长流后 GUI 在第 47 轮自动压缩。DSH 另有一次并发请求取消且无用量，不参与命中率计算。</p>
+<section><h2>逐轮命中率</h2><div id="clients"></div><div id="chart"></div><div class="ticks"><span>01</span><span>10</span><span>20</span><span>30</span><span>40</span><span>50</span></div>
+<div id="detail" aria-live="polite"></div><small>每柱为一轮。橙色为含原生压缩的轮次，代理组为第 26 轮，GUI 直连为第 47 轮。紫色为序列输出。点击或指向任一柱查看数据。极小值保留 3 像素便于选择。</small></section>
+<section><h2>原始指标</h2><select id="filter" aria-label="筛选轮次"><option value="all">所有轮次</option><option value="read">文件读取</option><option value="long">序列输出</option><option value="low">命中率低于 80%</option></select><div id="grid"><table><thead><tr><th>轮次</th><th>任务</th><th>请求</th><th>缓存读取</th><th>输入</th><th>命中率</th><th>整轮耗时</th><th>校验</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main><script>
+const data=__RESULTS__, el=id=>document.getElementById(id),num=v=>v.toLocaleString('zh-CN'),pct=v=>v.toFixed(2)+'%',sec=v=>v==null?'—':(v/1000).toFixed(2)+' s'
+const names={'DSH':'DSH · HTTP','CLI':'Codex CLI · HTTP','Pi':'Pi · HTTP','Desktop-WS':'桌面内置服务 · WS','GUI-direct':'Codex GUI · 官方直连'}
+const task={math:'计算',read:'读文件',format:'格式',long:'序列输出',memory:'项目记忆',check:'流后检查',recall:'工具记忆',start:'初始化'}
+function row(id,values){const tr=el(id).insertRow();for(const x of values) { tr.insertCell().textContent=x; }return tr}
+let active='DSH'
+function render(){
+ for(const b of el('clients').children) { b.setAttribute('aria-pressed',String(b.dataset.name===active)) }
+ const turns=data.turns.filter(t=>t[0]===active&&t[1]!=='extra')
+ el('chart').replaceChildren();el('rows').replaceChildren()
+ for(const [,n,type,ok,exact,requests,input,cached,rate,ms] of turns){
+  const b=document.createElement('button')
+  const label='第 '+n+' 轮 · '+task[type]+' · '+pct(rate)+' · '+num(cached)+' / '+num(input)+' Token · '+sec(ms)
+  b.setAttribute('aria-label',label); b.style.height='max(3px,'+rate+'%)'
+  b.className=n===data.summary[active].compaction_round?'special':type==='long'?'long':''
+  b.onfocus=b.onmouseenter=b.onclick=()=>el('detail').textContent=label
+  el('chart').append(b)
+  if(n===46) { b.onclick() }
+  const f=el('filter').value
+  if(f==='all'||f===type||(f==='low'&&rate<80)) { row('rows',[n,task[type],requests,num(cached),num(input),pct(rate),sec(ms),ok&&exact?'通过':'检查']) }
+ }
+}
+for(const [key,s] of Object.entries(data.summary)){
+ const b=document.createElement('button');b.textContent=names[key];b.dataset.name=key;b.onclick=()=>{active=key;render()};el('clients').append(b)
+ row('scores',[names[key],s.exact+' / '+s.turns,num(s.cache[0])+' / '+num(s.cache[1]),pct(s.cache[2]),s.tool_calls,sec(s.long.find(r=>r[0]===46)[1]),sec(s.max_gap_ms)])
+}
+el('filter').onchange=render;render()
+</script></html>

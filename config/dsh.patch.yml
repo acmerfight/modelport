@@ -1,0 +1,37 @@
+- id: session-title-llm
+  disabled: true
+- id: system-prompt
+  config:
+    personaSuffix: >-
+      For file tools, pass the literal path as the path argument. Keep instructions,
+      comments and location descriptions outside that argument. For a named file
+      in the working directory, pass its exact relative name. If a read fails,
+      check the path against the requested name before trying again.
+- id: llm-pi-ai
+  config:
+    providers:
+      local-codex:
+        displayName: ModelPort
+        apiKeyEnv: DSH_GATEWAY_API_KEY
+        api: openai-responses
+        baseURL: http://127.0.0.1:18741/v1
+        headers:
+          X-Local-Client: dsh
+        streamIdleTimeoutMs: 300000
+        retryPolicy:
+          mode: normal
+          maxRetries: 0
+        models:
+          - {"id":"gpt-6.3-astra","name":"GPT-6.3-Astra","contextWindow":272000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-6.2-astra","name":"GPT-6.2-Astra","contextWindow":272000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-6.2-sol","name":"GPT-6.2-Sol","contextWindow":500000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-6.1-terra","name":"GPT-6.1 Terra","contextWindow":500000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-6.1-sol","name":"GPT-6.1-Sol","contextWindow":500000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-6-astra","name":"GPT-6-Astra","contextWindow":272000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-6-sol","name":"GPT-6-Sol","contextWindow":272000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-6-luna","name":"GPT-6-Luna","contextWindow":272000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+          - {"id":"gpt-5.6-luna","name":"GPT-5.6-Luna","contextWindow":272000,"reasoningEfforts":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"input":["text","image"]}
+- id: agent-default-model
+  config:
+    provider: local-codex
+    model: gpt-6-astra

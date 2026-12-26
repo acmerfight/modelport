@@ -1,0 +1,33 @@
+{
+    "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+    "vcs": { "enabled": true, "clientKind": "git", "defaultBranch": "main", "useIgnoreFile": true },
+    "files": {
+        "includes": [
+            "src/**",
+            "scripts/**",
+            "tests/**",
+            "config/**",
+            "*.json",
+            "*.cjs",
+            "!!package-lock.json",
+            "!!**/node_modules",
+            "!!**/.local",
+            "!!audit-results"
+        ]
+    },
+    "formatter": { "indentStyle": "space", "indentWidth": 4, "lineWidth": 120 },
+    "linter": {
+        "domains": { "project": "recommended", "types": "recommended", "test": "recommended" },
+        "rules": {
+            "preset": "recommended",
+            "complexity": { "useLiteralKeys": "off" },
+            "style": { "useBlockStatements": "error" },
+            "nursery": {
+                "noFloatingPromises": "error",
+                "noMisusedPromises": "error",
+                "useExhaustiveSwitchCases": "error"
+            }
+        }
+    },
+    "yaml": { "formatter": { "enabled": false } }
+}

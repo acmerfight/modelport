@@ -1,0 +1,208 @@
+import { adjustLimit } from "./domain/concurrency.mts";
+// Round-robin by authenticated identity. Preserve FIFO within each identity.
+import { failure } from "./streaming.mjs";
+export function fairScheduler({
+    capacity = 5,
+    perUser = 2,
+    maxQueued = 48,
+    maxPerUser = 8,
+    waitMs = 20000,
+    adaptive = true,
+    prioritize = true,
+    now = () => performance.now(),
+} = {}) {
+    if (
+        ![capacity, perUser, waitMs].every((n) => Number.isSafeInteger(n) && n > 0) ||
+        ![maxQueued, maxPerUser].every((n) => Number.isSafeInteger(n) && n >= 0)
+    ) {
+        throw Error("Invalid scheduling limits");
+    }
+    const active = new Map(),
+        queues = new Map();
+    const counters = {
+        peakRunning: 0,
+        peakWaiting: 0,
+        queued: 0,
+        rejectedUser: 0,
+        rejectedGlobal: 0,
+        timedOut: 0,
+        reductions: 0,
+        recoveries: 0,
+    };
+    let running = 0,
+        waiting = 0,
+        closed = false;
+    let state = { limit: capacity, cooldown: 0, fast: 0, slow: 0 },
+        longRunning = 0,
+        wake;
+    function feedback(sample) {
+        if (!adaptive || closed) {
+            return;
+        }
+        const next = adjustLimit(state, sample, capacity, now());
+        if (next.limit < state.limit) {
+            counters.reductions++;
+        }
+        if (next.limit > state.limit) {
+            counters.recoveries++;
+        }
+        state = next;
+    }
+    // Lend reserved slots to long work after a short grace period. Age waiting
+    // jobs into normal rotation so a stream of short requests cannot starve them.
+    const grace = Math.min(1500, waitMs / 4);
+    const age = Math.min(5000, waitMs / 2);
+    function pump() {
+        clearTimeout(wake);
+        while (!closed && running < state.limit && waiting) {
+            let pick,
+                fallback,
+                delay = Infinity;
+            const time = now();
+            for (const [who, q] of queues) {
+                if ((active.get(who) ?? 0) >= perUser) {
+                    continue;
+                }
+                const head = q[0];
+                if (!head.long || time - head.at >= age) {
+                    pick = who;
+                    break;
+                }
+                if (longRunning >= Math.max(1, state.limit - 2) && time - head.at < grace) {
+                    delay = Math.min(delay, grace - (time - head.at));
+                    continue;
+                }
+                fallback ??= who;
+            }
+            pick ??= fallback;
+            if (pick === undefined) {
+                if (Number.isFinite(delay)) {
+                    wake = setTimeout(pump, Math.ceil(delay));
+                }
+                break;
+            }
+            const who = pick,
+                q = queues.get(who),
+                count = active.get(who) ?? 0;
+            const job = q.shift();
+            queues.delete(who);
+            if (q.length) {
+                queues.set(who, q);
+            }
+            waiting--;
+            running++;
+            if (job.long) {
+                longRunning++;
+            }
+            counters.peakRunning = Math.max(counters.peakRunning, running);
+            active.set(who, count + 1);
+            job.detach();
+            let released = false;
+            job.resolve((sample) => {
+                if (released) {
+                    return;
+                }
+                released = true;
+                running--;
+                if (job.long) {
+                    longRunning--;
+                }
+                feedback({ ...sample, long: job.long });
+                const left = active.get(who) - 1;
+                if (left) {
+                    active.set(who, left);
+                } else {
+                    active.delete(who);
+                }
+                pump();
+            });
+        }
+    }
+    function acquire(who, signal, heavy = false) {
+        const long = prioritize && heavy;
+        if (closed) {
+            return Promise.reject(failure("gateway_closing", 503));
+        }
+        if (signal.aborted) {
+            return Promise.reject(signal.reason);
+        }
+        const q = queues.get(who) ?? [];
+        const mustWait =
+            q.length > 0 ||
+            running >= state.limit ||
+            (long && longRunning >= Math.max(1, state.limit - 2)) ||
+            (active.get(who) ?? 0) >= perUser;
+        if (mustWait && (waiting >= maxQueued || q.length >= maxPerUser)) {
+            if (q.length >= maxPerUser) {
+                counters.rejectedUser++;
+            } else {
+                counters.rejectedGlobal++;
+            }
+            return Promise.reject(failure("gateway_busy", 429));
+        }
+        return new Promise((resolve, reject) => {
+            const cancel = (reason) => {
+                const i = q.indexOf(job);
+                if (i < 0) {
+                    return;
+                }
+                if (reason?.code === "queue_timeout") {
+                    counters.timedOut++;
+                }
+                q.splice(i, 1);
+                if (!q.length) {
+                    queues.delete(who);
+                }
+                waiting--;
+                job.detach();
+                reject(reason);
+                pump();
+            };
+            const abort = () => cancel(signal.reason);
+            const timer = setTimeout(() => cancel(failure("queue_timeout", 429)), waitMs);
+            const job = {
+                long,
+                at: now(),
+                resolve,
+                cancel,
+                detach() {
+                    clearTimeout(timer);
+                    signal.removeEventListener("abort", abort);
+                },
+            };
+            q.push(job);
+            queues.set(who, q);
+            waiting++;
+            if (mustWait) {
+                counters.queued++;
+                counters.peakWaiting = Math.max(counters.peakWaiting, waiting);
+            }
+            signal.addEventListener("abort", abort, { once: true });
+            pump();
+        });
+    }
+    return {
+        acquire,
+        status: () => ({
+            running,
+            waiting,
+            capacity,
+            limit: state.limit,
+            longRunning,
+            perUser,
+            maxQueued,
+            maxPerUser,
+            waitMs,
+            ...counters,
+        }),
+        close() {
+            closed = true;
+            clearTimeout(wake);
+            for (const q of [...queues.values()]) {
+                for (const job of [...q]) {
+                    job.cancel(failure("gateway_closing", 503));
+                }
+            }
+        },
+    };
+}

@@ -1,0 +1,12 @@
+{
+    "entry": [
+        "src/{gateway,shared,direct,dsh,client-link,monthly,media-upload,codex-local,pi-local}.mjs",
+        "scripts/*.{mjs,mts}",
+        "scripts/vscode-acceptance/extension.cjs",
+        "tests/**/*.bdd.test.mjs",
+        "dependency-cruiser.config.cjs"
+    ],
+    "project": ["{src,scripts,tests}/**/*.{mjs,mts,cjs}"],
+    "ignoreBinaries": ["codex"],
+    "ignoreDependencies": ["vscode"]
+}

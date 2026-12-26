@@ -1,0 +1,12 @@
+{
+    "name": "modelport-acceptance",
+    "publisher": "local",
+    "version": "0.0.1",
+    "engines": {
+        "vscode": "^1.120.0"
+    },
+    "main": "./extension.cjs",
+    "activationEvents": [
+        "onStartupFinished"
+    ]
+}

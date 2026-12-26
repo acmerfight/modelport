@@ -1,0 +1,902 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
+import http from "node:http";
+import { zstdDecompressSync } from "node:zlib";
+import { affinity, applyCachePartition } from "../affinity.mjs";
+import { clientParameter, errorBody, invalid, providerFailure } from "../api-errors.mjs";
+import { applyPolicy, capabilities, samplingPolicy } from "../capabilities.mjs";
+import { chatRequest, chatResponse, chatStream } from "../chat.mjs";
+import { classifyResult } from "../domain/outcome.mts";
+import { budgetFor, estimateInput, meteredModel } from "../domain/pricing.mts";
+import { fairScheduler } from "../fair-scheduler.mjs";
+import { providerHealth } from "../health.mjs";
+import { generated, meterImages } from "../image-usage.mjs";
+import { attachSocket } from "../inbound.mjs";
+import { mediaStore, uploadLimit } from "../media.mjs";
+import { messagesError, messagesRequest, messagesResponse, messagesStream } from "../messages.mjs";
+import { normalize, publicEvent, validate } from "../protocol.mjs";
+import { responseState } from "../response-state.mjs";
+import { streamWindows } from "../resume.mjs";
+import { tokenRate } from "../service/token-rate.mts";
+// Loopback Responses and Chat gateway. Never accept an upstream URL or credential.
+import { failure, idleClock, readUsage } from "../streaming.mjs";
+
+function reply(res, status, body) {
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+}
+
+export async function serveGateway({
+    token,
+    models,
+    port = 0,
+    send,
+    report = () => {},
+    idleMs = 120_000,
+    progressMs = 270_000,
+    sockets = false,
+    scheduling,
+    checkpoint,
+    expectedAccount,
+    monitor,
+    monthly,
+} = {}) {
+    if (!token || token.length < 32) {
+        throw Error("Expected a strong gateway token");
+    }
+    const catalog = new Map(models.map((m) => [m.id, m]));
+    const secret = Buffer.from("Bearer " + token);
+    const identify = (header) => {
+        header = header?.replace(/^Bearer +/i, "Bearer ");
+        const auth = Buffer.from(header ?? "");
+        if (auth.length === secret.length && timingSafeEqual(auth, secret)) {
+            return "owner";
+        }
+        return monthly?.authenticate(header) ?? null;
+    };
+    const media = mediaStore();
+    const histories = responseState();
+    const streams = streamWindows();
+    const exhausted = new Map();
+    function markExhausted(res, until) {
+        if (Number.isFinite(until)) {
+            res.setHeader("x-local-quota-backoff-ms", String(Math.max(0, Math.min(until - Date.now(), 30000))));
+        }
+        res.setHeader("x-should-retry", "false");
+        res.setHeader("x-local-quota-remaining", "0");
+    }
+    function rememberExhausted(identity, res, until) {
+        markExhausted(res, until);
+        if (!Number.isFinite(until)) {
+            return;
+        }
+        if (exhausted.size >= 1024) {
+            exhausted.delete(exhausted.keys().next().value);
+        }
+        exhausted.set(identity, Math.min(until, Date.now() + 30000));
+    }
+    const modelInfo = (m) => ({ id: m.id, object: "model", created: m.created ?? 0, owned_by: "local" });
+    const schedulingQueue = fairScheduler(scheduling);
+    const rate = scheduling?.tpm === 0 ? null : tokenRate(scheduling);
+    let inspecting = 0;
+    const health = providerHealth();
+    const scope = (identity, model) => (identity === "owner" ? model : identity + "/" + model);
+    const inFlight = monitor?.inFlight ?? new Map();
+    let active = 0,
+        authRetryAt = 0;
+    const server = http.createServer(async (req, res) => {
+        if (
+            monitor &&
+            req.method === "GET" &&
+            ["/monitor", "/monitor/data"].includes(req.url) &&
+            req.headers.host === "127.0.0.1:" + server.address()?.port &&
+            (!req.headers.origin || req.headers.origin === "http://" + req.headers.host)
+        ) {
+            return monitor.serve(req, res);
+        }
+        const id = randomBytes(12).toString("hex");
+        res.setHeader("x-local-request-id", id);
+        res.setHeader("x-request-id", id);
+        const route = req.url.split("?")[0].replace(/\/$/, "");
+        const messages = route === "/v1/messages";
+        if (messages) {
+            res.setHeader("request-id", id);
+        }
+        const fault = (status, code, param) => {
+            const result = errorBody(status, code, id, param);
+            return messages ? messagesError(status, result, id) : result;
+        };
+        const reject = (status, code, param) => reply(res, status, fault(status, code, param));
+        let identity;
+        try {
+            if (!req.headers.origin && req.headers.host === "127.0.0.1:" + server.address()?.port) {
+                identity = identify(
+                    req.headers.authorization ??
+                        (messages && req.headers["x-api-key"] ? "Bearer " + req.headers["x-api-key"] : undefined),
+                );
+            }
+        } catch {
+            return reject(503, "ledger_unavailable");
+        }
+        if (!identity) {
+            res.setHeader("www-authenticate", "Bearer");
+            return reject(401, "invalid_api_key");
+        }
+        const streamRoute = /^\/v1\/streams\/([a-f0-9]{40})$/.exec(route);
+        if (streamRoute) {
+            return streams.handle(req, res, streamRoute[1], identity, reject);
+        }
+        const member = identity !== "owner";
+        // Bind saved material to the original credential, even if a database is replaced.
+        const stateOwner = createHmac("sha256", token)
+            .update(
+                JSON.stringify([
+                    identity,
+                    req.headers.authorization?.replace(/^Bearer +/i, "") ?? req.headers["x-api-key"],
+                ]),
+            )
+            .digest("hex");
+        const upload = route === "/v1/files" || route === "/v1/audio/transcriptions";
+        const imageAPI = route === "/v1/images/generations";
+        const file = /^\/v1\/files\/(file-[0-9a-f]{40})$/.exec(route);
+        if (file && req.method === "DELETE") {
+            if (!media.remove(stateOwner, file[1])) {
+                return reject(404, "file_not_found");
+            }
+            return reply(res, 200, { id: file[1], object: "file", deleted: true });
+        }
+        const chat = route === "/v1/chat/completions",
+            compact = route === "/v1/responses/compact";
+        const detail = /^\/v1\/models\/([^/]+)$/.exec(route);
+        const method =
+            detail ||
+            route === "/v1/models" ||
+            route === "/v1/status" ||
+            route === "/v1/usage" ||
+            route === "/v1/capabilities"
+                ? "GET"
+                : upload || imageAPI || chat || messages || compact || route === "/v1/responses"
+                  ? "POST"
+                  : null;
+        if (!method) {
+            return reject(404, "unknown_endpoint");
+        }
+        if (req.method !== method) {
+            res.setHeader("allow", method);
+            return reject(405, "method_not_allowed");
+        }
+        if (route === "/v1/capabilities") {
+            return reply(res, 200, {
+                object: "list",
+                data: models.filter((m) => !member || meteredModel(m.id)).map(capabilities),
+            });
+        }
+        if (route === "/v1/usage") {
+            if (!member) {
+                return reply(res, 200, { plan: "local_owner" });
+            }
+            try {
+                return reply(res, 200, monthly.info(identity));
+            } catch {
+                return reject(503, "ledger_unavailable");
+            }
+        }
+        if (detail) {
+            if (member && !meteredModel(detail[1])) {
+                return reject(404, "unknown_model", "model");
+            }
+            const spec = catalog.get(detail[1]);
+            return spec ? reply(res, 200, modelInfo(spec)) : reject(404, "unknown_model", "model");
+        }
+        if (member && route === "/v1/status") {
+            return reject(403, "owner_only");
+        }
+        if (req.method === "GET" && route === "/v1/status") {
+            return reply(res, 200, {
+                service: "local-responses-v2",
+                pid: process.pid,
+                health: Object.fromEntries(models.map((m) => [m.id, health.status(m.id)])),
+                active,
+                scheduling: schedulingQueue.status(),
+                tokenRate: rate?.status(),
+                unpriced_models: models.filter((m) => !meteredModel(m.id)).map((m) => m.id),
+                login_retry_ms: Math.max(0, authRetryAt - Date.now()),
+                models: models.map((m) => m.id),
+            });
+        }
+        if (req.method === "GET" && route === "/v1/models") {
+            const available = member ? models.filter((m) => meteredModel(m.id)) : models;
+            return reply(res, 200, {
+                object: "list",
+                models:
+                    (member ? models.catalog?.filter((m) => meteredModel(m.slug)) : models.catalog) ??
+                    available.map((m) => ({
+                        slug: m.id,
+                        display_name: m.name || m.id,
+                        visibility: "list",
+                        context_window: m.contextWindow,
+                    })),
+                data: available.map(modelInfo),
+            });
+        }
+        const abort = new AbortController();
+        let window;
+        res.once("close", () => {
+            if (!window) {
+                abort.abort();
+            }
+        });
+        const finish = (data) => (window ? window.end(data) : res.end(data));
+        const started = Date.now();
+        const record = {
+            id,
+            endpoint: route,
+            member: member ? identity : undefined,
+            started,
+            client: ["dsh", "codex"].includes(req.headers["x-local-client"]) ? req.headers["x-local-client"] : "local",
+            // Display a stable pseudonym instead of an untrusted User-Agent string.
+            agent: createHmac("sha256", token)
+                .update(JSON.stringify([identity, req.headers["user-agent"]?.split(/[ /]/)[0]?.slice(0, 80)]))
+                .digest("hex")
+                .slice(0, 10),
+            transport: req.headers["x-local-transport"] === "ws" ? "ws" : "http",
+            model: null,
+            firstMs: null,
+            events: 0,
+            usage: null,
+        };
+        // Re-authenticate every request. During a burst of SDK retries, skip
+        // decompression, validation and SQLite debit attempts. Never cache 429.
+        if (member && exhausted.has(identity)) {
+            if (exhausted.get(identity) > Date.now()) {
+                markExhausted(res, exhausted.get(identity));
+                res.setHeader("x-local-quota-blocked", "1");
+                const row = {
+                    ...record,
+                    outcome: "402",
+                    error: "insufficient_quota",
+                    quotaBlocked: true,
+                    usageState: "not_sent",
+                    ms: 0,
+                    calls: 0,
+                    toolResults: 0,
+                };
+                monitor?.report(row);
+                report(row);
+                req.resume();
+                return reject(402, "insufficient_quota");
+            }
+            exhausted.delete(identity);
+        }
+        let release, refresh, providerOutcome, settleRate, upstreamStart;
+        // Waiting sockets remain paused. Abort the wait if the caller leaves.
+        req.once("aborted", () => abort.abort());
+        let clock,
+            finishHealth,
+            progress,
+            ledgerOpen = false;
+        const fieldContext = { chat };
+        let sequence = 0;
+        let signal = abort.signal;
+        let outcome = "failed",
+            toolResults = 0,
+            calls = 0;
+        try {
+            const limit = upload ? uploadLimit : 8 * 1024 * 1024;
+            const bytes = Number(req.headers["content-length"]);
+            if (bytes > limit) {
+                invalid("request_too_large", null, 413);
+            }
+            async function read() {
+                const chunks = [];
+                let size = 0;
+                for await (const chunk of req) {
+                    size += chunk.length;
+                    if (size > limit) {
+                        throw Object.assign(Error(), { status: 413 });
+                    }
+                    chunks.push(chunk);
+                }
+                return Buffer.concat(chunks);
+            }
+            async function parse() {
+                let body;
+                const encoding = req.headers["content-encoding"] ?? "identity";
+                if (!["identity", "zstd"].includes(encoding)) {
+                    throw failure("unsupported_encoding", 415);
+                }
+                const raw = await read();
+                try {
+                    const content =
+                        encoding === "zstd" ? zstdDecompressSync(raw, { maxOutputLength: 8 * 1024 * 1024 }) : raw;
+                    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(content));
+                } catch (e) {
+                    if (e.code === "ERR_BUFFER_TOO_LARGE") {
+                        invalid("request_too_large", null, 413);
+                    }
+                    invalid("invalid_json");
+                }
+                if (!body || typeof body !== "object" || Array.isArray(body)) {
+                    invalid("invalid_json");
+                }
+                return body;
+            }
+            // Inspect only small, size-declared JSON. Keep large/unknown request streams paused.
+            let body;
+            if (
+                !upload &&
+                bytes <= 65536 &&
+                (req.headers["content-encoding"] ?? "identity") === "identity" &&
+                inspecting < 48
+            ) {
+                inspecting++;
+                try {
+                    body = await parse();
+                } finally {
+                    inspecting--;
+                }
+            }
+            record.heavy =
+                upload ||
+                imageAPI ||
+                compact ||
+                bytes > 65536 ||
+                (body?.max_output_tokens ?? body?.max_completion_tokens ?? body?.max_tokens ?? 0) > 1024;
+            const queued = Date.now();
+            release = await schedulingQueue.acquire(identity, signal, record.heavy);
+            record.queueMs = Date.now() - queued;
+            res.setHeader("x-local-queue-ms", String(record.queueMs));
+            active++;
+            inFlight.set(record.id, record);
+            signal.throwIfAborted();
+            if (member) {
+                try {
+                    monthly.checkActive(identity);
+                } catch (e) {
+                    if (e.code === "insufficient_quota") {
+                        rememberExhausted(identity, res, e.until);
+                    }
+                    if (!e.status) {
+                        throw failure("ledger_unavailable", 503);
+                    }
+                    throw e;
+                }
+            }
+            const allowMedia = () => {
+                if (member) {
+                    try {
+                        monthly.checkActive(identity);
+                    } catch (error) {
+                        if (!error.status) {
+                            throw failure("ledger_unavailable", 503);
+                        }
+                        if (error.code === "insufficient_quota") {
+                            rememberExhausted(identity, res, error.until);
+                        }
+                        throw error;
+                    }
+                }
+            };
+            if (upload) {
+                allowMedia();
+                const data = await media.upload(
+                    stateOwner,
+                    req,
+                    await read(),
+                    route.endsWith("transcriptions"),
+                    signal,
+                );
+                outcome = "processed";
+                reply(res, 200, data);
+                return;
+            }
+            body ??= await parse();
+            if (imageAPI) {
+                if (typeof body.prompt !== "string" || !body.prompt.trim()) {
+                    invalid("invalid_value", "prompt");
+                }
+                for (const k of Object.keys(body)) {
+                    if (!["model", "prompt", "size", "quality", "n", "response_format", "output_format"].includes(k)) {
+                        invalid("unsupported_parameter", k);
+                    }
+                }
+                if ((body.n ?? 1) !== 1 || !["b64_json", undefined].includes(body.response_format)) {
+                    invalid("unsupported_parameter");
+                }
+                const tool = { type: "image_generation" };
+                for (const k of ["size", "quality", "output_format"]) {
+                    if (body[k] != null) {
+                        tool[k] = body[k];
+                    }
+                }
+                body = {
+                    model: body.model ?? "gpt-6.3-astra",
+                    reasoning: { effort: "low" },
+                    input: body.prompt,
+                    tools: [tool],
+                    tool_choice: { type: "image_generation" },
+                };
+            }
+            if (!catalog.has(body.model)) {
+                invalid("unknown_model", "model");
+            }
+            await media.expand(
+                body,
+                chat ? "chat" : messages ? "messages" : "responses",
+                stateOwner,
+                signal,
+                allowMedia,
+                record,
+            );
+            signal.throwIfAborted();
+            if (record.media) {
+                res.setHeader("x-local-media-frames", String(record.media.frames));
+                res.setHeader("x-local-media-segments", String(record.media.segments));
+            }
+            const base = { id: "chatcmpl-" + id, created: Math.floor(started / 1000), model: body.model };
+            const convert =
+                messages && body.stream
+                    ? messagesStream(base)
+                    : chat && body.stream
+                      ? chatStream(base, body.stream_options?.include_usage)
+                      : null;
+            fieldContext.legacy = body.max_tokens != null;
+            if (chat) {
+                body = chatRequest(body);
+            }
+            if (messages) {
+                body = messagesRequest(body);
+            }
+            const policy = samplingPolicy(body, req.headers, route);
+            const omitted = [
+                ...applyPolicy(body, catalog.get(body.model), policy),
+                ...validate(body, req.headers["x-local-strict"] === "true", compact),
+            ];
+            if (omitted.length) {
+                record.omitted = omitted;
+                res.setHeader("x-local-omitted-params", omitted.join(","));
+            }
+            const previous = body.previous_response_id;
+            const resumed = histories.resume(body, stateOwner);
+            if (
+                record.client === "local" &&
+                Array.isArray(body.input) &&
+                body.input.some((i) => i?.type === "additional_tools")
+            ) {
+                record.client = "codex";
+            }
+            const key = resumed ?? affinity(body, req.headers, record.client, member ? identity : null, token);
+            const request = normalize(body, catalog, key.automatic ? undefined : key.id);
+            fieldContext.prefixed = !!request.syntheticPrefix;
+            applyCachePartition(request, key);
+            res.setHeader("x-local-cache-source", resumed ? "previous_response_id" : key.source);
+            record.autoCache = !!key.automatic;
+            record.noSessionHint = !resumed && (!!key.automatic || key.source === "independent");
+            if (expectedAccount) {
+                request.expectedAccount = expectedAccount;
+            }
+            record.effort = request.body.reasoning?.effort;
+            if (compact) {
+                request.body.input.push({ type: "compaction_trigger" });
+            }
+            record.model = request.body.model;
+            record.affinity = resumed ? "previous_response_id" : key.source;
+            record.session = key.id.slice(0, 8);
+            if (expectedAccount && Date.now() < authRetryAt) {
+                throw failure("upstream_authentication_failed", 503);
+            }
+            finishHealth = health.start(scope(identity, record.model));
+            const estimate = estimateInput(request.body);
+            const predicted = estimate.tokens + Math.min(4096, request.body.max_output_tokens ?? 1024);
+            settleRate = rate?.reserve(identity, predicted);
+            if (member) {
+                try {
+                    const image =
+                        body.tools?.some((t) => t.type === "image_generation") ||
+                        request.body.input.some(
+                            (i) => i.type === "additional_tools" && i.tools?.some((t) => t.type === "image_generation"),
+                        );
+                    const hold = monthly.begin(identity, id, record.model, {
+                        image,
+                        budget: budgetFor(request.body, image, estimate.budget),
+                        idempotencyKey: req.headers["idempotency-key"],
+                    });
+                    ledgerOpen = true;
+                    record.reservedPoints = hold.reserve / 1e6;
+                    request.body.max_output_tokens = hold.limit;
+                    res.setHeader("x-local-output-limit", String(hold.limit));
+                    refresh = setInterval(() => {
+                        try {
+                            if (monthly.refresh(id)) {
+                                return;
+                            }
+                        } catch {}
+                        abort.abort(failure("ledger_unavailable", 503));
+                    }, 30000);
+                    refresh.unref();
+                } catch (e) {
+                    if (!e.status) {
+                        throw failure("ledger_unavailable", 503);
+                    }
+                    // A depleted prepaid entitlement cannot be retried like a transient rate limit.
+                    if (e.code === "insufficient_quota") {
+                        rememberExhausted(identity, res, e.until);
+                        throw failure("insufficient_quota", 402);
+                    }
+                    throw e;
+                }
+            }
+            clock = idleClock(idleMs, abort.signal);
+            progress = idleClock(progressMs, clock.signal, "upstream_no_progress");
+            signal = progress.signal;
+            toolResults = request.body.input.filter((i) =>
+                ["function_call_output", "custom_tool_call_output", "tool_search_output"].includes(i.type),
+            ).length;
+            const touch = () => {
+                record.lastByteAt = Date.now();
+                clock.touch();
+            };
+            upstreamStart = Date.now() - started;
+            providerOutcome = "running";
+            const events = await send(request, signal, touch, (h) => {
+                for (const k of ["retry-after", "retry-after-ms"]) {
+                    const v = h.get(k);
+                    if (
+                        v &&
+                        v.length <= 64 &&
+                        (/^\d+(\.\d+)?$/.test(v) || (k === "retry-after" && Number.isFinite(Date.parse(v))))
+                    ) {
+                        res.setHeader(k, v);
+                    }
+                }
+            });
+            if (body.stream) {
+                // Allow a real upstream status until the first SSE event is committed.
+                res.setHeader("content-type", "text/event-stream");
+                res.setHeader("cache-control", "no-store");
+                res.setHeader("x-accel-buffering", "no");
+            }
+            const write = async (data) => {
+                if (!res.headersSent && !res.destroyed && req.headers["x-local-recovery"] === "v1") {
+                    window = streams.open(identity, res, abort, record, signal);
+                }
+                if (window) {
+                    return window.write(data);
+                }
+                if (!res.write(data)) {
+                    await once(res, "drain", { signal });
+                }
+            };
+            const finishedItems = [];
+            for await (const e of events) {
+                if (typeof e?.type !== "string" || !/^[-a-zA-Z0-9_.]+$/.test(e.type)) {
+                    throw failure("invalid_upstream_event");
+                }
+                signal.throwIfAborted();
+                clock.touch();
+                if (!publicEvent(e.type)) {
+                    continue;
+                }
+                if (
+                    e.type?.endsWith(".delta") ||
+                    (e.type === "response.image_generation_call.partial_image" &&
+                        typeof e.partial_image_b64 === "string" &&
+                        e.partial_image_b64.length > 0) ||
+                    e.type === "response.output_item.done" ||
+                    e.type === "response.completed"
+                ) {
+                    progress.touch();
+                    record.maxProgressGapMs = Math.max(
+                        record.maxProgressGapMs ?? 0,
+                        Date.now() - (record.lastProgressAt ?? started),
+                    );
+                    record.lastProgressAt = Date.now();
+                    record.firstProgressMs ??= record.lastProgressAt - started;
+                }
+                record.events++;
+                record.firstMs ??= Date.now() - started;
+                record.lastAt = Date.now();
+                if (e.type === "response.output_text.delta" && e.delta) {
+                    record.firstTextMs ??= Date.now() - started;
+                }
+                if (e.type === "response.output_item.done" && e.item) {
+                    finishedItems.push(e.item);
+                }
+                const incomplete = e.type === "response.incomplete";
+                const terminal = e.type === "response.completed" || incomplete;
+                if (["response.failed", "error", "response.cancelled"].includes(e.type)) {
+                    throw providerFailure(e);
+                }
+                if (terminal) {
+                    const r = e.response;
+                    if (!r || (r.status && r.status !== (incomplete ? "incomplete" : "completed"))) {
+                        throw failure("invalid_terminal_response");
+                    }
+                    if (!r.output?.length) {
+                        r.output = finishedItems;
+                    }
+                    if (!Array.isArray(r.output)) {
+                        throw failure("invalid_terminal_response");
+                    }
+                    providerOutcome = incomplete ? "incomplete" : "completed";
+                    // A completed image can precede a truncated text response.
+                    // Intermediate snapshots are not settled costs, even when all counts are present.
+                    record.usage = meterImages(r, readUsage(r.usage ?? e.usage));
+                    if (record.usage?.images && !res.headersSent) {
+                        res.setHeader("x-local-generated-images", String(record.usage.images));
+                        if (record.usage.imageTokens) {
+                            res.setHeader("x-local-image-tokens", String(record.usage.imageTokens));
+                        }
+                    }
+                    r.status = incomplete ? "incomplete" : "completed";
+                    if (incomplete) {
+                        r.error = null;
+                        record.incompleteReason = ["max_output_tokens", "content_filter"].includes(
+                            r.incomplete_details?.reason,
+                        )
+                            ? r.incomplete_details.reason
+                            : "unknown";
+                    }
+                    calls = r.output.filter((i) => ["function_call", "custom_tool_call"].includes(i.type)).length;
+                    if (compact) {
+                        if (incomplete || !r.output.some((i) => i.type === "compaction" && i.encrypted_content)) {
+                            throw failure("missing_compaction");
+                        }
+                        reply(res, 200, {
+                            id: r.id,
+                            object: "response.compaction",
+                            created_at: r.created_at ?? base.created,
+                            output: r.output,
+                            usage: r.usage,
+                        });
+                        outcome = "completed";
+                        return;
+                    }
+                    if (body.store === true && !incomplete) {
+                        try {
+                            histories.remember(body, key, r, stateOwner);
+                            r.store = true;
+                        } catch (error) {
+                            // Failure to keep a volatile copy must not discard completed output.
+                            r.store = false;
+                            record.storeWarning =
+                                error.code === "stored_response_too_large" ? error.code : "history_unavailable";
+                            if (!res.headersSent) {
+                                res.setHeader("x-local-store-warning", record.storeWarning);
+                            }
+                        }
+                    }
+                }
+                if (!chat && e.response) {
+                    if (previous) {
+                        e.response.previous_response_id = previous;
+                    }
+                    if (body.store === true && !incomplete && !terminal) {
+                        e.response.store = false;
+                    }
+                }
+                if (body.stream) {
+                    if (messages) {
+                        for (const chunk of convert(e)) {
+                            await write("event: " + chunk.type + "\ndata: " + JSON.stringify(chunk) + "\n\n");
+                        }
+                    } else if (chat) {
+                        for (const chunk of convert(e)) {
+                            await write("data: " + JSON.stringify(chunk) + "\n\n");
+                        }
+                    } else {
+                        await write(
+                            "event: " +
+                                e.type +
+                                "\ndata: " +
+                                JSON.stringify({ ...e, sequence_number: sequence++ }) +
+                                "\n\n",
+                        );
+                    }
+                }
+                if (terminal) {
+                    if (imageAPI) {
+                        const data = generated(e.response.output).map((i) => ({ b64_json: i.result }));
+                        if (!data.length) {
+                            throw failure("missing_generated_image");
+                        }
+                        const usage = e.response.tool_usage?.image_gen ?? e.response.tool_usage?.image_generation;
+                        reply(res, 200, { created: base.created, data, usage, parent_usage: e.response.usage });
+                    } else if (body.stream) {
+                        finish(messages ? "" : "data: [DONE]\n\n");
+                    } else {
+                        reply(
+                            res,
+                            200,
+                            messages
+                                ? messagesResponse(e.response, base)
+                                : chat
+                                  ? chatResponse(e.response, base)
+                                  : e.response,
+                        );
+                    }
+                    outcome = incomplete ? "incomplete" : "completed";
+                    return;
+                }
+            }
+            throw failure("upstream_stream_closed");
+        } catch (err) {
+            if (!req.complete && !req.destroyed) {
+                req.resume();
+            }
+            const error = signal.aborted ? signal.reason : err;
+            let status =
+                Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
+            let code =
+                abort.signal.aborted && error?.code !== "ledger_unavailable"
+                    ? "client_cancelled"
+                    : failure(
+                          error?.code ??
+                              error?.cause?.code ??
+                              (status === 400
+                                  ? "invalid_request"
+                                  : status === 413
+                                    ? "request_too_large"
+                                    : "upstream_error"),
+                      ).code;
+            if (clock && (status === 401 || status === 403)) {
+                status = 502;
+                code = "upstream_authentication_failed";
+            }
+            if (code === "upstream_authentication_failed" || code === "account_changed") {
+                providerOutcome = "skipped";
+                if (expectedAccount && clock && code === "upstream_authentication_failed" && error?.status !== 403) {
+                    authRetryAt = Date.now() + 15000;
+                }
+            }
+            if (["provider_circuit_open", "token_rate_limited"].includes(code) && !res.headersSent) {
+                res.setHeader("retry-after", String(error.wait));
+            }
+            if (
+                !res.headersSent &&
+                [
+                    "duplicate_image_request",
+                    "duplicate_request",
+                    "request_exceeds_balance",
+                    "file_not_found",
+                    "previous_response_not_found",
+                ].includes(code)
+            ) {
+                res.setHeader("x-should-retry", "false");
+            }
+            if (!res.headersSent && status === 429 && !res.hasHeader("retry-after")) {
+                res.setHeader("retry-after", "2");
+            }
+            record.error = code;
+            outcome = abort.signal.aborted ? "cancelled" : String(status);
+            if (!res.destroyed || window) {
+                const param = clientParameter(error?.param, { ...fieldContext, fromUpstream: !!clock });
+                if (
+                    !res.headersSent &&
+                    [
+                        "insufficient_quota",
+                        "upstream_authentication_failed",
+                        "account_changed",
+                        "subscription_expired",
+                    ].includes(code)
+                ) {
+                    res.setHeader("x-should-retry", "false");
+                }
+                const result = fault(status, code, param);
+                if (!res.headersSent) {
+                    reply(res, status, result);
+                } else if (messages) {
+                    finish("event: error\ndata: " + JSON.stringify(result) + "\n\n");
+                } else if (chat) {
+                    finish("data: " + JSON.stringify(result) + "\n\n");
+                } else {
+                    finish(
+                        "event: error\ndata: " +
+                            JSON.stringify({ ...result.error, type: "error", sequence_number: sequence }) +
+                            "\n\n",
+                    );
+                }
+            }
+        } finally {
+            progress?.stop();
+            clock?.stop();
+            clearInterval(refresh);
+            finishHealth?.(providerOutcome === "running" ? outcome : (providerOutcome ?? "skipped"));
+            const { completed, overload, free, tokens, usageState } = classifyResult({
+                provider: providerOutcome,
+                status: outcome,
+                attempted: !!clock,
+                dispatched: upstreamStart != null,
+                events: record.events,
+                error: record.error,
+                usage: record.usage,
+            });
+            settleRate?.(tokens);
+            if (release) {
+                active--;
+                release({ overload, completed, ttft: record.firstTextMs - upstreamStart });
+            } else {
+                record.queueMs = Date.now() - started;
+            }
+            inFlight.delete(record.id);
+            if (ledgerOpen) {
+                try {
+                    record.points = monthly.settle(id, record.usage, free);
+                    if (record.points == null) {
+                        record.billingPending = true;
+                    }
+                } catch {
+                    record.billingPending = true;
+                    monthly.retrySettlement?.(id, record.usage, free);
+                    console.error("Monthly usage pending", id);
+                }
+            }
+            const row = {
+                ...record,
+                outcome,
+                calls,
+                toolResults,
+                usageState,
+                ms: Date.now() - started,
+                maxProgressGapMs: Math.max(
+                    record.maxProgressGapMs ?? 0,
+                    Date.now() - (record.lastProgressAt ?? started),
+                ),
+            };
+            monitor?.report(row);
+            report(row);
+        }
+    });
+    const closeSockets = sockets
+        ? attachSocket(server, (header) => {
+              try {
+                  return identify(header);
+              } catch {
+                  return false;
+              }
+          })
+        : null;
+    server.requestTimeout = 30000;
+    server.headersTimeout = 5000;
+    server.listen(port, "127.0.0.1");
+    await once(server, "listening");
+    if (checkpoint) {
+        try {
+            const saved = checkpoint.take();
+            if (saved) {
+                histories.restore(saved.histories);
+                media.restore(saved.files);
+            }
+        } catch {
+            console.error("Restart state unavailable. Re-send context and attachments.");
+        }
+    }
+    let closed = false;
+    monitor?.attach("http://127.0.0.1:" + server.address().port);
+    return {
+        models,
+        url: "http://127.0.0.1:" + server.address().port + "/v1",
+        close() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            schedulingQueue.close();
+            rate?.close();
+            if (checkpoint) {
+                try {
+                    checkpoint.save({ histories: histories.exportState(), files: media.exportState() });
+                } catch {
+                    console.error("Could not save restart state");
+                }
+            }
+            media.close();
+            streams.close();
+            exhausted.clear();
+            histories.clear();
+            closeSockets?.();
+            server.close();
+            server.closeAllConnections();
+        },
+    };
+}

@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>ModelPort · DSH · 50 轮对话实测</title>
+<style>
+*{box-sizing:border-box}body{font:14px/1.55 -apple-system,"PingFang SC",sans-serif;color:#192e42;background:#f3f6f8;margin:0;font-variant-numeric:tabular-nums}
+main{width:min(1150px,94%);margin:32px auto}h1{font-size:28px;margin:4px 0 0;letter-spacing:-.5px}h2{margin:0;font-size:18px}
+p,small{color:#506679}small{font-size:13px}.label{color:#076a67;font-weight:650;letter-spacing:1.3px}
+.line{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+section,.card{border:1px solid #dae4e7;border-radius:14px;padding:18px;background:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}
+strong{font-size:28px;display:block;margin:4px 0}.teal{color:#006961}
+select{font:inherit;padding:6px 12px;color:inherit;border-radius:8px;background:white;border:1px solid #c2d2dd}
+.scroll{overflow:auto;max-height:62vh}table{border-spacing:0;width:100%;white-space:nowrap}
+td,th{text-align:right;padding:10px;border-bottom:1px solid #edf1f2}
+th{position:sticky;top:0;background:#e9eff4;font-weight:550;font-size:13px;z-index:1}
+td:nth-child(2),th:nth-child(2){text-align:left}
+tbody tr:hover{background:#f5f8fa}
+.bar{display:inline-block;width:78px;height:7px;background:#e3e8ee;border-radius:2px;overflow:hidden;vertical-align:middle;margin-right:8px}
+.bar i{display:block;background:#0b847c;height:100%}.warn{color:#a34612;font-weight:600}.note{margin:12px 0 0}
+@media(max-width:550px){.grid{grid-template-columns:1fr 1fr}.card,section{padding:12px}strong{font-size:23px}}
+</style>
+<main>
+<div class="label">DSH &nbsp; / &nbsp; 本地测试记录</div>
+<div class="line"><h1>50 轮对话的缓存与响应时间</h1><small>gpt-6-luna · low · 单会话 · headless</small></div>
+<div class="grid" id="cards"></div>
+<section>
+<div class="line"><h2>逐轮明细</h2>
+<select id="filter" aria-label="选择轮次"><option value="all">全部轮次</option><option value="warm">排除首轮</option><option value="read">读取文件</option><option value="long">长输出</option><option value="next">长输出的下一轮</option><option value="recall">跨轮回忆</option></select></div>
+<p id="subset"></p>
+<div class="scroll"><table>
+<thead><tr><th>轮次</th><th>任务</th><th>请求</th><th>输入</th><th>未缓存</th><th>缓存占比</th><th>输出</th><th>最长请求</th><th>最大间隔</th><th>校验</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<p class="note">输入和输出以 token 计。最长请求为单次网关请求耗时，最大间隔包含首包等待。网关在连续 120 秒未收到上游数据时超时。长输出按数字顺序逐项校验。</p>
+</section>
+<p id="extra"></p><p>本页只统计与 DSH 主会话记录逐条匹配的模型响应。缓存占比按输入 token 加权，工具调用轮包含工具结果回传后的请求。测试使用合成数据，未读取个人工作区。</p>
+</main>
+<script>
+const {s,rounds}=/*RUN_DATA*/null
+const el=id=>document.getElementById(id), num=n=>n.toLocaleString('zh-CN'),sec=n=>(n/1000).toFixed(2)+' s'
+const c=s.counts
+for(const [a,b,h] of [['完成轮次',c.completed+' / '+c.turns,c.exact+' 轮内容匹配'],['缓存占比',(100*s.all.cached/s.all.input).toFixed(2)+'%',num(s.all.cached)+' / '+num(s.all.input)],['工具成功',c.toolResults+' / '+c.toolCalls.length,'本地只读文件'],['最长请求',sec(s.maxMs),'最大间隔 '+sec(s.maxGapMs)],['首事件中位数',sec(s.firstMs.p50),'P95 为 '+sec(s.firstMs.p95)]]){
+ const box=document.createElement('div');box.className='card'
+ box.append(a);for(const [tag,val] of [['strong',b],['small',h]]){const p=document.createElement(tag);p.textContent=val;box.append(p)}el('cards').append(box)
+}
+el('extra').textContent='网关共记录 '+c.totalRequests+' 次请求，匹配主会话 '+c.matched+' 次。'+c.other.map(([t,status,code])=>'第 '+t+' 轮另有一条记录 '+(code||status)+'。').join('')
+const labels={start:'初始代号',math:'减法',count:'加法',format:'编码',sort:'排序',extract:'提取',read:'读取文件',memory:'回忆初始代号',recall:'回忆文件内容',long:'长输出'}
+function render(){
+ const f=el('filter').value
+ const data=rounds.filter((t,i)=>f==='all'||f===t.kind||(f==='warm'&&i>0)||(f==='next'&&rounds[i-1]?.kind==='long')||(f==='recall'&&t.kind==='memory'))
+ const sum=k=>data.reduce((a,t)=>a+t[k],0)
+ el('subset').textContent=data.length+' 轮 · '+sum('requests')+' 次主对话请求 · 缓存 '+num(sum('cached'))+' / '+num(sum('input'))+'（'+(100*sum('cached')/sum('input')).toFixed(2)+'%）'
+ const body=el('rows');body.replaceChildren()
+ for(const t of data){
+  const tr=body.insertRow()
+  for(const value of [t.turn,labels[t.kind],t.requests,num(t.input),num(t.uncached)]) { tr.insertCell().textContent=value }
+  const td=tr.insertCell(),bar=document.createElement('span'),i=document.createElement('i')
+  bar.className='bar';i.style.width=t.pct+'%';bar.append(i);td.append(bar,t.pct==null?'—':(100*t.cached/t.input).toFixed(2)+'%')
+  tr.insertCell().textContent=num(t.output);const time=tr.insertCell();time.textContent=sec(t.maxMs);if(t.maxMs>=120000) { time.className='teal' }
+  tr.insertCell().textContent=sec(t.maxGap)
+  const ok=tr.insertCell();ok.textContent=t.exact?'通过':'需核对';ok.className=t.exact?'teal':'warn'
+ }
+}
+el('filter').onchange=render;render()
+</script></html>

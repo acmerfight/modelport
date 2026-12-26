@@ -1,0 +1,80 @@
+import { randomBytes } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { currentAccount, post } from "./direct.mjs";
+import { serveGateway } from "./http/server.mjs";
+import { createMonitor } from "./monitor.mjs";
+import { restartState } from "./restart-state.mjs";
+import { openMonthly } from "./service/monthly.mjs";
+export const portNumber = 18741;
+export const sharedUrl = "http://127.0.0.1:" + portNumber + "/v1";
+
+import { dshPatch, loadModels } from "./models.mjs";
+export const newToken = () => "local-" + randomBytes(32).toString("hex");
+const base = new URL("../.local/", import.meta.url);
+export function localToken() {
+    mkdirSync(base, { recursive: true, mode: 0o700 });
+    const path = new URL("dsh.token", base);
+    try {
+        writeFileSync(path, newToken() + "\n", { mode: 0o600, flag: "wx" });
+    } catch (err) {
+        if (err.code !== "EEXIST") {
+            throw err;
+        }
+    }
+    const st = lstatSync(path);
+    if (!st.isFile() || st.uid !== process.getuid() || st.mode & 0o077) {
+        throw Error("Private gateway token requires a user-owned 0600 file");
+    }
+    const token = readFileSync(path, "utf8").trim();
+    if (!/^local-[a-f0-9]{64}$/.test(token)) {
+        throw Error("Invalid local gateway credential");
+    }
+    return token;
+}
+
+export async function startGateway(options = {}) {
+    const { token, expectedAccount, checkpointPath, send = post } = options;
+    if (!token || token.length < 32) {
+        throw Error("Expected a strong gateway token");
+    }
+    const models = options.models ?? (await loadModels());
+    const checkpoint = checkpointPath ? restartState(checkpointPath, token, expectedAccount) : null;
+    return serveGateway({ ...options, models, send, checkpoint });
+}
+if (import.meta.main) {
+    process.umask(0o077);
+    const token = localToken();
+    const pin = new URL("account.sha256", base);
+    const expectedAccount = currentAccount();
+    try {
+        writeFileSync(pin, expectedAccount, { flag: "wx", mode: 0o600 });
+    } catch (e) {
+        if (e.code !== "EEXIST") {
+            throw e;
+        }
+    }
+    if (readFileSync(pin, "utf8") !== expectedAccount) {
+        throw Error("Account changed. Restore the bound login before starting this gateway.");
+    }
+    const monitor = createMonitor(fileURLToPath(base));
+    const monthly = await openMonthly();
+    const gateway = await startGateway({
+        token,
+        port: portNumber,
+        checkpointPath:
+            process.env.LOCAL_RESTART_STATE === "1" ? fileURLToPath(new URL("restart-state.bin", base)) : undefined,
+        monitor,
+        expectedAccount,
+        sockets: true,
+        monthly,
+    });
+    writeFileSync(new URL("dsh.patch.yml", base), dshPatch(gateway.models, gateway.url));
+    console.log("ModelPort", gateway.url, gateway.models.length, "models");
+    const stop = () => {
+        gateway.close();
+        process.exitCode = 0;
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+}

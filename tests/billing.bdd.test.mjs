@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { localRequire as require } from "../src/dependencies.mjs";
+import { newToken, startGateway } from "../src/gateway.mjs";
+import { openMonthly } from "../src/monthly.mjs";
+import { failure } from "../src/streaming.mjs";
+import { scenario } from "./support/scenario.mjs";
+
+const model = "gpt-6.3-astra";
+const usage = {
+    input_tokens: 1000,
+    input_tokens_details: { cached_tokens: 500 },
+    output_tokens: 50,
+    total_tokens: 1050,
+    output_tokens_details: { reasoning_tokens: 20 },
+};
+
+async function fixture(t) {
+    const db = await openMonthly(":memory:");
+    const owner = newToken(),
+        a = db.issue("alice"),
+        b = db.issue("bob"),
+        sent = [];
+    const gw = await startGateway({
+        monthly: db,
+        token: owner,
+        models: [{ id: model, lite: true, levels: ["low"] }, { id: "unpriced" }],
+        sockets: true,
+        async *send(req) {
+            sent.push(req.body);
+            const txt = req.body.input.at(-1).content?.[0]?.text;
+            if (txt === "busy") {
+                throw failure("rate_limited", 429);
+            }
+            if (txt === "missing") {
+                return;
+            }
+            const compact = req.body.input.at(-1).type === "compaction_trigger";
+            const item = compact
+                ? { type: "compaction", encrypted_content: "opaque" }
+                : { type: "message", role: "assistant", content: [{ type: "output_text", text: "hi" }] };
+            yield {
+                type: "response.completed",
+                response: { id: "resp_" + sent.length, status: "completed", output: [item], usage },
+            };
+        },
+    });
+    t.after(() => {
+        gw.close();
+        db.close();
+    });
+    const call = (key, path, body) =>
+        fetch(gw.url + path, {
+            headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+            method: body ? "POST" : "GET",
+            body: body ? JSON.stringify({ model, ...body }) : undefined,
+        });
+    return { db, gw, sent, owner, a, b, call };
+}
+scenario(
+    "Given two subscribers and the owner, When each uses the gateway, Then charges and available models respect each identity",
+    async (t) => {
+        const { db, sent, owner, a, b, call } = await fixture(t);
+        const input = { input: "hello", prompt_cache_key: "same", store: true };
+        assert.equal((await call(a.key, "/responses", input)).status, 200);
+        assert.equal((await call(b.key, "/responses", { ...input, previous_response_id: "resp_1" })).status, 400);
+        assert.equal((await call(b.key, "/responses", input)).status, 200);
+        assert.notEqual(sent[0].prompt_cache_key, sent[1].prompt_cache_key);
+        assert.equal((await call(a.key, "/responses/compact", { input: "test" })).status, 200);
+        const stream = await call(a.key, "/chat/completions", {
+            messages: [{ role: "user", content: "test" }],
+            stream: true,
+        });
+        assert.match(await stream.text(), /DONE/);
+        assert.equal((await (await call(a.key, "/usage")).json()).used_points, 1.86);
+        assert.equal(db.info(b.id).used_points, 0.62);
+        assert.equal((await call(a.key, "/status")).status, 403);
+        assert.equal((await (await call(a.key, "/models")).json()).data.length, 1);
+        assert.equal((await (await call(owner, "/models")).json()).data.length, 2);
+        assert.equal((await (await call(owner, "/usage")).json()).plan, "local_owner");
+        db.revoke("alice");
+        assert.equal((await call(a.key, "/usage")).status, 401);
+    },
+);
+scenario(
+    "Given rejections and missing usage, When the subscriber exhausts the plan, Then unmeasured work stays pending and retries stop",
+    async (t) => {
+        const { db, a, call, sent } = await fixture(t);
+        const run = (input) => call(a.key, "/responses", { input });
+        assert.equal((await run("busy")).status, 429);
+        assert.equal((await run("missing")).status, 502);
+        assert.equal(db.info(a.id).pending, 1);
+        assert.equal(db.info(a.id).used_points, 0);
+        db.begin(a.id, "limit", model);
+        db.settle("limit", { input: 0, cached: 0, output: 250000 });
+        const r = await run("blocked");
+        assert.equal(r.status, 402);
+        assert.equal(r.headers.get("x-local-quota-remaining"), "0");
+        assert.equal(r.headers.get("x-should-retry"), "false");
+        assert.equal((await r.json()).error.code, "insufficient_quota");
+        assert.equal((await run("repeat")).headers.get("x-local-quota-blocked"), "1");
+        assert.equal((await call(a.key, "/usage")).status, 200);
+        assert.equal(sent.length, 2);
+    },
+);
+scenario(
+    "Given a subscriber WebSocket, When a warmup and a turn precede revocation, Then only the turn is charged and further use is blocked",
+    async (t) => {
+        const { db, a, gw } = await fixture(t);
+        const WS = require("ws");
+        const sock = new WS(gw.url.replace("http:", "ws:") + "/responses", {
+            headers: { authorization: "Bearer " + a.key },
+        });
+        t.after(() => sock.terminate());
+        await once(sock, "open");
+        const turn = (generate) =>
+            new Promise((resolve) => {
+                const cb = (raw) => {
+                    const e = JSON.parse(raw.toString());
+                    if (["response.completed", "error"].includes(e.type)) {
+                        sock.off("message", cb);
+                        resolve(e);
+                    }
+                };
+                sock.on("message", cb);
+                sock.send(
+                    JSON.stringify({
+                        type: "response.create",
+                        model,
+                        input: [{ role: "user", content: "test" }],
+                        ...(generate ? {} : { generate: false }),
+                    }),
+                );
+            });
+        await turn(false);
+        assert.equal(db.info(a.id).used_points, 0);
+        assert.equal((await turn(true)).type, "response.completed");
+        assert.equal(db.info(a.id).used_points, 0.62);
+        db.revoke("alice");
+        assert.equal((await turn(true)).status, 401);
+    },
+);
