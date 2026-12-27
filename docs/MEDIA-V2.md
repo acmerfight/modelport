@@ -17,7 +17,7 @@ DSH 属于 P0。使用独立月套餐时通过 5 轮，重启后用本机所有�
 账号和地址配置见[接入说明](API.md)。网关只监听本机。客户端支持内嵌输入时，直接发送附件字节。若客户端只会发送文本，在能访问原始文件的一端运行上传命令。
 
 ```sh
-node media-upload.mjs ./meeting.mp4 ./voice.wav
+node media-upload.mts ./meeting.mp4 ./voice.wav
 ```
 
 默认使用本机所有者 Key。套餐用户要同时提供环境变量 `MEDIA_BASE_URL` 和 `MEDIA_API_KEY`，与目标 Agent 使用同一地址和 Key。逐行复制命令输出的 `[[media:file-…]]` 引用到用户消息中。这个文本标记是网关扩展。仅向 Agent 输入一个文件路径无法触发代理读取磁盘。
@@ -74,11 +74,11 @@ node media-upload.mjs ./meeting.mp4 ./voice.wav
 
 ```sh
 npm test
-node scripts/verify-multimodal.mjs
-node scripts/verify-media-edge.mjs
-node scripts/verify-media-billing.mjs
+node scripts/verify-multimodal.mts
+node scripts/verify-media-edge.mts
+node scripts/verify-media-billing.mts
 bash scripts/verify-media-agents.sh
-node scripts/verify-dsh-media.mjs
+node scripts/verify-dsh-media.mts
 .local/mm/venv/bin/python scripts/check-media-v2.py
 ```
 

@@ -40,11 +40,11 @@ metadata:
 ## 权限与运行时
 
 - 只读和可写两轮中，随附 CLI 的 sandbox 为 seatbelt，sandbox_mode 随启动参数变化。DSH 的持久化会话记录确认模式从 read-only 变成 workspace-write，网关上游两个字段始终为 read-only。可写样本正文还出现了 workspace-write，元数据和上下文存在矛盾。最近的日常 DSH Web 会话记录为 workspace-write，审批策略为 ask。本次未执行写文件测试。
-- [direct.mjs](../src/direct.mjs#L58) 固定填报工具运行环境、线程来源和审批状态。网关由 DSH 自己执行工具，安全边界由真实的权限、审批和操作系统隔离决定。应以 DSH 的可信配置为准，无法确认时省略可选声明。需要只读时应在工具端落实并独立验证。
-- [gateway.mjs](../src/gateway.mjs#L61) 使用 DSH 提供的历史并通过 HTTP/SSE 发送。[affinity.mjs](../src/affinity.mjs) 根据模型及显式会话键派生稳定的线程标识。独立 Session 还支持 WebSocket 及内联压缩。安装标识在 Node 进程启动时生成。本次没有对比跨进程的官方标识或多轮 WebSocket 行为。
+- [direct.mts](../src/direct.mts#L58) 固定填报工具运行环境、线程来源和审批状态。网关由 DSH 自己执行工具，安全边界由真实的权限、审批和操作系统隔离决定。应以 DSH 的可信配置为准，无法确认时省略可选声明。需要只读时应在工具端落实并独立验证。
+- [gateway.mts](../src/gateway.mts#L61) 使用 DSH 提供的历史并通过 HTTP/SSE 发送。[affinity.mts](../src/affinity.mts) 根据模型及显式会话键派生稳定的线程标识。独立 Session 还支持 WebSocket 及内联压缩。安装标识在 Node 进程启动时生成。本次没有对比跨进程的官方标识或多轮 WebSocket 行为。
 
 ## 接入风险与建议
 
-1. [direct.mjs](../src/direct.mjs#L10) 读取本机 Codex 文件登录态并请求 ChatGPT 后端。官方 [第三方模型与推理指南](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) 要求该流程使用应用自己获得授权的 OAuth 令牌和公开 Responses API，明确排除 ChatGPT 后端。当前实现不符合该公开流程。若应用符合 [接入条件](https://developers.openai.com/siwc/quickstart)，应独立注册并获得用户授权，再按 [支持范围](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) 检查模型和工具。其他情况下可使用单独计费的 OpenAI API。不能只改 URL 并沿用 Codex 登录令牌。
+1. [direct.mts](../src/direct.mts#L10) 读取本机 Codex 文件登录态并请求 ChatGPT 后端。官方 [第三方模型与推理指南](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) 要求该流程使用应用自己获得授权的 OAuth 令牌和公开 Responses API，明确排除 ChatGPT 后端。当前实现不符合该公开流程。若应用符合 [接入条件](https://developers.openai.com/siwc/quickstart)，应独立注册并获得用户授权，再按 [支持范围](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) 检查模型和工具。其他情况下可使用单独计费的 OpenAI API。不能只改 URL 并沿用 Codex 登录令牌。
 2. [官方 Codex 认证说明](https://learn.chatgpt.com/docs/auth) 说明客户端具有自动续期与多种凭证存储方式。独立客户端只读文件，缺少独立刷新及撤销机制。凭证过期、切换账户或更换存储方式都可能导致请求失败或使用意外的账户。保持仅限本机，避免让工具读取认证目录，勿分享任何网关或登录凭证。
 3. [个人使用条款](https://openai.com/policies/terms-of-use/) 限制共享账号、程序化提取输出和规避限制等行为。可用的协议与获准使用的范围需要分别核对。未获得服务端检测规则，无法根据本地请求判断封号概率或作安全保证。
