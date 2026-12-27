@@ -187,3 +187,32 @@ scenario(
         await assert.rejects(p.login(), { code: "account_changed" });
     },
 );
+
+scenario(
+    "Given an expired Codex grant, When refresh fails before inference, Then no pending debit remains and the next authorized request settles once",
+    async (t, clock) => {
+        const p = await oauthPeer(t, clock, true);
+        await p.login();
+        const g = await p.start();
+        await clock.tickAsync(3600001);
+        p.errors.push([503, "temporarily_unavailable"]);
+        const failed = await g.ask();
+        assert.equal(failed.status, 503);
+        assert.equal((await failed.json()).error.code, "oauth_temporarily_unavailable");
+        assert.equal(p.posts.length, 0);
+        const bill = g.balance();
+        assert.equal(bill.pending, 0);
+        assert.equal(bill.reserved_points + bill.used_points, 0);
+        await clock.tickAsync(5001);
+        const recovered = await g.ask();
+        assert.equal(recovered.status, 200);
+        await recovered.text();
+        assert.equal(p.posts.length, 1);
+        assert.equal(g.balance().tokens.requests, 1);
+        assert.equal(g.balance().pending, 0);
+        p.replies.push(503);
+        assert.equal((await g.ask()).status, 503);
+        assert.equal(p.posts.length, 2);
+        assert.equal(g.balance().pending, 1);
+    },
+);

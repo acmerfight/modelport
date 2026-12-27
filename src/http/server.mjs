@@ -745,7 +745,7 @@ export async function serveGateway({
                 status = 502;
                 code = "upstream_authentication_failed";
             }
-            if (code === "upstream_authentication_failed" || code === "account_changed") {
+            if (err?.inferenceNotSent || code === "upstream_authentication_failed" || code === "account_changed") {
                 providerOutcome = "skipped";
                 if (expectedAccount && clock && code === "upstream_authentication_failed" && error?.status !== 403) {
                     authRetryAt = Date.now() + 15000;
@@ -810,7 +810,6 @@ export async function serveGateway({
                 attempted: !!clock,
                 dispatched: upstreamStart != null,
                 events: record.events,
-                error: record.error,
                 usage: record.usage,
             });
             settleRate?.(tokens);

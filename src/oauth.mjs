@@ -247,8 +247,18 @@ export function modelPortAuth(directory, config = defaults) {
         return outcome.access;
     }
     async function request(expected, path, signal, body, headers) {
+        // Refresh can fail before dispatch or after a definitive 401. Neither case generated output.
+        const authorizeRequest = async (rejected) => {
+            try {
+                signal.throwIfAborted();
+                const token = await access(expected, rejected);
+                signal.throwIfAborted();
+                return token;
+            } catch (cause) {
+                throw Object.assign(failure(cause.code, cause.status ?? 503), { cause, inferenceNotSent: true });
+            }
+        };
         const run = async (token) => {
-            signal.throwIfAborted();
             return fetch(resource + path, {
                 redirect: "error",
                 signal,
@@ -261,14 +271,12 @@ export function modelPortAuth(directory, config = defaults) {
                 ...(body ? { method: "POST", body: codexClient ? codexBody(body) : JSON.stringify(body) } : {}),
             });
         };
-        signal.throwIfAborted();
-        const token = await access(expected);
+        const token = await authorizeRequest();
         let res = await run(token);
         // A definitive HTTP rejection before streaming is the only safe retry.
         if (res.status === 401) {
             await res.body?.cancel();
-            signal.throwIfAborted();
-            res = await run(await access(expected, token));
+            res = await run(await authorizeRequest(token));
         }
         if (codexClient && body) {
             return res;
