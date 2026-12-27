@@ -13,7 +13,7 @@ type Job = {
 // Round-robin by authenticated identity. Preserve FIFO within each identity.
 
 export function fairScheduler({
-    capacity = 5,
+    capacity = 6,
     perUser = 2,
     maxQueued = 48,
     maxPerUser = 8,

@@ -96,7 +96,7 @@ async function exercise(name: string, who: number[]) {
         assert.equal(ok, arrivals.length);
         assert.equal(ok, info.running + info.waiting);
         assert.equal(new Set(arrivals).size, ok);
-        assert.equal(high, 5);
+        assert.equal(high, 6);
         assert.ok(per <= 2);
         assert.equal(info.peakRunning, high);
         assert.equal(info.peakWaiting, info.waiting);
@@ -147,7 +147,7 @@ const results = [
     ),
 ] as const;
 assert.equal(results[0].success, 50);
-assert.equal(results[1].success, 53);
-mkdirSync("audit-results/concurrency5", { recursive: true });
-writeFileSync("audit-results/concurrency5/load.json", JSON.stringify(results, null, 2) + "\n");
+assert.equal(results[1].success, 54);
+mkdirSync("audit-results/concurrency6", { recursive: true });
+writeFileSync("audit-results/concurrency6/load.json", JSON.stringify(results, null, 2) + "\n");
 console.log(results);
