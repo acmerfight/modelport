@@ -1,11 +1,24 @@
 name: ModelPort quality
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md']
+  pull_request:
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gateway:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -14,5 +27,21 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci --ignore-scripts
+          cache-dependency-path: |
+            .nvmrc
+            package-lock.json
+      - name: Validate the full lockfile and install check dependencies
+        run: |
+          npm ci --ignore-scripts --dry-run --no-fund > /dev/null
+          npm audit --package-lock-only --audit-level=high
+
+          # The gateway checks never launch the DSH desktop client.
+          deps=$(mktemp -d)
+          cp package.json package-lock.json "$deps/"
+          (
+            cd "$deps"
+            npm pkg delete 'dependencies.@deepseek-ai/dsh'
+            npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+          )
+          mv "$deps/node_modules" .
       - run: npm run ci:check

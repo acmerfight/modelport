@@ -13,7 +13,7 @@
         "lint": "biome ci --error-on-warnings --diagnostic-level=warn && npm run check:policy && npm run check:architecture && npm run knip",
         "typecheck": "tsc --project tsconfig.json",
         "check:static": "npm run typecheck && npm run lint",
-        "ci:check": "npm run check:static && npm test"
+        "ci:check": "node scripts/ci-check.mjs"
     },
     "dependencies": {
         "@deepseek-ai/dsh": "0.3.0-rc.4",
