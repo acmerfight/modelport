@@ -63,14 +63,22 @@ export async function fetchModelCatalog(version) {
     return response.json();
 }
 
+export function codexBody(body) {
+    return zstdCompressSync(Buffer.from(JSON.stringify(body)));
+}
+
 export async function post({ headers, body, expectedAccount }, signal, touch, onHeaders, provider) {
     const response = await (provider?.http ?? fetch)(endpoint, {
         method: "POST",
         headers: { ...headers, ...sessionHeaders(expectedAccount) },
-        body: zstdCompressSync(Buffer.from(JSON.stringify(body))),
+        body: codexBody(body),
         redirect: "error",
         signal,
     });
+    return codexResponse(response, touch, onHeaders);
+}
+
+export async function codexResponse(response, touch, onHeaders) {
     touch?.();
     onHeaders?.(response.headers);
     if (!response.ok) {

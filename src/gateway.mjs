@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { currentAccount, post } from "./direct.mjs";
 import { serveGateway } from "./http/server.mjs";
 import { createMonitor } from "./monitor.mjs";
+import { modelPortAuth } from "./oauth.mjs";
 import { restartState } from "./restart-state.mjs";
 import { openMonthly } from "./service/monthly.mjs";
 export const portNumber = 18741;
@@ -12,6 +13,23 @@ export const sharedUrl = "http://127.0.0.1:" + portNumber + "/v1";
 import { dshPatch, loadModels } from "./models.mjs";
 export const newToken = () => "local-" + randomBytes(32).toString("hex");
 const base = new URL("../.local/", import.meta.url);
+export const oauthProfile = modelPortAuth(fileURLToPath(new URL("oauth/", base)));
+// Codex native OAuth uses a separate grant and never receives a ChatGPT plan token.
+export const codexProfile = modelPortAuth(fileURLToPath(new URL("codex-oauth/", base)), {
+    issuer: "https://auth.openai.com",
+    resource: "https://chatgpt.com/backend-api/codex",
+    codexClient: "app_EMoamEEZ73f0CkXaXp7hrann",
+    port: 1455,
+});
+export function defaultMode() {
+    if (codexProfile.status().state !== "unconfigured") {
+        return "codex-oauth";
+    }
+    return !lstatSync(new URL("account.sha256", base), { throwIfNoEntry: false }) &&
+        oauthProfile.status().state !== "unconfigured"
+        ? "oauth"
+        : "codex";
+}
 export function localToken() {
     mkdirSync(base, { recursive: true, mode: 0o700 });
     const path = new URL("dsh.token", base);
@@ -38,6 +56,17 @@ export async function startGateway(options = {}) {
     if (!token || token.length < 32) {
         throw Error("Expected a strong gateway token");
     }
+    if (options.oauth) {
+        if (options.monthly && options.oauth.mode !== "codex-oauth") {
+            throw Error("OAuth plan access requires a personal gateway");
+        }
+        const auth = await options.oauth.upstream();
+        if (expectedAccount && auth.expectedAccount !== expectedAccount) {
+            throw Error("Account changed. Restore the bound login before starting this gateway.");
+        }
+        const checkpoint = checkpointPath ? restartState(checkpointPath, token, auth.expectedAccount) : null;
+        return serveGateway({ ...options, ...auth, checkpoint, authMode: options.oauth.mode });
+    }
     const models = options.models ?? (await loadModels());
     const checkpoint = checkpointPath ? restartState(checkpointPath, token, expectedAccount) : null;
     return serveGateway({ ...options, models, send, checkpoint });
@@ -45,25 +74,36 @@ export async function startGateway(options = {}) {
 if (import.meta.main) {
     process.umask(0o077);
     const token = localToken();
-    const pin = new URL("account.sha256", base);
-    const expectedAccount = currentAccount();
-    try {
-        writeFileSync(pin, expectedAccount, { flag: "wx", mode: 0o600 });
-    } catch (e) {
-        if (e.code !== "EEXIST") {
-            throw e;
+    const mode = process.argv[2]?.slice(2) ?? defaultMode();
+    if (!["codex", "oauth", "codex-oauth"].includes(mode)) {
+        throw Error("Unknown gateway mode");
+    }
+    const oauth = mode === "oauth" ? oauthProfile : mode === "codex-oauth" ? codexProfile : undefined;
+    let expectedAccount;
+    if (mode !== "oauth") {
+        const pin = new URL("account.sha256", base);
+        expectedAccount = oauth ? oauth.boundAccount() : currentAccount();
+        try {
+            writeFileSync(pin, expectedAccount, { flag: "wx", mode: 0o600 });
+        } catch (e) {
+            if (e.code !== "EEXIST") {
+                throw e;
+            }
+        }
+        if (readFileSync(pin, "utf8") !== expectedAccount) {
+            throw Error("Account changed. Restore the bound login before starting this gateway.");
         }
     }
-    if (readFileSync(pin, "utf8") !== expectedAccount) {
-        throw Error("Account changed. Restore the bound login before starting this gateway.");
-    }
     const monitor = createMonitor(fileURLToPath(base));
-    const monthly = await openMonthly();
+    const monthly = mode === "oauth" ? undefined : await openMonthly();
     const gateway = await startGateway({
         token,
         port: portNumber,
+        oauth,
         checkpointPath:
-            process.env.LOCAL_RESTART_STATE === "1" ? fileURLToPath(new URL("restart-state.bin", base)) : undefined,
+            process.env.LOCAL_RESTART_STATE === "1"
+                ? fileURLToPath(new URL(mode === "oauth" ? "oauth/restart-state.bin" : "restart-state.bin", base))
+                : undefined,
         monitor,
         expectedAccount,
         sockets: true,

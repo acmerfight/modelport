@@ -1,5 +1,5 @@
 const layers = {
-    composition: "^src/(gateway|monthly|shared|codex-local|dsh|pi-local|media-upload)\\.mjs$",
+    composition: "^src/(gateway|monthly|shared|codex-local|dsh|pi-local|media-upload|oauth|oauth-login)\\.mjs$",
     http: "^src/(http/|(?:inbound|messages|chat|protocol|capabilities|client-link|monitor)\\.mjs$)",
     service: "^src/(service/|(?:response-state|resume|health|fair-scheduler|token-rate|media|affinity)\\.mjs$)",
     storage: "^src/(storage/|restart-state\\.mjs$)",

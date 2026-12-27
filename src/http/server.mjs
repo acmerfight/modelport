@@ -38,6 +38,7 @@ export async function serveGateway({
     scheduling,
     checkpoint,
     expectedAccount,
+    authMode = "codex",
     monitor,
     monthly,
 } = {}) {
@@ -194,6 +195,7 @@ export async function serveGateway({
         if (req.method === "GET" && route === "/v1/status") {
             return reply(res, 200, {
                 service: "local-responses-v2",
+                auth_mode: authMode,
                 pid: process.pid,
                 health: Object.fromEntries(models.map((m) => [m.id, health.status(m.id)])),
                 active,

@@ -12,7 +12,7 @@ export function capabilities(spec) {
         default_effort: spec.effort ?? null,
         verbosity: spec.verbosity !== false,
         sampling: { temperature: false, top_p: false, ...spec.sampling },
-        output_budget: ["max_output_tokens", "max_completion_tokens", "max_tokens"],
+        output_budget: spec.oauth ? [] : ["max_output_tokens", "max_completion_tokens", "max_tokens"],
         prompt_cache: { key: true, automatic_prefix: true, explicit_options: false, retention: false },
         choices: 1,
         background: false,
@@ -46,6 +46,35 @@ export function applyPolicy(body, spec, headers) {
     const profile = capabilities(spec);
     const compatible = headers["x-local-param-policy"] === "compatible" && headers["x-local-strict"] !== "true";
     const omitted = [];
+    if (spec.oauth) {
+        const hosted = (tools) =>
+            Array.isArray(tools) &&
+            tools.some((t) =>
+                [
+                    "image_generation",
+                    "tool_search",
+                    "file_search",
+                    "code_interpreter",
+                    "computer",
+                    "computer_use_preview",
+                    "mcp",
+                ].includes(t?.type),
+            );
+        if (
+            hosted(body.tools) ||
+            (Array.isArray(body.input) && body.input.some((i) => i?.type === "additional_tools" && hosted(i.tools)))
+        ) {
+            invalid("unsupported_parameter", "tools");
+        }
+        for (const key of ["max_output_tokens", "truncation"]) {
+            if (body[key] != null) {
+                if (headers["x-local-strict"] === "true") {
+                    invalid("unsupported_parameter", key);
+                }
+                omitted.push(key);
+            }
+        }
+    }
     for (const [k, max] of [
         ["temperature", 2],
         ["top_p", 1],

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fetchModelCatalog } from "./direct.mjs";
 
-const compatibleVersion = "0.180.0";
+export const compatibleVersion = "0.180.0";
 const dshLevels = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
 
 export function selectableModels(raw) {
