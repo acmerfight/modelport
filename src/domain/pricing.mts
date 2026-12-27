@@ -1,4 +1,4 @@
-import { failure } from "../streaming.mjs";
+import { failure } from "../streaming.mts";
 
 export const unit = 1_000_000;
 export const plan = Object.freeze({ price_fen: 9900, currency: "CNY", points: 1000 });
@@ -9,11 +9,16 @@ export type Usage = {
     readonly cached?: number | null;
     readonly total?: number | null;
     readonly inconsistent?: boolean;
+    readonly written?: number | null;
+    readonly write30m?: number | null;
+    readonly write12h?: number | null;
+    readonly reasoning?: number;
+    readonly images?: number;
     readonly imageTokens?: number;
     readonly imageInput?: number;
     readonly imageSource?: string;
 };
-type ModelRequest = { readonly model: string; readonly max_output_tokens?: number };
+type ModelRequest = { readonly model: string; readonly max_output_tokens?: number | undefined };
 const weights = new Map<string, readonly [number, number, number]>([
     ["gpt-6.3-astra", [800, 40, 4000]],
     ["gpt-6.2-astra", [800, 40, 4000]],

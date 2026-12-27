@@ -11,9 +11,9 @@ mkdir -p "$dir"
 if [ "$#" -eq 0 ]; then set -- dsh pi claude cli desktop omp opencode vscode openclaw; fi
 for c in "$@"; do
   case "$c" in
-    opencode|vscode|openclaw) args=(scripts/agent-acceptance.mjs "$c");;
-    claude) args=(scripts/client-bench.mjs claude regular);;
-    dsh|pi|cli|desktop|omp) args=(scripts/client-bench.mjs "$c");;
+    opencode|vscode|openclaw) args=(scripts/agent-acceptance.mts "$c");;
+    claude) args=(scripts/client-bench.mts claude regular);;
+    dsh|pi|cli|desktop|omp) args=(scripts/client-bench.mts "$c");;
     *) echo "Unknown client $c" >&2; exit 2;;
   esac
   log=$(mktemp "$dir/$c.log.XXXXXX")
