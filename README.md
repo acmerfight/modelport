@@ -48,8 +48,8 @@ JS
 | Client | Setup |
 | --- | --- |
 | OpenAI-compatible client | Set the base URL to `http://127.0.0.1:18741/v1` and the API key to the **contents** of `.local/dsh.token`. Choose an ID from `GET /v1/models`. |
-| DSH | Run `node dsh.mjs web`. The launcher supplies the key and opens the web UI. |
-| Codex CLI or desktop | Run `node codex-local.mjs install` to add a provider to `~/.codex/config.toml`. Then run `codex -p local-dsh` or select **ModelPort** for a new desktop chat. |
+| DSH | Run `node dsh.mts web`. The launcher supplies the key and opens the web UI. |
+| Codex CLI or desktop | Run `node codex-local.mts install` to add a provider to `~/.codex/config.toml`. Then run `codex -p local-dsh` or select **ModelPort** for a new desktop chat. |
 | Pi | Follow the [Pi setup](docs/GUIDE.zh-CN.md#pi) to launch a read-only profile. |
 
 ## Sign-in options
@@ -66,7 +66,7 @@ Before switching modes, [stop the gateway](docs/GUIDE.zh-CN.md#常见问题) wit
 
 - **Run agent sessions.** Stream output, pass tool calls back to the client, and compact long conversations. Your client decides which tools to run.
 - **Monitor usage.** The gateway queues requests by user and tracks usage per key. Open `.local/monitor.html` to see latency, reported prompt cache hits, and token usage. Keep this link private.
-- **Recover a stream.** Run `node client-link.mjs` and point the client at `http://127.0.0.1:18742/v1`. The helper can resume a buffered stream after a brief gateway connection loss without resending the prompt.
+- **Recover a stream.** Run `node client-link.mts` and point the client at `http://127.0.0.1:18742/v1`. The helper can resume a buffered stream after a brief gateway connection loss without resending the prompt.
 - **Work with media.** Send images or generate new ones. Optional local tools extract video frames and transcribe audio before inference.
 
 Run `npm test` offline without signing in, or `npm run ci:check` for the full project checks.

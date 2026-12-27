@@ -35,10 +35,10 @@ metadata:
 项目内的隔离安装位于 .local/omp-test 和 .local/claude-test。以下命令会发出真实模型请求。离线汇总只需原始统计目录中的 JSONL。
 
 ```sh
-node scripts/verify-client-pair.mjs
-node scripts/client-bench.mjs omp
-node scripts/client-bench.mjs claude
-node scripts/client-bench.mjs claude regular-probe
-node scripts/client-bench.mjs claude legacy-probe
+node scripts/verify-client-pair.mts
+node scripts/client-bench.mts omp
+node scripts/client-bench.mts claude
+node scripts/client-bench.mts claude regular-probe
+node scripts/client-bench.mts claude legacy-probe
 python3 scripts/report-clients.py .local/fifty-omp-sQuC7R .local/fifty-claude-Lma3zN
 ```

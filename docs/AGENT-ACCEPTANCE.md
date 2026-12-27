@@ -47,15 +47,15 @@ Claude Code 2.1.358 普通模式按原顺序处理行内 system 说明，识别�
 
 ## 复测入口
 
-工作区提供 scripts/agent-acceptance.mjs、scripts/agent-concurrency.mjs、scripts/check-acceptance.py 和 scripts/verify-idle.mjs。四组使用本机隔离安装目录 .local/four。以下命令中除静默对照外会产生真实模型用量。
+工作区提供 scripts/agent-acceptance.mts、scripts/agent-concurrency.mts、scripts/check-acceptance.py 和 scripts/verify-idle.mts。四组使用本机隔离安装目录 .local/four。以下命令中除静默对照外会产生真实模型用量。
 
 ```sh
 for client in opencode vscode cline openclaw
 do
-  node --no-warnings scripts/agent-acceptance.mjs "$client" full > ".local/four/$client.full" 2>&1
-  node --no-warnings scripts/agent-acceptance.mjs "$client" fault > ".local/four/$client.fault" 2>&1
+  node --no-warnings scripts/agent-acceptance.mts "$client" full > ".local/four/$client.full" 2>&1
+  node --no-warnings scripts/agent-acceptance.mts "$client" fault > ".local/four/$client.fault" 2>&1
 done
-node --no-warnings scripts/agent-concurrency.mjs opencode openclaw cline vscode
-node scripts/verify-idle.mjs > .local/four/idle.log
+node --no-warnings scripts/agent-concurrency.mts opencode openclaw cline vscode
+node scripts/verify-idle.mts > .local/four/idle.log
 python3 scripts/check-acceptance.py
 ```

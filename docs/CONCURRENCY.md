@@ -6,7 +6,7 @@ metadata:
 
 # 全局并发上限 5，单账号并发上限 2
 
-2026-12-26 · [调度器](../src/fair-scheduler.mjs) · [状态与调用说明](API.md)
+2026-12-26 · [调度器](../src/fair-scheduler.mts) · [状态与调用说明](API.md)
 
 ## 当前调度实测
 
@@ -26,7 +26,7 @@ metadata:
 
 新版两条最长流从首段到末段分别持续 170.4 秒和 169.4 秒。两轮账本均逐账号回算通过，无遗留预留或待核对项。未触发上游过载降并发或本地 Token 拒绝，这两条路径另用可控测试验证。一次对照不足以证明长期收益。常驻端口 18741、18742 各另验一次真实流式推理，均通过。
 
-复测先执行 `node --no-warnings scripts/verify-mixed.mjs --baseline`，再执行 `node --no-warnings scripts/verify-mixed.mjs`。前者在当前代码关闭三项新策略，原始基线采于改动前。两次均消耗真实额度并覆盖上表原始文件。
+复测先执行 `node --no-warnings scripts/verify-mixed.mts --baseline`，再执行 `node --no-warnings scripts/verify-mixed.mts`。前者在当前代码关闭三项新策略，原始基线采于改动前。两次均消耗真实额度并覆盖上表原始文件。
 
 ## 早期固定并发对照
 
@@ -66,9 +66,9 @@ metadata:
 
 ## 复测早期固定并发对照
 
-`npm test` 与 `node --no-warnings scripts/verify-fair-load.mjs` 在本地运行。以下命令依次进行真实推理，会消耗额度并覆盖本次对照数据。
+`npm test` 与 `node --no-warnings scripts/verify-fair-load.mts` 在本地运行。以下命令依次进行真实推理，会消耗额度并覆盖本次对照数据。
 
 ```sh
-node --no-warnings scripts/verify-fair.mjs --baseline
-node --no-warnings scripts/verify-fair.mjs
+node --no-warnings scripts/verify-fair.mts --baseline
+node --no-warnings scripts/verify-fair.mts
 ```
