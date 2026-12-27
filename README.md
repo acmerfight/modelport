@@ -2,23 +2,24 @@
 
 English · [简体中文](README.zh-CN.md)
 
-ModelPort is a local gateway for coding agents and scripts. Connect them to one endpoint to use the models available through your Codex account. It supports OpenAI Responses, Chat Completions, and a subset of Anthropic Messages.
+ModelPort gives coding agents and scripts one local endpoint for OpenAI models. It supports Responses, Chat Completions, and a subset of Anthropic Messages. **Sign in to Codex in your browser without installing the Codex CLI.**
 
-**Inference runs on OpenAI servers.** Requests use your Codex sign-in and count toward your quota. Keep the gateway on loopback and the contents of `.local/` private.
+The gateway runs locally. OpenAI processes inference requests and counts them toward your account quota. Keep the gateway on loopback and the credentials, logs, and monitor links in `.local/` private.
 
 ## Quick start
 
-Sign in to Codex with ChatGPT. ModelPort reads the saved credentials (`~/.codex/auth.json` or `$CODEX_HOME/auth.json`). These commands use Bash or Zsh with nvm to install Node.js 26.13.1.
+Use Bash or Zsh with nvm to install the Node.js version pinned in this repository. Complete sign-in in the browser before starting the gateway.
 
 ```sh
 git clone https://github.com/acmerfight/modelport.git
 cd modelport
 nvm install
 npm ci --ignore-scripts
-npm start
+npm start -- login --codex-oauth
+npm start -- --codex-oauth
 ```
 
-The gateway runs in the background. `npm start` prints its URL, process ID, and model count. Run it again to check the same process.
+The gateway runs in the background. After the first sign-in, `npm start` reuses this mode. ModelPort refreshes credentials automatically. Run `npm start -- status` to check sign-in, the active mode, and the process ID.
 
 ### Send a request
 
@@ -51,10 +52,20 @@ JS
 | Codex CLI or desktop | Run `node codex-local.mjs install` to add a provider to `~/.codex/config.toml`. Then run `codex -p local-dsh` or select **ModelPort** for a new desktop chat. |
 | Pi | Follow the [Pi setup](docs/GUIDE.zh-CN.md#pi) to launch a read-only profile. |
 
+## Sign-in options
+
+| Start command | Credentials | Features |
+| --- | --- | --- |
+| `npm start -- --codex-oauth` | Standalone Codex sign-in above | Output limits and monthly keys |
+| `npm start -- --codex` | Existing Codex `auth.json` | Same features |
+| `npm start -- --oauth` | Connect your ChatGPT plan with `npm start -- login` first | Owner only. Output limits are omitted by default. Image generation is unavailable. |
+
+Before switching modes, [stop the gateway](docs/GUIDE.zh-CN.md#常见问题) with `kill <PID>` after checking its process ID with `npm start -- status`. To sign out of standalone Codex, run `npm start -- logout --codex-oauth`. The owner key does not spend monthly points. Use [a separate monthly key](docs/MONTHLY.md) to track a quota.
+
 ## What you can do
 
 - **Run agent sessions.** Stream output, pass tool calls back to the client, and compact long conversations. Your client decides which tools to run.
-- **Manage shared usage.** The gateway queues requests by user and tracks usage per key. Open `.local/monitor.html` to see latency, prompt cache hits, and token usage. Keep this link private.
+- **Monitor usage.** The gateway queues requests by user and tracks usage per key. Open `.local/monitor.html` to see latency, reported prompt cache hits, and token usage. Keep this link private.
 - **Recover a stream.** Run `node client-link.mjs` and point the client at `http://127.0.0.1:18742/v1`. The helper can resume a buffered stream after a brief gateway connection loss without resending the prompt.
 - **Work with media.** Send images or generate new ones. Optional local tools extract video frames and transcribe audio before inference.
 

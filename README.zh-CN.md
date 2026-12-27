@@ -2,23 +2,24 @@
 
 [English](README.md) · 简体中文
 
-ModelPort 是一个本地模型网关。编程助手和脚本只需连接同一个地址，就能调用你的 Codex 账号可用的模型。支持 OpenAI Responses、Chat Completions 和部分 Anthropic Messages 接口。
+ModelPort 让编程助手和脚本通过同一个本地地址调用 OpenAI 模型。支持 Responses、Chat Completions 和部分 Anthropic Messages 接口。**可直接在浏览器完成 Codex 授权，无需安装 Codex CLI。**
 
-**网关在本机运行，模型请求会发往 OpenAI。** 请求使用你的 Codex 登录态并消耗账号额度。请只在本机访问网关，勿分享 `.local/` 下的文件。
+网关在本机运行，推理请求发往 OpenAI，消耗所登录账号的额度。请只在本机使用，勿分享 `.local/` 中的凭证、日志或监控链接。
 
 ## 快速开始
 
-先在 Codex 中使用 ChatGPT 登录，确认凭证保存在 `~/.codex/auth.json` 或 `$CODEX_HOME/auth.json`。以下命令在 Bash 或 Zsh 中通过 nvm 安装 Node.js 26.13.1。
+在 Bash 或 Zsh 中使用 nvm 安装仓库指定的 Node.js 版本。运行登录命令后，在浏览器中确认授权，再启动网关。
 
 ```sh
 git clone https://github.com/acmerfight/modelport.git
 cd modelport
 nvm install
 npm ci --ignore-scripts
-npm start
+npm start -- login --codex-oauth
+npm start -- --codex-oauth
 ```
 
-网关在后台运行。`npm start` 会打印地址、进程 ID 和模型数量。再次运行可查看同一进程的状态。
+网关在后台运行。首次授权后，直接运行 `npm start` 即可复用此模式。ModelPort 会自动刷新凭证。运行 `npm start -- status` 查看登录状态、当前模式和进程 ID。
 
 ### 发出第一个请求
 
@@ -51,10 +52,20 @@ JS
 | Codex CLI 或桌面版 | 运行 `node codex-local.mjs install`，将提供商添加到 `~/.codex/config.toml`。随后运行 `codex -p local-dsh`，或在桌面版新建对话时选择 **ModelPort**。 |
 | Pi | 按 [Pi 接入说明](docs/GUIDE.zh-CN.md#pi) 启动只读配置。 |
 
+## 登录方式
+
+| 启动命令 | 凭证来源 | 功能 |
+| --- | --- | --- |
+| `npm start -- --codex-oauth` | 上面的独立 Codex 授权 | 支持输出上限和月套餐密钥 |
+| `npm start -- --codex` | 复用本机 Codex 的 `auth.json` | 同上 |
+| `npm start -- --oauth` | 先运行 `npm start -- login` 连接 ChatGPT 订阅 | 仅限本机所有者。默认忽略输出上限，不支持图片生成 |
+
+切换模式前，先按[排障指南](docs/GUIDE.zh-CN.md#常见问题)停止现有网关。退出独立 Codex 授权用 `npm start -- logout --codex-oauth`。本机所有者密钥不计套餐积分，按月计量请使用[独立套餐密钥](docs/MONTHLY.md)。
+
 ## 常用功能
 
 - **多轮对话**可使用流式输出、工具调用和长上下文压缩。客户端决定是否执行工具。
-- **用量管理**支持按用户排队、按密钥统计。打开 `.local/monitor.html` 可查看延迟、提示缓存命中率和 Token 用量。请勿分享面板链接。
+- **用量管理**支持按用户排队、按密钥统计。打开 `.local/monitor.html` 可查看延迟、上游报告的缓存命中率和 Token 用量。请勿分享面板链接。
 - **断流续传**可通过 `node client-link.mjs` 启用。将客户端地址改为 `http://127.0.0.1:18742/v1` 后，若续传服务与网关短暂断开，可从缓冲区续读，无需重新发送提示词。
 - **多媒体处理**支持图片输入和生成。安装可选依赖后，可在本机提取视频帧、转写音频，再将结果发给模型。
 
