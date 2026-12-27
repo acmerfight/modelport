@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!src/
+!src/**
+!deploy/
+!deploy/fly/
+!deploy/fly/Caddyfile
+!deploy/fly/start.sh
+**/.local
+**/.env*
+**/node_modules
+**/*.sqlite*
+**/*.token
+**/*.pem
+**/*.key

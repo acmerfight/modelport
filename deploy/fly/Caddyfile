@@ -1,0 +1,38 @@
+{
+    admin off
+    auto_https off
+    persist_config off
+    log default {
+        output discard
+    }
+}
+
+(bootstrap) {
+    respond /healthz 200
+    respond 503
+}
+
+(gateway) {
+    # Only the live gateway can return the expected authentication challenge.
+    reverse_proxy /healthz 127.0.0.1:18741 {
+        rewrite /v1/models
+        header_up -Authorization
+        header_up Host 127.0.0.1:18741
+        @ready status 401
+        handle_response @ready {
+            respond 200
+        }
+    }
+    respond /v1/status* 404
+    reverse_proxy /v1/* 127.0.0.1:18741 {
+        header_up Host 127.0.0.1:18741
+    }
+    respond 404
+}
+
+:8080 {
+    header Cache-Control "no-store"
+    route {
+        import {$MODE:gateway}
+    }
+}
