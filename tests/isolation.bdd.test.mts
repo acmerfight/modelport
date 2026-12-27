@@ -201,7 +201,7 @@ scenario(
         assert.equal((await call(b, "oversize", { max_output_tokens: 2048 })).status, 413);
         assert.deepEqual(started, ["first", "second"]);
         const state = await status();
-        assert.equal(state.scheduling.limit, 5);
+        assert.equal(state.scheduling.limit, 6);
         assert.equal(state.tokenRate.denied, 1);
         for (const u of [a, b]) {
             const info = db.info(u.id);
@@ -246,13 +246,13 @@ scenario(
             assert.equal((await r.json()).error.code, "rate_limit_exceeded");
         }
         const state = await status();
-        assert.equal(state.scheduling.limit, 3);
+        assert.equal(state.scheduling.limit, 4);
         assert.equal(state.scheduling.reductions, 1);
         assert.equal(state.tokenRate.denied, 0);
         await clock.tickAsync(10000);
         for (let n = 0; n < 6; n++) {
             assert.equal((await call(a, "ok", { max_output_tokens: 128 })).status, 200);
         }
-        assert.equal((await status()).scheduling.limit, 4);
+        assert.equal((await status()).scheduling.limit, 5);
     },
 );
