@@ -1,0 +1,258 @@
+import { chmodSync, mkdirSync, readFileSync } from "node:fs";
+import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+import type { Usage } from "../domain/pricing.mts";
+
+type TokenTotals = {
+    readonly requests: number;
+    readonly input: number | null;
+    readonly output: number | null;
+    readonly cached: number | null;
+};
+function isTokenTotal(row: Row): row is NonNullable<Row> & TokenTotals {
+    return (
+        !!row &&
+        typeof row["requests"] === "number" &&
+        ["input", "output", "cached"].every((k) => row[k] === null || typeof row[k] === "number")
+    );
+}
+function tokenRow(row: Row) {
+    if (!isTokenTotal(row)) {
+        throw Error("Invalid ledger value");
+    }
+    return row;
+}
+
+type Row = Record<string, SQLOutputValue> | undefined;
+function amount(row: Row, key: string) {
+    const n = row?.[key];
+    if (typeof n !== "number") {
+        throw Error("Invalid ledger value");
+    }
+    return n;
+}
+function member(row: Row) {
+    return row && { id: amount(row, "id"), revoked: row["revoked"] };
+}
+function balanceRow(row: Row) {
+    return { allowance: amount(row, "allowance"), used: amount(row, "used") };
+}
+function period(row: Row) {
+    return (
+        row && {
+            ...row,
+            ...balanceRow(row),
+            id: amount(row, "id"),
+            starts: amount(row, "starts"),
+            ends: amount(row, "ends"),
+            price_fen: amount(row, "price_fen"),
+        }
+    );
+}
+function debitRow(row: Row) {
+    if (!row) {
+        return;
+    }
+    const model = row["model"];
+    if (typeof model !== "string") {
+        throw Error("Invalid debit model");
+    }
+    return { period: amount(row, "period"), model, state: row["state"] };
+}
+function imageRow(row: Row) {
+    return {
+        ...row,
+        tokens: amount(row, "tokens"),
+        input_tokens: amount(row, "input_tokens"),
+        count: amount(row, "count"),
+        included_in_output: amount(row, "included_in_output"),
+    };
+}
+const count = (row: Row) => amount(row, "n");
+
+export async function openLedger(path: string | URL) {
+    const { DatabaseSync } = await import("node:sqlite");
+    if (path !== ":memory:") {
+        mkdirSync(new URL(".", pathToFileURLForDb(path)), { recursive: true, mode: 0o700 });
+    }
+    const db = new DatabaseSync(path);
+    if (path !== ":memory:") {
+        chmodSync(path, 0o600);
+    }
+    db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+    // Null means the provider didn't report a detail. Keep historical rows unchanged.
+    const columns = new Set(
+        db
+            .prepare("PRAGMA table_info(debits)")
+            .all()
+            .map((c) => c["name"]),
+    );
+    for (const field of ["written", "write30m", "write12h", "reasoning", "images", "image_tokens", "image_input"]) {
+        if (!columns.has(field)) {
+            db.exec("ALTER TABLE debits ADD COLUMN " + field + " INTEGER");
+        }
+    }
+    for (const field of ["reserved", "lease_until"]) {
+        if (!columns.has(field)) {
+            db.exec("ALTER TABLE debits ADD COLUMN " + field + " INTEGER NOT NULL DEFAULT 0");
+        }
+    }
+    if (!columns.has("image_source")) {
+        db.exec("ALTER TABLE debits ADD COLUMN image_source TEXT");
+    }
+    if (!columns.has("image_key")) {
+        db.exec("ALTER TABLE debits ADD COLUMN image_key TEXT");
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS image_retries ON debits(period,image_key) WHERE image_key IS NOT NULL");
+    const get = (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).get(...args);
+    const run = (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).run(...args);
+    function transaction<T>(fn: () => T) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+            const result = fn();
+            db.exec("COMMIT");
+            return result;
+        } catch (e) {
+            db.exec("ROLLBACK");
+            throw e;
+        }
+    }
+    function latest(id: number) {
+        return period(get("SELECT * FROM periods WHERE member=? ORDER BY starts DESC LIMIT 1", id));
+    }
+
+    return {
+        transaction,
+        latest,
+        findMember: (name: string) => member(get("SELECT id,revoked FROM members WHERE name=?", name)),
+        active: (id: number) => get("SELECT id FROM members WHERE id=? AND revoked=0", id),
+        insertMember: (name: string, keyHash: string) =>
+            Number(run("INSERT INTO members(name,key_hash) VALUES(?,?)", name, keyHash).lastInsertRowid),
+        revoke: (id: number) => run("UPDATE members SET revoked=1 WHERE id=?", id),
+        byKey: (key: string) => member(get("SELECT id FROM members WHERE key_hash=? AND revoked=0", key))?.id ?? null,
+        startPeriod: (id: number, time: number, ends: number, price: number, allowance: number) =>
+            run(
+                "INSERT INTO periods(member,starts,ends,price_fen,allowance) VALUES(?,?,?,?,?)",
+                id,
+                time,
+                ends,
+                price,
+                allowance,
+            ),
+        held: (period: number, now: number, except: string) =>
+            count(
+                get(
+                    "SELECT COALESCE(SUM(reserved),0) AS n FROM debits WHERE period=? AND state='pending' AND lease_until>? AND request<>?",
+                    period,
+                    now,
+                    except,
+                ),
+            ),
+        totals(period: number, now: number) {
+            return {
+                tokens: tokenRow(
+                    get(
+                        `SELECT SUM(input) AS input,SUM(cached) AS cached,SUM(written) AS written,
+        SUM(write30m) AS write30m,SUM(write12h) AS write12h,SUM(output) AS output,SUM(reasoning) AS reasoning,
+        COUNT(*) AS requests,COUNT(written) AS reported_writes FROM debits WHERE period=? AND state='settled'`,
+                        period,
+                    ),
+                ),
+                image_generation: imageRow(
+                    get(
+                        `SELECT COALESCE(SUM(images),0) AS count, COALESCE(SUM(image_tokens),0) AS tokens,
+        COALESCE(SUM(image_input),0) AS input_tokens,
+        COALESCE(SUM(CASE WHEN image_source='included' THEN image_tokens ELSE 0 END),0) AS included_in_output FROM debits WHERE period=? AND state='settled'`,
+                        period,
+                    ),
+                ),
+                pending_review: count(
+                    get(
+                        "SELECT COUNT(*) AS n FROM debits WHERE period=? AND state='pending' AND lease_until<=?",
+                        period,
+                        now,
+                    ),
+                ),
+                pending: count(get("SELECT COUNT(*) AS n FROM debits WHERE period=? AND state='pending'", period)),
+            };
+        },
+        pending(name: string, now: number) {
+            return db
+                .prepare(
+                    `SELECT d.request,d.at_ms,d.model,d.period,
+        CASE WHEN d.lease_until>? THEN 'in_flight' ELSE 'review' END AS status
+        FROM debits d JOIN periods p ON p.id=d.period JOIN members m ON p.member=m.id
+        WHERE m.name=? AND d.state='pending' ORDER BY d.at_ms DESC LIMIT 200`,
+                )
+                .all(now, name);
+        },
+        duplicate: (period: number, key: string) =>
+            get("SELECT 1 FROM debits WHERE period=? AND image_key=?", period, key),
+        reserve(
+            request: string,
+            period: number,
+            model: string,
+            at: number,
+            imageKey: string | null,
+            reserve: number,
+            until: number,
+        ) {
+            run(
+                "INSERT INTO debits(request,period,model,at_ms,state,image_key,reserved,lease_until) VALUES(?,?,?,?,'pending',?,?,?)",
+                request,
+                period,
+                model,
+                at,
+                imageKey,
+                reserve,
+                until,
+            );
+        },
+        refresh(request: string, until: number, now: number) {
+            return (
+                run(
+                    "UPDATE debits SET lease_until=? WHERE request=? AND state='pending' AND reserved>0 AND lease_until>?",
+                    until,
+                    request,
+                    now,
+                ).changes === 1
+            );
+        },
+
+        debit: (request: string) => debitRow(get("SELECT * FROM debits WHERE request=?", request)),
+        release: (request: string) => run("UPDATE debits SET reserved=0,lease_until=0 WHERE request=?", request),
+        balance: (period: number) => balanceRow(get("SELECT allowance,used FROM periods WHERE id=?", period)),
+        settle(
+            request: string,
+            period: number,
+            usage: Usage | null | undefined,
+            measured: number,
+            charged: number,
+            state: string,
+        ) {
+            run("UPDATE periods SET used=used+? WHERE id=?", charged, period);
+            run(
+                "UPDATE debits SET reserved=0,lease_until=0,input=?,cached=?,output=?,written=?,write30m=?,write12h=?,reasoning=?,images=?,image_tokens=?,image_input=?,image_source=?,measured=?,charged=?,state=? WHERE request=?",
+                usage?.input ?? null,
+                usage?.cached ?? null,
+                usage?.output ?? null,
+                usage?.written ?? null,
+                usage?.write30m ?? null,
+                usage?.write12h ?? null,
+                usage?.reasoning ?? null,
+                usage?.images ?? null,
+                usage?.imageTokens ?? null,
+                usage?.imageInput ?? null,
+                usage?.imageSource ?? null,
+                measured,
+                charged,
+                state,
+                request,
+            );
+        },
+        close: () => db.close(),
+    };
+}
+function pathToFileURLForDb(path: string | URL) {
+    return path instanceof URL ? path : pathToFileURL(path);
+}

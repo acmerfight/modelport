@@ -5,7 +5,7 @@
     "engines": {
         "vscode": "^1.120.0"
     },
-    "main": "./extension.cjs",
+    "main": "./extension.cts",
     "activationEvents": [
         "onStartupFinished"
     ]

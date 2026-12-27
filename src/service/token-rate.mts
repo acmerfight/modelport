@@ -1,6 +1,7 @@
+import { failure } from "../streaming.mts";
+
 // One minute of burst capacity. Book estimated work, reconcile once on terminal
 // usage. Independent of monthly points, including for the unmetered local owner.
-import { failure } from "../streaming.mjs";
 
 type Bucket = { left: number; at: number };
 type RateOptions = { readonly tpm?: number; readonly userTpm?: number; readonly now?: () => number };

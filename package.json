@@ -4,16 +4,16 @@
     "license": "MIT",
     "private": true,
     "scripts": {
-        "start": "node shared.mjs",
-        "test": "node --test \"tests/**/*.bdd.test.mjs\"",
+        "start": "node shared.mts",
+        "test": "node --test \"tests/**/*.bdd.test.mts\"",
         "format": "biome check --write",
-        "check:architecture": "node scripts/check-architecture.mjs",
-        "check:policy": "node scripts/check-policy.mjs",
+        "check:architecture": "node scripts/check-architecture.mts",
+        "check:policy": "node scripts/check-policy.mts",
         "knip": "knip",
         "lint": "biome ci --error-on-warnings --diagnostic-level=warn && npm run check:policy && npm run check:architecture && npm run knip",
         "typecheck": "tsc --project tsconfig.json",
         "check:static": "npm run typecheck && npm run lint",
-        "ci:check": "node scripts/ci-check.mjs"
+        "ci:check": "node scripts/ci-check.mts"
     },
     "dependencies": {
         "@deepseek-ai/dsh": "0.3.0-rc.4",
@@ -25,6 +25,8 @@
         "@biomejs/biome": "2.6.7",
         "@sinonjs/fake-timers": "15.5.0",
         "@types/node": "24.19.2",
+        "@types/vscode": "1.150.0",
+        "@types/ws": "8.18.2",
         "dependency-cruiser": "18.7.2",
         "knip": "6.45.1",
         "openai": "7.59.0",
@@ -47,7 +49,7 @@
     },
     "description": "ModelPort local model gateway",
     "bin": {
-        "modelport": "src/shared.mjs"
+        "modelport": "src/shared.mts"
     },
     "files": [
         "src/",

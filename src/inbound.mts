@@ -1,0 +1,207 @@
+import { randomUUID } from "node:crypto";
+import type { Server } from "node:http";
+import type { WebSocket } from "ws";
+import { events } from "./contracts/events.mts";
+import { portOf } from "./contracts/network.mts";
+import { localRequire as require } from "./dependencies.mts";
+
+// Optional localhost Responses WebSocket adapter. Each socket owns one bounded history.
+// Reuse the same HTTP route for validation, accounting, timeouts and authorization.
+
+const limit = 8 * 1024 * 1024;
+export function attachSocket(server: Server, authorize: (key?: string) => string | number | null | false) {
+    const { WebSocketServer }: typeof import("ws") = require("ws");
+    const principals = new WeakMap<WebSocket, string | number>();
+    const pool = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: limit });
+    server.on("upgrade", (request, socket, head) => {
+        socket.on("error", () => socket.destroy());
+        const host = "127.0.0.1:" + portOf(server);
+        const identity = authorize(request.headers.authorization);
+        if (request.headers.host !== host || request.headers.origin || !identity || request.url !== "/v1/responses") {
+            socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        if ([...pool.clients].filter((conn) => principals.get(conn) === identity).length >= 3) {
+            socket.end("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        if (pool.clients.size >= 8) {
+            socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        pool.handleUpgrade(request, socket, head, (ws) => {
+            principals.set(ws, identity);
+            let last:
+                    | {
+                          id: string | undefined;
+                          model: string;
+                          key: string;
+                          items: unknown[];
+                          base?: string | undefined;
+                      }
+                    | undefined,
+                controller: AbortController | undefined;
+            const session = randomUUID();
+            const send = (o: unknown) => {
+                if (ws.readyState === 1) {
+                    ws.send(JSON.stringify(o));
+                }
+            };
+            const fail = (code: string, status = 400) =>
+                send({ type: "error", status, code, error: { code, message: code } });
+            const close = () => {
+                controller?.abort();
+                last = undefined;
+            };
+            ws.on("close", close);
+            ws.on("error", close);
+            ws.on("message", async (raw) => {
+                let b: {
+                    type?: string;
+                    model: string;
+                    input: unknown[];
+                    previous_response_id?: string | undefined;
+                    prompt_cache_key?: string;
+                    generate?: boolean;
+                    stream?: boolean;
+                };
+                try {
+                    b = JSON.parse(raw.toString());
+                } catch {
+                    return fail("invalid_json");
+                }
+                if (b?.type === "response.cancel") {
+                    controller?.abort();
+                    return;
+                }
+                if (controller) {
+                    return fail("response_in_progress", 409);
+                }
+                if (b?.type !== "response.create" || !Array.isArray(b.input) || typeof b.model !== "string") {
+                    return fail("invalid_request");
+                }
+                if (b.previous_response_id != null) {
+                    if (last?.id && last.id === b.previous_response_id && last.model === b.model) {
+                        b.input = [...last.items, ...b.input];
+                        b.prompt_cache_key = last.key;
+                        // After reconnect, replay the stored base plus any socket-local turns.
+                        b.previous_response_id = last.base;
+                    } else if (b.generate === false) {
+                        return fail("previous_response_not_found");
+                    }
+                    // Unknown IDs are resolved only by the authenticated, opt-in HTTP store.
+                }
+                delete b.type;
+                b.stream = true;
+                b.prompt_cache_key ??= session;
+                if (b.generate === true) {
+                    delete b.generate;
+                }
+                if (b.generate === false) {
+                    if (b.previous_response_id) {
+                        return fail("previous_response_not_found");
+                    }
+                    if (Buffer.byteLength(JSON.stringify(b.input)) > limit) {
+                        return fail("request_too_large", 413);
+                    }
+                    // A local prewarm must never issue a billable generation.
+                    const id = "resp_local_" + randomUUID();
+                    last = { id, items: b.input, key: b.prompt_cache_key, model: b.model };
+                    send({
+                        type: "response.created",
+                        response: { id, model: b.model, status: "in_progress", output: [] },
+                    });
+                    return send({
+                        type: "response.completed",
+                        response: { id, model: b.model, status: "completed", output: [] },
+                    });
+                }
+                const body = JSON.stringify(b);
+                if (Buffer.byteLength(body) > limit) {
+                    return fail("request_too_large", 413);
+                }
+                controller = new AbortController();
+                try {
+                    const r = await fetch("http://" + host + "/v1/responses", {
+                        method: "POST",
+                        headers: {
+                            authorization: request.headers.authorization ?? "",
+                            "x-local-client": "codex",
+                            "x-local-strict": String(request.headers["x-local-strict"] ?? "false"),
+                            "x-local-param-policy": String(request.headers["x-local-param-policy"] ?? "default"),
+                            "x-local-transport": "ws",
+                            "content-type": "application/json",
+                        },
+                        body,
+                        signal: controller.signal,
+                        redirect: "error",
+                    });
+                    if (!r.ok) {
+                        const { error } = await r.json();
+                        return send({
+                            type: "error",
+                            status: r.status,
+                            code: error.code,
+                            error,
+                            headers: {
+                                "x-request-id": r.headers.get("x-request-id"),
+                                ...(r.headers.has("x-should-retry")
+                                    ? { "x-should-retry": r.headers.get("x-should-retry") }
+                                    : {}),
+                                ...(r.headers.has("retry-after")
+                                    ? { "retry-after": r.headers.get("retry-after") }
+                                    : {}),
+                            },
+                        });
+                    }
+                    const output = [];
+                    for await (const e of events(r.body)) {
+                        if (ws.bufferedAmount > limit) {
+                            ws.close(1013, "slow client");
+                            return;
+                        }
+                        if (e.type === "response.output_item.done" && e.item) {
+                            output.push(e.item);
+                        }
+                        if (e.type === "response.completed") {
+                            if (!e.response) {
+                                throw Error("Missing terminal response");
+                            }
+                            const items = [...b.input, ...(e.response.output?.length ? e.response.output : output)];
+                            last =
+                                Buffer.byteLength(JSON.stringify(items)) <= limit
+                                    ? {
+                                          id: e.response.id,
+                                          model: b.model,
+                                          key: b.prompt_cache_key,
+                                          items,
+                                          base: b.previous_response_id,
+                                      }
+                                    : undefined;
+                            send(e);
+                            return;
+                        }
+                        send(e);
+                        if (e.type === "error" || e.type === "response.incomplete") {
+                            return;
+                        }
+                    }
+                    fail("upstream_stream_closed", 502);
+                } catch {
+                    fail(
+                        controller.signal.aborted ? "client_cancelled" : "local_stream_error",
+                        controller.signal.aborted ? 499 : 502,
+                    );
+                } finally {
+                    controller = undefined;
+                }
+            });
+        });
+    });
+    return () => {
+        for (const socket of pool.clients) {
+            socket.terminate();
+        }
+        pool.close();
+    };
+}
