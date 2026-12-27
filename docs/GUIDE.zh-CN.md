@@ -42,7 +42,7 @@ node "/path/to/modelport/dsh.mts" headless --permission-mode read-only "读取�
 - 启动器复用 http://127.0.0.1:18741/v1 的网关，未运行时在后台启动它。固定 Token 通过 DSH_GATEWAY_API_KEY 传给本机子进程。DSH Web 的登录链接是另一种凭证。
 - 独立客户端只读本机 Codex 登录文件，向固定第一方服务发请求。登录文件不写进 DSH 配置，不自动续期。访问凭证过期需用官方客户端重新登录。使用本机订阅额度。仅供当前用户在本机使用，未验证任何第三方分发授权。
 - DSH 的独立配置和历史位于 `.local/dsh-home`，与原有 DSH 配置分开。Codex 的可选提供商单独注册。DSH 工作目录默认是启动目录。工具可以依照 DSH 权限访问本机，运行时请确认工作目录和审批设置。独立配置目录不提供 OS 级文件隔离。
-- 网关支持模型列表、模型详情、Chat Completions、Messages 子集、Responses 和 Responses 压缩，支持文本、函数工具、流式和非流式输出。每次启动按 Codex 桌面版可选目录生成 DSH 模型选择器与网关白名单，在线读取失败时使用本机 Codex 缓存。隐藏条目不展示。最多 5 个并发请求，每个账号最多执行 2 个。JSON 请求上限 8 MiB。DSH 管理完整历史和工具执行，通过 HTTP/SSE 交互。可发送内嵌图片。未开放远程文件或任意 URL。
+- 网关支持模型列表、模型详情、Chat Completions、Messages 子集、Responses 和 Responses 压缩，支持文本、函数工具、流式和非流式输出。每次启动按 Codex 桌面版可选目录生成 DSH 模型选择器与网关白名单，在线读取失败时使用本机 Codex 缓存。隐藏条目不展示。最多 6 个并发请求，每个账号最多执行 2 个。JSON 请求上限 8 MiB。DSH 管理完整历史和工具执行，通过 HTTP/SSE 交互。可发送内嵌图片。未开放远程文件或任意 URL。
 - 优先使用仓库根目录的锁定依赖。未在根目录安装 DSH 时兼容旧版 `.local/node_modules`。DSH 启动器优先使用 NVM 的 Node 26.13.1。网关也已在 Node 22.24.0 验证。
 
 ## 固定网关与 Codex 桌面版
