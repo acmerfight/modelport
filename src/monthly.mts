@@ -26,40 +26,66 @@ function parseLimits(args: string[]) {
     }
 }
 
+function parseResolution(args: string[]): "waive" | object {
+    if (args.length === 1 && args[0] === "--waive") {
+        return "waive";
+    }
+    if (args.length !== 2 || args[0] !== "--usage" || !args[1]) {
+        throw Error(labels.invalid_usage);
+    }
+    let value: unknown;
+    try {
+        value = JSON.parse(args[1]);
+    } catch {
+        throw Error(labels.invalid_usage);
+    }
+    if (!value || typeof value !== "object") {
+        throw Error(labels.invalid_usage);
+    }
+    return value;
+}
+
 if (import.meta.main) {
     process.umask(0o077);
     const [cmd, name, ...extra] = process.argv.slice(2);
     if (!cmd || cmd === "plan") {
         console.log(JSON.stringify(plan));
     } else if (
-        !name ||
-        !["issue", "set", "status", "pending", "renew", "revoke"].includes(cmd) ||
-        (extra.length && !["issue", "set", "renew"].includes(cmd))
+        !["issue", "set", "status", "pending", "renew", "revoke", "reconcile"].includes(cmd) ||
+        (extra.length && !["issue", "set", "renew", "reconcile"].includes(cmd))
     ) {
         console.error(labels.usage);
         process.exitCode = 1;
     } else {
         const db = await openMonthly();
         try {
-            if (cmd === "issue") {
-                if (!process.stdout.isTTY) {
-                    throw Error(labels.terminalOnly);
+            if (cmd === "pending") {
+                console.log(JSON.stringify(db.listPending(name), null, 2));
+            } else if (!name) {
+                throw Error(labels.usage);
+            } else if (cmd === "reconcile") {
+                const [request, ...args] = extra;
+                if (!request) {
+                    throw Error(labels.usage);
                 }
-                const { key } = db.issue(name, parseLimits(extra));
-                console.log(labels.save);
-                console.log(key);
-            } else if (cmd === "set") {
-                db.setLimits(name, parseLimits(extra));
-            } else if (cmd === "renew") {
-                db.renew(name, parseLimits(extra));
-            } else if (cmd === "revoke") {
-                db.revoke(name);
+                console.log(JSON.stringify(db.reconcile(name, request, parseResolution(args)), null, 2));
+            } else {
+                if (cmd === "issue") {
+                    if (!process.stdout.isTTY) {
+                        throw Error(labels.terminalOnly);
+                    }
+                    const { key } = db.issue(name, parseLimits(extra));
+                    console.log(labels.save);
+                    console.log(key);
+                } else if (cmd === "set") {
+                    db.setLimits(name, parseLimits(extra));
+                } else if (cmd === "renew") {
+                    db.renew(name, parseLimits(extra));
+                } else if (cmd === "revoke") {
+                    db.revoke(name);
+                }
+                console.log(cmd === "revoke" ? labels.revoked : JSON.stringify(db.status(name), null, 2));
             }
-            console.log(
-                cmd === "revoke"
-                    ? labels.revoked
-                    : JSON.stringify(cmd === "pending" ? db.listPending(name) : db.status(name), null, 2),
-            );
         } catch (error) {
             console.error(error instanceof Error ? error.message : String(error));
             process.exitCode = 1;

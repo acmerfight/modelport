@@ -50,13 +50,15 @@ export function fairScheduler(
         longRunning = 0,
         wake: NodeJS.Timeout | undefined;
     // Reload on contention so a queued key sees edits from the separate CLI process.
+    function limitFor(who: string | number) {
+        return (typeof who === "number" ? concurrency?.(who) : undefined) ?? perUser;
+    }
     function atLimit(who: string | number) {
         const count = active.get(who) ?? 0;
         if (count === 0) {
             return false;
         }
-        const limit = typeof who === "number" ? concurrency?.(who) : undefined;
-        return count >= (limit ?? perUser);
+        return count >= limitFor(who);
     }
     function feedback(sample: Parameters<typeof adjustLimit>[1]) {
         if (!adaptive || closed) {
@@ -225,6 +227,7 @@ export function fairScheduler(
     }
     return {
         acquire,
+        limitFor,
         status: () => ({
             running,
             waiting,

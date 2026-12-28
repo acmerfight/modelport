@@ -9,19 +9,23 @@ import { localRequire as require } from "./dependencies.mts";
 // Reuse the same HTTP route for validation, accounting, timeouts and authorization.
 
 const limit = 8 * 1024 * 1024;
-export function attachSocket(server: Server, authorize: (key?: string) => string | number | null | false) {
+export function attachSocket(
+    server: Server,
+    authorize: (key?: string) => { readonly identity: string | number; readonly connections: number } | null,
+) {
     const { WebSocketServer }: typeof import("ws") = require("ws");
     const principals = new WeakMap<WebSocket, string | number>();
     const pool = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: limit });
     server.on("upgrade", (request, socket, head) => {
         socket.on("error", () => socket.destroy());
         const host = "127.0.0.1:" + portOf(server);
-        const identity = authorize(request.headers.authorization);
-        if (request.headers.host !== host || request.headers.origin || !identity || request.url !== "/v1/responses") {
+        const principal = authorize(request.headers.authorization);
+        if (request.headers.host !== host || request.headers.origin || !principal || request.url !== "/v1/responses") {
             socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
             return;
         }
-        if ([...pool.clients].filter((conn) => principals.get(conn) === identity).length >= 3) {
+        const { identity, connections } = principal;
+        if ([...pool.clients].filter((conn) => principals.get(conn) === identity).length >= connections) {
             socket.end("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nConnection: close\r\n\r\n");
             return;
         }
