@@ -163,22 +163,43 @@ export function clientParameter(
         ]).get(p) ?? p
     );
 }
+const providerStatuses = new Map([
+    ["rate_limit_exceeded", 429],
+    ["insufficient_quota", 429],
+    ["invalid_request_error", 400],
+    ["invalid_parameter", 400],
+    ["unsupported_parameter", 400],
+    ["context_length_exceeded", 400],
+    ["invalid_value", 400],
+    ["invalid_api_key", 401],
+    ["model_not_found", 404],
+    ["server_error", 502],
+    ["overloaded", 503],
+]);
+// A syntactically valid provider code can still carry arbitrary text.
+export function diagnosticCode(code: string) {
+    return explanations.has(code) ||
+        providerStatuses.has(code) ||
+        [
+            "client_cancelled",
+            "account_changed",
+            "invalid_upstream_event",
+            "invalid_terminal_response",
+            "missing_compaction",
+            "missing_generated_image",
+            "ECONNRESET",
+            "ETIMEDOUT",
+            "ENOTFOUND",
+            "UND_ERR_SOCKET",
+        ].includes(code) ||
+        /^upstream_http_[45]\d{2}$/.test(code)
+        ? code
+        : "upstream_error";
+}
+
 export function providerFailure(raw: ProviderEvent) {
     const obj = raw?.response?.error ?? raw?.error ?? raw;
     const code = obj?.code ?? raw?.type ?? "upstream_error";
-    const status =
-        new Map([
-            ["rate_limit_exceeded", 429],
-            ["insufficient_quota", 429],
-            ["invalid_request_error", 400],
-            ["invalid_parameter", 400],
-            ["unsupported_parameter", 400],
-            ["context_length_exceeded", 400],
-            ["invalid_value", 400],
-            ["invalid_api_key", 401],
-            ["model_not_found", 404],
-            ["server_error", 502],
-            ["overloaded", 503],
-        ]).get(code) ?? 502;
+    const status = providerStatuses.get(code) ?? 502;
     return Object.assign(failure(code, status), { param: safeParameter(obj?.["param"]) });
 }

@@ -7,13 +7,13 @@
 header,.line{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}h1{font-size:26px;margin:6px 0 14px;letter-spacing:-.5px}h2{font-size:17px;margin:0}small,.muted{color:#536778;font-size:13px}
 .tag{font-size:11px;letter-spacing:2px;font-weight:700;color:#0a716a}#state{color:#07675c;background:#dbf3ed;padding:6px 12px;border-radius:20px}
 .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:18px 0 26px}.box,article{background:white;border:1px solid #dae3e9;border-radius:13px}.box{padding:18px}strong{display:block;margin:6px 0;font-size:27px;letter-spacing:-.8px}
-article{overflow:hidden}.line{padding:17px 20px}select{background:white;color:#123145;border:1px solid #c9d7dd;border-radius:8px;padding:6px 12px}.scroll{overflow:auto;max-height:56vh}table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap}th,td{text-align:right;padding:12px 15px;border-bottom:1px solid #eef1f3}th{background:#eaf0f5;position:sticky;top:0;font-size:12px;font-weight:500;color:#415568}td:nth-child(-n+3),th:nth-child(-n+3){text-align:left}.ok{color:#027669}.warn{color:#ad4e05}.run{color:#2154bf}td:first-child{font-family:monospace;font-size:12px}#empty{padding:42px;text-align:center}
+article{overflow:hidden}.line{padding:17px 20px}select,input{background:white;color:#123145;border:1px solid #c9d7dd;border-radius:8px;padding:6px 12px}.scroll{overflow:auto;max-height:56vh}table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap}th,td{text-align:right;padding:12px 15px;border-bottom:1px solid #eef1f3}th{background:#eaf0f5;position:sticky;top:0;font-size:12px;font-weight:500;color:#415568}td:nth-child(-n+3),th:nth-child(-n+3){text-align:left}.ok{color:#027669}.warn{color:#ad4e05}.run{color:#2154bf}td:first-child{font-family:monospace;font-size:12px}#empty{padding:42px;text-align:center}
 </style></head>
 <body><main>
 <header><div><div class="tag">CODEX GUI / DSH</div><h1>ModelPort 网关监控</h1></div><div id="state">正在连接</div></header>
-<div class="muted" id="range">每 2 秒自动刷新</div>
+<div class="muted" id="range">每 2 秒自动刷新</div><div class="warn" role="status" id="logging"></div>
 <div class="metrics">
-<div class="box">进行中<strong id="active">—</strong><small>并发上限 3</small></div>
+<div class="box">进行中<strong id="active">—</strong><small id="capacity"></small></div>
 <div class="box">完成率<strong id="success">—</strong><small id="counts">—</small></div>
 <div class="box">缓存命中率<strong id="cache">—</strong><small id="tokens">已缓存 / 输入</small></div>
 <div class="box">同组后续命中率<strong id="warm">—</strong><small id="cold">筛选范围内首条</small></div>
@@ -22,20 +22,28 @@ article{overflow:hidden}.line{padding:17px 20px}select{background:white;color:#1
 <div class="box">首事件中位数<strong id="first">—</strong><small>仅含完成请求</small></div>
 <div class="box">用量待核对<strong id="pending">—</strong><small id="usageWarning">缺失用量不按零计算</small></div>
 </div>
-<article><div class="line"><h2>请求记录</h2><div><select id="member" aria-label="套餐用户"></select> <select id="model" aria-label="模型"></select> <select id="protocol" aria-label="协议"></select> <select id="agent" aria-label="匿名 Agent"></select> <select id="source" aria-label="缓存来源"></select> <select id="client"  aria-label="客户端"><option value="all">全部客户端</option><option value="codex">Codex GUI</option><option value="dsh">DSH</option><option value="local">其他</option></select> <select id="filter" aria-label="筛选记录"><option value="all">全部请求</option><option value="active">进行中</option><option value="error">异常或取消</option><option value="pending">待核对</option></select></div></div>
-<div class="scroll"><table><thead><tr><th>开始时间</th><th>客户端</th><th>模型 / 推理</th><th>状态 / 错误码</th><th>首事件</th><th>首进展</th><th>进展间隔</th><th>耗时</th><th>事件数</th><th>输入</th><th>缓存</th><th>输出</th><th>写入</th><th>推理</th><th>缓存来源</th><th>调用</th><th>套餐编号</th><th>扣点</th><th>未采用的参数</th><th>请求编号</th></tr></thead><tbody id="rows"></tbody></table><div id="empty">等待请求</div></div></article>
+<article><div class="line"><h2>请求记录</h2><div><input type="search" maxlength="24" id="search" autocomplete="off"> <select id="member" aria-label="套餐用户"></select> <select id="model" aria-label="模型"></select> <select id="protocol" aria-label="协议"></select> <select id="agent" aria-label="匿名 Agent"></select> <select id="source" aria-label="缓存来源"></select> <select id="client"  aria-label="客户端"><option value="all">全部客户端</option><option value="codex">Codex GUI</option><option value="dsh">DSH</option><option value="local">其他</option></select> <select id="filter" aria-label="筛选记录"><option value="all">全部请求</option><option value="active">进行中</option><option value="error">异常或取消</option><option value="pending">待核对</option></select></div></div>
+<div class="scroll"><table><thead><tr><th>开始时间</th><th>客户端</th><th>模型 / 推理</th><th>状态 / 错误码</th><th>HTTP</th><th id="stage"></th><th id="queue"></th><th id="upstream"></th><th id="firstText"></th><th>首事件</th><th>首进展</th><th>进展间隔</th><th>耗时</th><th>事件数</th><th>输入</th><th>缓存</th><th>输出</th><th>写入</th><th>推理</th><th>缓存来源</th><th>调用</th><th>套餐编号</th><th>扣点</th><th>未采用的参数</th><th>请求编号</th></tr></thead><tbody id="rows"></tbody></table><div id="empty">等待请求</div></div></article>
 <p class="muted">命中率按有效输入量加权。每个缓存分组在当前筛选范围内的第一条单独统计，不能据此判断上游是否冷启动。耗时从网关收到请求开始，首事件可能是流的开始事件。进展间隔显示当前等待或历史最大间隔。工具调用数只统计已完成响应中的函数调用。</p>
 </main><script>
 const el=id=>document.getElementById(id),n=x=>x==null?'—':x.toLocaleString('zh-CN'),sec=x=>x==null?'—':(x/1000).toFixed(2)+' s',pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—'
 const token=location.hash.slice(1)||sessionStorage.getItem('monitor')
 if(location.hash){sessionStorage.setItem('monitor',token);history.replaceState(null,'',location.pathname)}
+const labels=/*labels*/{}
+for(const id of ['stage','queue','upstream','firstText']) { el(id).textContent=labels[id] }
+el('search').placeholder=labels.search
+el('search').setAttribute('aria-label',labels.search)
 let current
-function render({active,history,since}){
+el('search').oninput=()=>current&&render(current)
+function render({active,history,since,scheduling,logging}){
+ el('capacity').textContent=labels.limit+' '+scheduling.running+'/'+scheduling.limit+' · '+labels.queue+' '+scheduling.waiting
+ el('logging').textContent=logging.dropped?labels.dropped+' '+logging.dropped+' · '+labels.latest+' '+new Date(logging.lastFailureAt).toLocaleString('zh-CN'):''
+
  const details=[...active,...history]
  for(const [id,label,get] of [
-  ['member','全部用户',r=>r.member?'套餐 '+r.member:'本机'],
+  ['member','全部用户',r=>r.member?'套餐 '+r.member:r.httpStatus===401?labels.unknown:'本机'],
   ['model','全部模型',r=>r.model],
-  ['protocol','全部协议',r=>r.endpoint?.slice(4)],
+  ['protocol','全部协议',r=>r.endpoint==='unknown'?labels.unknown:r.endpoint?.slice(4)],
   ['agent','全部 Agent',r=>r.agent&&'Agent '+r.agent],
   ['source','全部缓存来源',r=>r.affinity]
  ]){
@@ -80,13 +88,14 @@ function render({active,history,since}){
  el('cache').textContent=pct(cached,input);el('tokens').textContent=n(cached)+' / '+n(input)+' 输入'
  el('first').textContent=l?sec((waits[Math.floor(l/2)]+waits[Math.floor((l-1)/2)])/2):'—'
  el('pending').textContent=history.filter(r=>r.billingPending||r.usageState==='pending').length
- const f=el('filter').value,rows=el('rows')
+ const f=el('filter').value,rows=el('rows'),query=el('search').value.trim().toLowerCase()
  rows.replaceChildren()
  for(const r of [...active,...history]){
-  const live=!r.outcome,ok=r.outcome==='completed'
+  if(query&&!r.id.includes(query)) { continue }
+  const live=!r.outcome,ok=r.outcome==='completed'||r.outcome==='processed'
   if((f==='active'&&!live)||(f==='error'&&(live||ok))||(f==='pending'&&!r.billingPending&&r.usageState!=='pending')) { continue }
-  const tr=rows.insertRow(),status=live?(now-(r.lastProgressAt??r.started)>60000?'等待有效输出':'传输中'):ok?'完成':r.outcome==='incomplete'?(r.incompleteReason==='max_output_tokens'?'达到输出上限':'部分输出'):r.outcome==='cancelled'?'已取消':r.error||r.outcome
-  const cells=[new Date(r.started).toLocaleTimeString('zh-CN',{hour12:false}),[r.client,r.agent,r.transport,r.endpoint==='/v1/messages'?'Messages':r.endpoint==='/v1/chat/completions'?'Chat':r.endpoint==='/v1/responses/compact'?'压缩':''].filter(Boolean).join(' / '),[r.model,r.effort].filter(Boolean).join(' / ')||'—',status,sec(r.firstMs),sec(r.firstProgressMs),sec(live?now-(r.lastProgressAt??r.started):r.maxProgressGapMs),sec(r.ms??(now-r.started)),n(r.events),n(r.usage?.input),n(r.usage?.cached),n(r.usage?.output),n(r.usage?.written),n(r.usage?.reasoning),r.affinity||'—',n(r.calls),r.member??'—',r.billingPending?'待核对':r.points??'—',r.omitted?.join(', ')||'—',r.id]
+  const tr=rows.insertRow(),status=live?(r.stage==='queue'?labels.queue:now-(r.lastProgressAt??r.started)>60000?'等待有效输出':'传输中'):ok?'完成':r.outcome==='incomplete'?(r.incompleteReason==='max_output_tokens'?'达到输出上限':'部分输出'):r.outcome==='cancelled'?'已取消':r.error||r.outcome
+  const cells=[new Date(r.started).toLocaleTimeString('zh-CN',{hour12:false}),[r.client,r.agent,r.transport,r.endpoint==='/v1/messages'?'Messages':r.endpoint==='/v1/chat/completions'?'Chat':r.endpoint==='/v1/responses/compact'?'压缩':''].filter(Boolean).join(' / '),[r.model,r.effort].filter(Boolean).join(' / ')||'—',status,r.httpStatus??'—',r.stage==='upstream'?labels.provider:labels[r.stage]??'—',sec(r.queueMs),sec(r.upstreamMs),sec(r.firstTextMs),sec(r.firstMs),sec(r.firstProgressMs),sec(live?now-(r.lastProgressAt??r.started):r.maxProgressGapMs),sec(r.ms??(now-r.started)),n(r.events),n(r.usage?.input),n(r.usage?.cached),n(r.usage?.output),n(r.usage?.written),n(r.usage?.reasoning),r.affinity||'—',n(r.calls),r.member??'—',r.billingPending?'待核对':r.points??'—',r.omitted?.join(', ')||'—',r.id]
   for(const value of cells) { tr.insertCell().textContent=value }
   tr.cells[3].className=live?'run':ok?'ok':'warn'
  }

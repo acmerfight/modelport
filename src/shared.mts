@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync } from "node:fs";
+import { closeSync, existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { codexProfile, defaultMode, localToken, oauthProfile, sharedUrl } from "./gateway.mts";
 import { selectableModels } from "./models.mts";
+import { openStartupLog } from "./storage/diagnostics.mts";
 
 const profileFor = (mode: string | undefined) =>
     mode === "codex-oauth" ? codexProfile : mode === "oauth" ? oauthProfile : undefined;
@@ -63,14 +64,14 @@ export async function sharedGateway(mode?: string) {
         }
         const selected = mode ?? defaultMode();
         ensureLogin(selected);
-        const file = openSync(new URL("../.local/gateway.log", import.meta.url), "a", 0o600);
+        const file = openStartupLog(fileURLToPath(new URL("../.local/", import.meta.url)));
         const child = spawn(
             process.execPath,
             [fileURLToPath(new URL("./gateway.mts", import.meta.url)), "--" + selected],
             {
                 cwd: fileURLToPath(new URL("../", import.meta.url)),
                 detached: true,
-                stdio: ["ignore", file, file],
+                stdio: ["ignore", file ?? "ignore", file ?? "ignore"],
             },
         );
         let failed = false;
@@ -78,7 +79,9 @@ export async function sharedGateway(mode?: string) {
             failed = true;
         });
         child.unref();
-        closeSync(file);
+        if (file !== undefined) {
+            closeSync(file);
+        }
         for (let i = 0; i < (selected !== "codex" ? 300 : 130); i++) {
             await wait(100);
             if (failed || child.exitCode !== null || child.signalCode !== null) {

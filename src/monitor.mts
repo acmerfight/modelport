@@ -1,29 +1,65 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { monitorLabels } from "./locale/zh.mts";
 
-export function createMonitor(directory: string) {
+export function createMonitor(
+    directory: string,
+    journal: { write(row: unknown): void; status(): { dropped: number; lastFailureAt: number | undefined } },
+) {
     const key = randomBytes(32).toString("hex");
     const auth = Buffer.from("Bearer " + key);
     const inFlight = new Map<string, unknown>();
-    const history: unknown[] = [];
-    const log = join(directory, "requests.jsonl");
-    const html = readFileSync(new URL("./monitor.html", import.meta.url));
+    const history: { readonly id: string }[] = [];
+    const html = readFileSync(new URL("./monitor.html", import.meta.url), "utf8").replace(
+        "/*labels*/{}",
+        JSON.stringify(monitorLabels),
+    );
     const since = Date.now();
     mkdirSync(directory, { mode: 0o700, recursive: true });
-    function report(row: unknown) {
+    function report<T extends { readonly id: string }>(row: T) {
         history.unshift(row);
         if (history.length > 300) {
             history.pop();
         }
-        try {
-            if ((statSync(log, { throwIfNoEntry: false })?.size ?? 0) > 5 * 1024 * 1024) {
-                renameSync(log, log + ".1");
-            }
-            appendFileSync(log, JSON.stringify(row) + "\n", { mode: 0o600 });
-        } catch {
-            console.error("Failed writing local metrics");
+        journal.write(row);
+    }
+    function rejected(
+        id: string,
+        stage: "access" | "upgrade" | "frame",
+        status: number,
+        error: string,
+        identity?: number | string | null,
+        route = "/v1/responses",
+    ) {
+        const endpoint =
+            /^\/v1\/(responses(\/compact)?|chat\/completions|messages|images\/generations|files|audio\/transcriptions|models|usage|capabilities|status)$/.test(
+                route,
+            )
+                ? route
+                : "unknown";
+        report({
+            id,
+            stage,
+            transport: stage === "access" ? "http" : "ws",
+            endpoint,
+            member: typeof identity === "number" ? identity : undefined,
+            started: Date.now(),
+            httpStatus: stage === "frame" ? undefined : status,
+            outcome: String(status),
+            error,
+            usageState: "not_sent",
+            ms: 0,
+        });
+    }
+    function settlement(id: string, points: number | undefined) {
+        const result = { billingPending: points === undefined, points };
+        journal.write({ id, started: Date.now(), stage: "settlement", ...result });
+        const index = history.findIndex((row) => row.id === id);
+        const row = history[index];
+        if (row) {
+            history[index] = { ...row, ...result };
         }
     }
     function attach(url: string) {
@@ -39,7 +75,16 @@ export function createMonitor(directory: string) {
         );
         console.log("ModelPort dashboard:", file);
     }
-    function serve(req: IncomingMessage, res: ServerResponse) {
+    function serve(
+        req: IncomingMessage,
+        res: ServerResponse,
+        scheduling: {
+            readonly running: number;
+            readonly waiting: number;
+            readonly limit: number;
+            readonly capacity: number;
+        },
+    ) {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("Referrer-Policy", "no-referrer");
         res.setHeader("X-Content-Type-Options", "nosniff");
@@ -59,7 +104,9 @@ export function createMonitor(directory: string) {
             return;
         }
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ since, active: [...inFlight.values()], history }));
+        res.end(
+            JSON.stringify({ since, active: [...inFlight.values()], history, scheduling, logging: journal.status() }),
+        );
     }
-    return { report, attach, serve, inFlight };
+    return { report, rejected, settlement, attach, serve, inFlight };
 }
