@@ -5,6 +5,8 @@ type MemberError =
     | "period_active"
     | "invalid_member_name"
     | "member_exists"
+    | "key_expired"
+    | "invalid_policy"
     | "invalid_limits"
     | "not_reviewable"
     | "invalid_usage"

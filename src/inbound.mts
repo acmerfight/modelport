@@ -4,6 +4,7 @@ import type { WebSocket } from "ws";
 import { events } from "./contracts/events.mts";
 import { portOf } from "./contracts/network.mts";
 import { localRequire as require } from "./dependencies.mts";
+import type { readPolicy } from "./domain/key-policy.mts";
 
 // Optional localhost Responses WebSocket adapter. Each socket owns one bounded history.
 // Reuse the same HTTP route for validation, accounting, timeouts and authorization.
@@ -11,7 +12,11 @@ import { localRequire as require } from "./dependencies.mts";
 const limit = 8 * 1024 * 1024;
 export function attachSocket(
     server: Server,
-    authorize: (key?: string) => { readonly identity: string | number; readonly connections: number } | null,
+    authorize: (key?: string) => {
+        readonly identity: string | number;
+        readonly connections: number;
+        readonly policy: ReturnType<typeof readPolicy> | undefined;
+    } | null,
     rejected?: (
         id: string,
         stage: "upgrade" | "frame",
@@ -95,6 +100,21 @@ export function attachSocket(
                 }
                 if (controller) {
                     return fail("response_in_progress", 409);
+                }
+                if (principal.policy) {
+                    if (!authorize(request.headers.authorization)) {
+                        return fail("invalid_api_key", 401);
+                    }
+                    if (b?.type === "response.create" && b.model === undefined && principal.policy.defaultModel) {
+                        b.model = principal.policy.defaultModel;
+                    }
+                    if (
+                        typeof b?.model === "string" &&
+                        principal.policy.models &&
+                        !principal.policy.models.includes(b.model)
+                    ) {
+                        return fail("model_not_allowed", 403);
+                    }
                 }
                 if (b?.type !== "response.create" || !Array.isArray(b.input) || typeof b.model !== "string") {
                     return fail("invalid_request");

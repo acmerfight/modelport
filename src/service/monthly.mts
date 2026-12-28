@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { memberError } from "../contracts/member-error.mts";
 import { defaultCapacity, defaultPerUser } from "../domain/concurrency.mts";
+import { issuePolicy, type KeyOptions, readPolicy } from "../domain/key-policy.mts";
 import type { Usage } from "../domain/pricing.mts";
 import { imageMicroPoints, meteredModel, microPoints, nextMonth, plan, unit } from "../domain/pricing.mts";
 import { quote } from "../domain/reservation.mts";
@@ -70,8 +71,29 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         }
         return m.id;
     }
-    function activate(id: number, limits: Limits) {
-        const time = now();
+    function policy(id: number) {
+        const stored = ledger.policy(id);
+        return stored === undefined ? undefined : readPolicy(stored);
+    }
+    function resolveKey(header: string | undefined) {
+        if (!header || !/^Bearer sk-month-[a-f0-9]{64}$/.test(header ?? "")) {
+            return null;
+        }
+        const identity = ledger.byKey(hash(header.slice(7)));
+        if (identity === null) {
+            return null;
+        }
+        const access = policy(identity);
+        if (access?.expires != null && access.expires <= now()) {
+            return null;
+        }
+        return { identity, policy: access };
+    }
+    function activate(id: number, limits: Limits, time = now()) {
+        const expires = policy(id)?.expires;
+        if (expires != null && time >= expires) {
+            throw memberError("key_expired");
+        }
         const previous = latest(id);
         if (previous && previous.ends > time) {
             throw memberError("period_active");
@@ -80,7 +102,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         if (limits.concurrency !== undefined) {
             ledger.setConcurrency(id, limits.concurrency);
         }
-        ledger.startPeriod(id, time, nextMonth(time), plan.price_fen, allowance);
+        ledger.startPeriod(id, time, Math.min(nextMonth(time), expires ?? Infinity), plan.price_fen, allowance);
     }
     function checkActive(id: number) {
         if (!ledger.active(id)) {
@@ -101,6 +123,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         if (!p) {
             throw failure("invalid_api_key", 401);
         }
+        const access = policy(id);
         const reserved = held(p.id);
         const { image_generation: images, ...totals } = ledger.totals(p.id, now());
         return {
@@ -113,6 +136,10 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             starts_at: new Date(p.starts).toISOString(),
             expires_at: new Date(p.ends).toISOString(),
             max_concurrency: ledger.concurrency(id) ?? fallback,
+            ...(access?.models && { allowed_models: access.models }),
+            ...(access?.defaultModel && { default_model: access.defaultModel }),
+            ...(access?.effort && { default_effort: access.effort }),
+            ...(access?.expires != null && { key_expires_at: new Date(access.expires).toISOString() }),
             included_points: p.allowance / unit,
             used_points: p.used / unit,
             remaining_points: (p.allowance - p.used) / unit,
@@ -136,7 +163,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         return charged / unit;
     }
     return {
-        issue(name: string, limits: Limits = {}) {
+        issue(name: string, limits: Limits & KeyOptions = {}) {
             if (!/^[\p{L}\p{N}_.-]{1,64}$/u.test(name ?? "")) {
                 throw memberError("invalid_member_name");
             }
@@ -145,8 +172,13 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                     throw memberError("member_exists");
                 }
                 const key = "sk-month-" + randomBytes(32).toString("hex");
-                const id = ledger.insertMember(name, hash(key));
-                activate(id, limits);
+                const time = now();
+                const access = issuePolicy(limits, time);
+                const id = ledger.insertMember(name, hash(key), access !== undefined);
+                if (access) {
+                    ledger.savePolicy(id, JSON.stringify(access));
+                }
+                activate(id, limits, time);
                 return { key, id };
             });
         },
@@ -183,11 +215,9 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         revoke(name: string) {
             ledger.revoke(member(name));
         },
+        resolveKey,
         authenticate(header: string | undefined) {
-            if (!header || !/^Bearer sk-month-[a-f0-9]{64}$/.test(header ?? "")) {
-                return null;
-            }
-            return ledger.byKey(hash(header.slice(7)));
+            return resolveKey(header)?.identity ?? null;
         },
         info,
         reviewCount: () => ledger.reviewCount(now()),
@@ -271,6 +301,10 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             }
             return transaction(() => {
                 const p = checkActive(id);
+                const allowed = policy(id)?.models;
+                if (allowed && !allowed.includes(model)) {
+                    throw failure("model_not_allowed", 403);
+                }
                 // Keep the existing per-period unique index for older image keys too.
                 const imageKey = idempotencyKey ? hash(idempotencyKey) : null;
                 if (imageKey && ledger.duplicate(p.id, imageKey)) {

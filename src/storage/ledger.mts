@@ -122,6 +122,10 @@ export async function openLedger(path: string | URL) {
             throw e;
         }
     }
+    // A separate hash namespace prevents older releases from accepting a restricted key without its policy.
+    db.exec(
+        "CREATE TABLE IF NOT EXISTS key_policies(member INTEGER PRIMARY KEY REFERENCES members(id), policy TEXT NOT NULL)",
+    );
     // Serialize the column check with other gateway or CLI processes opening an old ledger.
     transaction(() => {
         if (!get("SELECT 1 FROM pragma_table_info('members') WHERE name='max_concurrency'")) {
@@ -147,10 +151,32 @@ export async function openLedger(path: string | URL) {
             run("UPDATE periods SET allowance=? WHERE id=?", allowance, period),
         findMember: (name: string) => member(get("SELECT id,revoked FROM members WHERE name=?", name)),
         active: (id: number) => get("SELECT id FROM members WHERE id=? AND revoked=0", id),
-        insertMember: (name: string, keyHash: string) =>
-            Number(run("INSERT INTO members(name,key_hash) VALUES(?,?)", name, keyHash).lastInsertRowid),
+        insertMember: (name: string, keyHash: string, scoped: boolean) =>
+            Number(
+                run("INSERT INTO members(name,key_hash) VALUES(?,?)", name, scoped ? "scoped:" + keyHash : keyHash)
+                    .lastInsertRowid,
+            ),
         revoke: (id: number) => run("UPDATE members SET revoked=1 WHERE id=?", id),
-        byKey: (key: string) => member(get("SELECT id FROM members WHERE key_hash=? AND revoked=0", key))?.id ?? null,
+        byKey: (key: string) =>
+            member(get("SELECT id FROM members WHERE key_hash IN (?,?) AND revoked=0", key, "scoped:" + key))?.id ??
+            null,
+        savePolicy: (id: number, policy: string) =>
+            run("INSERT INTO key_policies(member,policy) VALUES(?,?)", id, policy),
+        policy(id: number) {
+            const row = get(
+                "SELECT p.policy FROM members m LEFT JOIN key_policies p ON m.id=p.member WHERE m.id=? AND m.key_hash LIKE 'scoped:%'",
+                id,
+            );
+            if (!row) {
+                return;
+            }
+            const raw = row["policy"];
+            if (typeof raw !== "string") {
+                throw Error("Missing key policy");
+            }
+            const value: unknown = JSON.parse(raw);
+            return value;
+        },
         startPeriod: (id: number, time: number, ends: number, price: number, allowance: number) =>
             run(
                 "INSERT INTO periods(member,starts,ends,price_fen,allowance) VALUES(?,?,?,?,?)",
