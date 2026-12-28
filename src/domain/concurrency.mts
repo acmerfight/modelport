@@ -1,3 +1,6 @@
+export const defaultCapacity = 6;
+export const defaultPerUser = 2;
+
 type State = { readonly limit: number; readonly cooldown: number; readonly fast: number; readonly slow: number };
 type Sample = {
     readonly long: boolean;

@@ -174,7 +174,7 @@ export async function serveGateway({
         exhausted.set(identity, Math.min(until, Date.now() + 30000));
     }
     const modelInfo = (m: Model) => ({ id: m.id, object: "model", created: m.created ?? 0, owned_by: "local" });
-    const schedulingQueue = fairScheduler(scheduling);
+    const schedulingQueue = fairScheduler(scheduling, monthly?.concurrency);
     const rate = scheduling?.tpm === 0 ? null : tokenRate(scheduling);
     let inspecting = 0;
     const health = providerHealth();
@@ -276,7 +276,7 @@ export async function serveGateway({
                 return reply(res, 200, { plan: "local_owner" });
             }
             try {
-                return reply(res, 200, monthly.info(identity));
+                return reply(res, 200, monthly.info(identity, scheduling?.perUser));
             } catch {
                 return reject(503, "ledger_unavailable");
             }
@@ -352,7 +352,15 @@ export async function serveGateway({
         // Re-authenticate every request. During a burst of SDK retries, skip
         // decompression, validation and SQLite debit attempts. Never cache 429.
         if (member && exhausted.has(identity)) {
-            const until = exhausted.get(identity);
+            let until = exhausted.get(identity);
+            // An operator can increase the current allowance while the retry backoff is active.
+            try {
+                if (!monthly.exhausted(identity)) {
+                    until = undefined;
+                }
+            } catch {
+                return reject(503, "ledger_unavailable");
+            }
             if (until !== undefined && until > Date.now()) {
                 markExhausted(res, until);
                 res.setHeader("x-local-quota-blocked", "1");
