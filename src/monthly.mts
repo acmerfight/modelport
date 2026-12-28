@@ -6,23 +6,50 @@ import { openMonthly } from "./service/monthly.mts";
 export { budgetFor, estimateInput, meteredModel, microPoints, nextMonth } from "./domain/pricing.mts";
 export { openMonthly, plan };
 
-function parseLimits(args: string[]) {
+function parseLimits(args: string[], issuing = false) {
     try {
         const option = { type: "string", multiple: true } as const;
-        const { values } = parseArgs({ args, options: { points: option, concurrency: option } });
+        const { values } = parseArgs({
+            args,
+            options: {
+                points: option,
+                concurrency: option,
+                days: option,
+                models: option,
+                "default-model": option,
+                effort: option,
+            },
+        });
+        if (!issuing && (values.days || values.models || values["default-model"] || values.effort)) {
+            throw Error(labels.usage);
+        }
+        function single(values: string[]) {
+            if (values.length !== 1 || !values[0]) {
+                throw Error(labels.usage);
+            }
+            return values[0];
+        }
         function integer(values: string[]) {
-            const value = values[0];
-            if (values.length !== 1 || !value || !/^[1-9][0-9]*$/.test(value)) {
+            const value = single(values);
+            if (!/^[1-9][0-9]*$/.test(value)) {
                 throw Error(labels.invalid_limits);
             }
             return Number(value);
         }
         return {
+            ...(values.days && { days: integer(values.days) }),
+            ...(values.models && {
+                models: single(values.models)
+                    .split(",")
+                    .map((m) => m.trim()),
+            }),
+            ...(values["default-model"] && { defaultModel: single(values["default-model"]) }),
+            ...(values.effort && { effort: single(values.effort) }),
             ...(values.points && { points: integer(values.points) }),
             ...(values.concurrency && { concurrency: integer(values.concurrency) }),
         };
     } catch {
-        throw Error(labels.invalid_limits);
+        throw Error(labels.usage);
     }
 }
 
@@ -74,7 +101,7 @@ if (import.meta.main) {
                     if (!process.stdout.isTTY) {
                         throw Error(labels.terminalOnly);
                     }
-                    const { key } = db.issue(name, parseLimits(extra));
+                    const { key } = db.issue(name, parseLimits(extra, true));
                     console.log(labels.save);
                     console.log(key);
                 } else if (cmd === "set") {

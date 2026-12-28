@@ -146,13 +146,13 @@ export async function serveGateway({
     }
     const catalog = new Map(models.map((m) => [m.id, m]));
     const secret = Buffer.from("Bearer " + token);
-    const identify = (header?: string): "owner" | number | null => {
+    const identify = (header?: string) => {
         header = header?.replace(/^Bearer +/i, "Bearer ");
         const auth = Buffer.from(header ?? "");
         if (auth.length === secret.length && timingSafeEqual(auth, secret)) {
-            return "owner";
+            return { identity: "owner" as const, policy: undefined };
         }
-        return monthly?.authenticate(header) ?? null;
+        return monthly?.resolveKey(header) ?? null;
     };
     const media = mediaStore();
     const histories = responseState();
@@ -212,11 +212,11 @@ export async function serveGateway({
         const reject = (status: number, code: string, param?: string | null) => {
             // The edge health check deliberately requests the catalog without credentials.
             if (!(req.method === "GET" && route === "/v1/models" && !req.headers.authorization && status === 401)) {
-                monitor?.rejected?.(id, "access", status, code, principal, route);
+                monitor?.rejected?.(id, "access", status, code, principal?.identity, route);
             }
             reply(res, status, fault(status, code, param));
         };
-        let principal: "owner" | number | null | undefined;
+        let principal: ReturnType<typeof identify> | undefined;
         try {
             if (!req.headers.origin && req.headers.host === "127.0.0.1:" + portOf(server)) {
                 principal = identify(
@@ -227,11 +227,11 @@ export async function serveGateway({
         } catch {
             return reject(503, "ledger_unavailable");
         }
-        const identity = principal;
-        if (!identity) {
+        if (!principal) {
             res.setHeader("www-authenticate", "Bearer");
             return reject(401, "invalid_api_key");
         }
+        const { identity, policy } = principal;
         const streamRoute = /^\/v1\/streams\/([a-f0-9]{40})$/.exec(route);
         if (streamRoute) {
             return streams.handle(req, res, streamRoute[1] ?? "", identity, reject);
@@ -275,10 +275,14 @@ export async function serveGateway({
             res.setHeader("allow", method);
             return reject(405, "method_not_allowed");
         }
+        const visible = (id: string) =>
+            !member || (meteredModel(id) && (!policy?.models || policy.models.includes(id)));
         if (route === "/v1/capabilities") {
             return reply(res, 200, {
                 object: "list",
-                data: models.filter((m) => !member || meteredModel(m.id)).map(capabilities),
+                data: models
+                    .filter((m) => visible(m.id))
+                    .map((m) => capabilities(policy?.effort ? { ...m, effort: policy.effort } : m)),
             });
         }
         if (route === "/v1/usage") {
@@ -292,7 +296,7 @@ export async function serveGateway({
             }
         }
         if (detail) {
-            if (member && !meteredModel(detail[1] ?? "")) {
+            if (!visible(detail[1] ?? "")) {
                 return reject(404, "unknown_model", "model");
             }
             const spec = catalog.get(detail[1] ?? "");
@@ -323,13 +327,17 @@ export async function serveGateway({
             });
         }
         if (req.method === "GET" && route === "/v1/models") {
-            const available = member ? models.filter((m) => meteredModel(m.id)) : models;
+            const available = models.filter((m) => visible(m.id));
+            const entries = models.catalog
+                ?.filter((m) => visible(m.slug))
+                .map((m) => (policy?.effort ? { ...m, default_reasoning_level: policy.effort } : m));
             return reply(res, 200, {
                 object: "list",
                 models:
-                    (member ? models.catalog?.filter((m) => meteredModel(m.slug)) : models.catalog) ??
+                    entries ??
                     available.map((m) => ({
                         slug: m.id,
+                        ...(policy?.effort && { default_reasoning_level: policy.effort }),
                         display_name: m.name || m.id,
                         visibility: "list",
                         context_window: m.contextWindow,
@@ -555,16 +563,19 @@ export async function serveGateway({
                     }
                 }
                 incoming = {
-                    model: incoming["model"] ?? "gpt-6.3-astra",
-                    reasoning: { effort: "low" },
+                    model: incoming["model"] ?? policy?.defaultModel ?? "gpt-6.3-astra",
+                    reasoning: { effort: policy?.effort ?? "low" },
                     input: incoming["prompt"],
                     tools: [tool],
                     tool_choice: { type: "image_generation" },
                 };
             }
-            const model = incoming["model"];
+            const model = incoming["model"] === undefined ? policy?.defaultModel : incoming["model"];
             if (typeof model !== "string" || !catalog.has(model)) {
                 invalid("unknown_model", "model");
+            }
+            if (policy?.models && !policy.models.includes(model)) {
+                invalid("model_not_allowed", "model", 403);
             }
             record.model = model;
             let body: Body = { ...incoming, model };
@@ -591,14 +602,17 @@ export async function serveGateway({
             if (messages) {
                 body = messagesRequest(body);
             }
-            const policy = samplingPolicy(body, req.headers, route);
+            const sampling = samplingPolicy(body, req.headers, route);
             const omitted = [
-                ...applyPolicy(body, catalog.get(body.model), policy),
+                ...applyPolicy(body, catalog.get(body.model), sampling),
                 ...validate(body, req.headers["x-local-strict"] === "true", compact),
             ];
             if (omitted.length) {
                 record.omitted = omitted;
                 res.setHeader("x-local-omitted-params", omitted.join(","));
+            }
+            if (policy?.effort && body.reasoning?.effort == null) {
+                body = { ...body, reasoning: { ...body.reasoning, effort: policy.effort } };
             }
             const previous = body.previous_response_id;
             const resumed = histories.resume(body, stateOwner);
@@ -943,6 +957,7 @@ export async function serveGateway({
                         "upstream_authentication_failed",
                         "account_changed",
                         "subscription_expired",
+                        "model_not_allowed",
                     ].includes(code)
                 ) {
                     res.setHeader("x-should-retry", "false");
@@ -1021,8 +1036,10 @@ export async function serveGateway({
               server,
               (header) => {
                   try {
-                      const identity = identify(header);
-                      return identity ? { identity, connections: schedulingQueue.limitFor(identity) } : null;
+                      const principal = identify(header);
+                      return principal
+                          ? { ...principal, connections: schedulingQueue.limitFor(principal.identity) }
+                          : null;
                   } catch {
                       return null;
                   }

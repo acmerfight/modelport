@@ -305,3 +305,22 @@ scenario(
         );
     },
 );
+
+scenario(
+    "Given a time-limited key with one slot, When it expires during a queue wait, Then no queued work is billed or sent upstream",
+    async (t, clock) => {
+        const { call, db, first, unblock, started, b, status } = await setup(t);
+        const key = db.issue("trial", { days: 7, concurrency: 1 });
+        const running = call(key, "hold1");
+        await first;
+        const waiting = call(key, "queued");
+        assert.equal((await call(b, "good")).status, 200);
+        assert.equal((await status()).scheduling.waiting, 1);
+        clock.setSystemTime(Date.parse(db.info(key.id).expires_at));
+        unblock();
+        assert.equal((await running).status, 200);
+        assert.equal((await waiting).status, 403);
+        assert.deepEqual(started, ["hold1", "good"]);
+        assert.equal(db.info(key.id).tokens.requests, 1);
+    },
+);

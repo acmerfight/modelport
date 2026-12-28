@@ -256,3 +256,100 @@ scenario(
         assert.equal(db.info(a.id).used_points, 1.24);
     },
 );
+
+scenario(
+    "Given a seven-day key, When clients discover and select models, Then its defaults and allowlist apply only to that key until expiry",
+    async (t, clock) => {
+        const db = await openMonthly(":memory:");
+        const sol = "gpt-6.2-sol",
+            other = "gpt-6-luna";
+        const options = { points: 10000, days: 7, models: [model, sol], defaultModel: model, effort: "medium" };
+        assert.throws(() => db.issue("bad", { ...options, models: [sol] }), { code: "invalid_policy" });
+        const trial = db.issue("trial", options);
+        const regular = db.issue("regular");
+        const sent: Upstream["body"][] = [];
+        const gw = await startGateway({
+            token: newToken(),
+            monthly: db,
+            sockets: true,
+            models: [other, model, sol].map((id) => ({ id, lite: true, levels: ["low", "medium"], effort: "low" })),
+            async *send(req) {
+                sent.push(req.body);
+                yield {
+                    type: "response.completed",
+                    response: { status: "completed", id: "resp_trial", output: [], usage },
+                };
+            },
+        });
+        t.after(() => {
+            gw.close();
+            db.close();
+        });
+        const call = (path: string, body?: object, key = trial.key) =>
+            fetch(gw.url + path, {
+                method: body ? "POST" : "GET",
+                headers: { authorization: "Bearer " + key, connection: "close" },
+                body: body ? JSON.stringify(body) : null,
+            });
+        const list = await (await call("/models")).json();
+        assert.deepEqual(
+            list.data.map((m: { id: string }) => m.id),
+            [model, sol],
+        );
+        assert.deepEqual(
+            list.models.map((m: { slug: string }) => m.slug),
+            [model, sol],
+        );
+        assert.equal((await call("/models/" + other)).status, 404);
+        assert.equal((await (await call("/capabilities")).json()).data.length, 2);
+        assert.equal((await (await call("/models", undefined, regular.key)).json()).data.length, 3);
+        const balance = await (await call("/usage")).json();
+        assert.equal(balance.included_points, 10000);
+        assert.equal(balance.default_model, model);
+        assert.equal(balance.default_effort, "medium");
+        assert.equal(balance.max_concurrency, 2);
+        assert.deepEqual(balance.allowed_models, [model, sol]);
+        assert.equal(Date.parse(balance.expires_at) - Date.parse(balance.starts_at), 7 * 86400000);
+        const input = { input: "hello" };
+        assert.equal((await call("/responses", input)).status, 200);
+        assert.equal(required(sent[0]).model, model);
+        assert.equal(required(sent[0]).reasoning?.effort, "medium");
+        assert.equal(
+            (
+                await call("/chat/completions", {
+                    model: sol,
+                    reasoning_effort: "low",
+                    messages: [{ role: "user", content: "hi" }],
+                })
+            ).status,
+            200,
+        );
+        assert.equal(required(sent[1]).model, sol);
+        assert.equal(required(sent[1]).reasoning?.effort, "low");
+        assert.equal((await call("/responses", { model: other, ...input })).status, 403);
+        assert.equal((await call("/images/generations", { model: other, prompt: "hello" })).status, 403);
+        assert.equal(sent.length, 2);
+        assert.equal(db.info(trial.id).used_points, 0.775);
+        assert.equal((await call("/responses", { model: other, ...input }, regular.key)).status, 200);
+        const WS: typeof WebSocket = require("ws");
+        const ws = new WS(gw.url.replace("http:", "ws:") + "/responses", {
+            headers: { authorization: "Bearer " + trial.key },
+        });
+        t.after(() => ws.terminate());
+        await once(ws, "open");
+        const frame = async (body: object) => {
+            ws.send(JSON.stringify({ type: "response.create", input: [{ role: "user", content: "hi" }], ...body }));
+            const [raw] = await once(ws, "message");
+            return JSON.parse(raw.toString());
+        };
+        assert.equal((await frame({ model: other, generate: false })).status, 403);
+        assert.equal((await frame({})).type, "response.completed");
+        assert.equal(required(sent[3]).reasoning?.effort, "medium");
+        clock.setSystemTime(Date.parse(balance.expires_at));
+        assert.equal((await call("/responses", input)).status, 401);
+        assert.equal((await frame({ model })).status, 401);
+        assert.throws(() => db.renew("trial"), { code: "key_expired" });
+        assert.equal(sent.length, 4);
+        assert.equal((await call("/models", undefined, regular.key)).status, 200);
+    },
+);
