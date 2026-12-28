@@ -104,6 +104,9 @@ scenario(
         assert.equal((await run("repeat")).headers.get("x-local-quota-blocked"), "1");
         assert.equal((await call(a.key, "/usage")).status, 200);
         assert.equal(sent.length, 2);
+        db.setLimits("alice", { points: 1500 });
+        assert.equal((await run("resumed")).status, 200);
+        assert.equal(db.info(a.id).used_points, 1000.62);
     },
 );
 scenario(
@@ -141,5 +144,37 @@ scenario(
         assert.equal(db.info(a.id).used_points, 0.62);
         db.revoke("alice");
         assert.equal((await turn(true)).status, 401);
+    },
+);
+
+scenario(
+    "Given a custom key, When limits change and the key renews, Then usage stays intact and the next period inherits its limits",
+    async (t, clock) => {
+        const { db, a, call } = await fixture(t);
+        const key = db.issue("custom", { points: 10, concurrency: 1 }).key;
+        const usageFor = async (token: string) => (await call(token, "/usage")).json();
+        const initial = await usageFor(key);
+        assert.equal(initial.included_points, 10);
+        assert.equal(initial.max_concurrency, 1);
+        assert.equal((await usageFor(a.key)).included_points, 1000);
+        assert.equal((await usageFor(a.key)).max_concurrency, 2);
+        assert.equal((await call(key, "/responses", { input: "large", max_output_tokens: 4096 })).status, 402);
+        for (const input of ["first", "second"]) {
+            assert.equal((await call(key, "/responses", { input, max_output_tokens: 128 })).status, 200);
+        }
+        assert.throws(() => db.setLimits("custom", { points: 1, concurrency: 2 }), { code: "allowance_in_use" });
+        assert.throws(() => db.setLimits("custom", { points: 15, concurrency: 7 }), { code: "invalid_limits" });
+        assert.equal((await usageFor(key)).included_points, 10);
+        db.setLimits("custom", { points: 20 });
+        const updated = await usageFor(key);
+        assert.equal(updated.used_points, 1.24);
+        assert.equal(updated.remaining_points, 18.76);
+        assert.equal(updated.max_concurrency, 1);
+        assert.equal(updated.expires_at, initial.expires_at);
+        clock.setSystemTime(Date.parse(updated.expires_at));
+        db.renew("custom");
+        const renewed = await usageFor(key);
+        assert.equal(renewed.remaining_points, 20);
+        assert.equal(renewed.max_concurrency, 1);
     },
 );

@@ -117,6 +117,14 @@ export async function openLedger(path: string | URL) {
             throw e;
         }
     }
+    // Serialize the column check with other gateway or CLI processes opening an old ledger.
+    transaction(() => {
+        if (!get("SELECT 1 FROM pragma_table_info('members') WHERE name='max_concurrency'")) {
+            db.exec(
+                "ALTER TABLE members ADD COLUMN max_concurrency INTEGER CHECK(max_concurrency IS NULL OR (typeof(max_concurrency)='integer' AND max_concurrency BETWEEN 1 AND 6))",
+            );
+        }
+    });
     function latest(id: number) {
         return period(get("SELECT * FROM periods WHERE member=? ORDER BY starts DESC LIMIT 1", id));
     }
@@ -124,6 +132,14 @@ export async function openLedger(path: string | URL) {
     return {
         transaction,
         latest,
+        concurrency(id: number) {
+            const row = get("SELECT max_concurrency FROM members WHERE id=?", id);
+            return row?.["max_concurrency"] === null ? undefined : amount(row, "max_concurrency");
+        },
+        setConcurrency: (id: number, limit: number) =>
+            run("UPDATE members SET max_concurrency=? WHERE id=?", limit, id),
+        setAllowance: (period: number, allowance: number) =>
+            run("UPDATE periods SET allowance=? WHERE id=?", allowance, period),
         findMember: (name: string) => member(get("SELECT id,revoked FROM members WHERE name=?", name)),
         active: (id: number) => get("SELECT id FROM members WHERE id=? AND revoked=0", id),
         insertMember: (name: string, keyHash: string) =>

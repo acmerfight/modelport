@@ -1,4 +1,4 @@
-import { adjustLimit } from "./domain/concurrency.mts";
+import { adjustLimit, defaultCapacity, defaultPerUser } from "./domain/concurrency.mts";
 import { failure } from "./streaming.mts";
 
 type Release = (sample: Omit<Parameters<typeof adjustLimit>[1], "long">) => void;
@@ -12,16 +12,19 @@ type Job = {
 
 // Round-robin by authenticated identity. Preserve FIFO within each identity.
 
-export function fairScheduler({
-    capacity = 6,
-    perUser = 2,
-    maxQueued = 48,
-    maxPerUser = 8,
-    waitMs = 20000,
-    adaptive = true,
-    prioritize = true,
-    now = () => performance.now(),
-} = {}) {
+export function fairScheduler(
+    {
+        capacity = defaultCapacity,
+        perUser = defaultPerUser,
+        maxQueued = 48,
+        maxPerUser = 8,
+        waitMs = 20000,
+        adaptive = true,
+        prioritize = true,
+        now = () => performance.now(),
+    } = {},
+    concurrency?: (id: number) => number | undefined,
+) {
     if (
         ![capacity, perUser, waitMs].every((n) => Number.isSafeInteger(n) && n > 0) ||
         ![maxQueued, maxPerUser].every((n) => Number.isSafeInteger(n) && n >= 0)
@@ -46,6 +49,15 @@ export function fairScheduler({
     let state = { limit: capacity, cooldown: 0, fast: 0, slow: 0 },
         longRunning = 0,
         wake: NodeJS.Timeout | undefined;
+    // Reload on contention so a queued key sees edits from the separate CLI process.
+    function atLimit(who: string | number) {
+        const count = active.get(who) ?? 0;
+        if (count === 0) {
+            return false;
+        }
+        const limit = typeof who === "number" ? concurrency?.(who) : undefined;
+        return count >= (limit ?? perUser);
+    }
     function feedback(sample: Parameters<typeof adjustLimit>[1]) {
         if (!adaptive || closed) {
             return;
@@ -71,11 +83,16 @@ export function fairScheduler({
                 delay = Infinity;
             const time = now();
             for (const [who, q] of queues) {
-                if ((active.get(who) ?? 0) >= perUser) {
-                    continue;
-                }
                 const head = q[0];
                 if (!head) {
+                    continue;
+                }
+                try {
+                    if (atLimit(who)) {
+                        continue;
+                    }
+                } catch {
+                    head.cancel(failure("ledger_unavailable", 503));
                     continue;
                 }
                 if (!head.long || time - head.at >= age) {
@@ -147,11 +164,16 @@ export function fairScheduler({
             return Promise.reject(signal.reason);
         }
         const q = queues.get(who) ?? [];
-        const mustWait =
-            q.length > 0 ||
-            running >= state.limit ||
-            (long && longRunning >= Math.max(1, state.limit - 2)) ||
-            (active.get(who) ?? 0) >= perUser;
+        let mustWait: boolean;
+        try {
+            mustWait =
+                q.length > 0 ||
+                running >= state.limit ||
+                (long && longRunning >= Math.max(1, state.limit - 2)) ||
+                atLimit(who);
+        } catch {
+            return Promise.reject(failure("ledger_unavailable", 503));
+        }
         if (mustWait && (waiting >= maxQueued || q.length >= maxPerUser)) {
             if (q.length >= maxPerUser) {
                 counters.rejectedUser++;

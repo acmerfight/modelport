@@ -25,7 +25,8 @@ async function setup(
     const rows: Report[] = [],
         started: string[] = [];
     const first = Promise.withResolvers<void>(),
-        second = Promise.withResolvers<void>();
+        second = Promise.withResolvers<void>(),
+        third = Promise.withResolvers<void>();
     const { promise: gate, resolve: unblock } = Promise.withResolvers<void>();
     const owner = newToken();
     const gw = await startGateway({
@@ -41,6 +42,9 @@ async function setup(
             }
             if (started.length === 2) {
                 second.resolve();
+            }
+            if (started.length === 3) {
+                third.resolve();
             }
             if (value.startsWith("hold")) {
                 await gate;
@@ -82,7 +86,20 @@ async function setup(
         (
             await fetch(gw.url + "/status", { headers: { connection: "close", authorization: "Bearer " + owner } })
         ).json();
-    return { a, b, c, db, call, rows, started, unblock, status, first: first.promise, second: second.promise };
+    return {
+        a,
+        b,
+        c,
+        db,
+        call,
+        rows,
+        started,
+        unblock,
+        status,
+        first: first.promise,
+        second: second.promise,
+        third: third.promise,
+    };
 }
 scenario(
     "Given a saturated key, When the owner revokes it during the queue, Then other users finish and queued access is denied",
@@ -254,5 +271,37 @@ scenario(
             assert.equal((await call(a, "ok", { max_output_tokens: 128 })).status, 200);
         }
         assert.equal((await status()).scheduling.limit, 5);
+    },
+);
+
+scenario(
+    "Given distinct key limits, When one key fills its slot, Then only that key waits and another can run three requests",
+    async (t) => {
+        const { db, call, first, second, third, started, unblock } = await setup(t, { scheduling: { maxPerUser: 1 } });
+        const one = db.issue("one", { concurrency: 1 });
+        const three = db.issue("three", { concurrency: 3 });
+        const hold = call(one, "hold-one");
+        await first;
+        assert.throws(() => db.setLimits("one", { points: 1 }), { code: "allowance_in_use" });
+        const waiting = [call(one, "wait"), call(one, "overflow")];
+        const overflow = await Promise.race(waiting);
+        assert.equal(overflow.status, 429);
+        assert.equal((await overflow.json()).error.code, "gateway_busy");
+        const another = call(three, "hold-two");
+        await second;
+        const last = call(three, "hold-three");
+        await third;
+        const quick = await call(three, "quick");
+        assert.equal(quick.status, 200);
+        assert.equal(db.info(one.id).pending, 1);
+        assert.ok(!started.includes("wait") && !started.includes("overflow"));
+        db.setLimits("one", { concurrency: 2 });
+        assert.equal((await call(three, "next")).status, 200);
+        assert.deepEqual((await Promise.all(waiting)).map((r) => r.status).sort(), [200, 429]);
+        unblock();
+        assert.deepEqual(
+            (await Promise.all([hold, another, last])).map((r) => r.status),
+            [200, 200, 200],
+        );
     },
 );

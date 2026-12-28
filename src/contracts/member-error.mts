@@ -1,6 +1,13 @@
 import { labels } from "../locale/zh.mts";
 
-type MemberError = "unknown_member" | "period_active" | "invalid_member_name" | "member_exists";
+type MemberError =
+    | "unknown_member"
+    | "period_active"
+    | "invalid_member_name"
+    | "member_exists"
+    | "invalid_limits"
+    | "allowance_in_use"
+    | "period_expired";
 export function memberError(code: MemberError) {
     return Object.assign(new Error(labels[code]), { code });
 }
