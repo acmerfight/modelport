@@ -103,6 +103,10 @@ if (import.meta.main) {
     }
     const monitor = createMonitor(fileURLToPath(base));
     const monthly = mode === "oauth" ? undefined : await openMonthly();
+    const reviews = monthly?.reviewCount();
+    if (reviews) {
+        console.warn("billing_pending_review", reviews);
+    }
     const gateway = await startGateway({
         token,
         port: portNumber,

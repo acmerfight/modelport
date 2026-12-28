@@ -18,7 +18,9 @@ const usage = {
     output_tokens_details: { reasoning_tokens: 20 },
 };
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, noQueue = false) {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     const db = await openMonthly(":memory:");
     const owner = newToken(),
         a = db.issue("alice"),
@@ -29,9 +31,14 @@ async function fixture(t: TestContext) {
         token: owner,
         models: [{ id: model, lite: true, levels: ["low"] }, { id: "unpriced" }],
         sockets: true,
+        scheduling: noQueue ? { maxPerUser: 0 } : {},
         async *send(req) {
             sent.push(req.body);
             const txt = req.body.input.at(-1)?.type === "compaction_trigger" ? undefined : lastText(req.body);
+            if (txt === "hold") {
+                started.resolve();
+                await release.promise;
+            }
             if (txt === "busy") {
                 throw failure("rate_limited", 429);
             }
@@ -49,6 +56,7 @@ async function fixture(t: TestContext) {
         },
     });
     t.after(() => {
+        release.resolve();
         gw.close();
         db.close();
     });
@@ -58,7 +66,7 @@ async function fixture(t: TestContext) {
             method: body ? "POST" : "GET",
             body: body ? JSON.stringify({ model, ...body }) : null,
         });
-    return { db, gw, sent, owner, a, b, call };
+    return { db, gw, sent, owner, a, b, call, started: started.promise, release: release.resolve };
 }
 scenario(
     "Given two subscribers and the owner, When each uses the gateway, Then charges and available models respect each identity",
@@ -176,5 +184,75 @@ scenario(
         const renewed = await usageFor(key);
         assert.equal(renewed.remaining_points, 20);
         assert.equal(renewed.max_concurrency, 1);
+    },
+);
+
+scenario(
+    "Given unmetered turns, When an operator reconciles verified usage or waives a turn, Then only the original period is settled once",
+    async (t, clock) => {
+        const { db, owner, a, b, call } = await fixture(t);
+        assert.equal((await call(a.key, "/responses", { input: "missing" })).status, 502);
+        db.begin(b.id, "live", model);
+        const reviews = async () => (await (await call(owner, "/status")).json()).pending_review;
+        assert.equal(await reviews(), 1);
+        const row = required(db.listPending()[0]);
+        assert.equal(row["name"], "alice");
+        const request = String(row["request"]);
+        const verified = { input: 1000, cached: 500, output: 50 };
+        assert.throws(() => db.reconcile("bob", "live", "waive"), { code: "not_reviewable" });
+        assert.throws(() => db.reconcile("bob", request, verified), { code: "not_reviewable" });
+        assert.throws(() => db.reconcile("alice", request, { ...verified, cached: 1001 }), { code: "invalid_usage" });
+        assert.equal(db.info(a.id).used_points, 0);
+        clock.setSystemTime(Date.parse(db.info(a.id).expires_at));
+        db.renew("alice");
+        db.revoke("bob");
+        assert.equal(await reviews(), 2);
+        const receipt = db.reconcile("alice", request, verified);
+        assert.equal(receipt.period, row["period"]);
+        assert.equal(receipt.charged_points, 0.62);
+        assert.equal(db.info(a.id).used_points, 0);
+        assert.throws(() => db.reconcile("alice", request, verified), { code: "not_reviewable" });
+        assert.equal(db.reconcile("bob", "live", "waive").charged_points, 0);
+        db.settle("live", verified);
+        assert.equal(db.info(b.id).used_points, 0);
+        assert.equal(await reviews(), 0);
+    },
+);
+
+scenario(
+    "Given a subscriber with six slots, When opening sockets and lowering the limit, Then new upgrades respect the same live limit as HTTP",
+    async (t) => {
+        const { db, a, b, owner, gw, call, started, release } = await fixture(t, true);
+        const WS: typeof WebSocket = require("ws");
+        const open = async (key = a.key) => {
+            const sock = new WS(gw.url.replace("http:", "ws:") + "/responses", {
+                headers: { authorization: "Bearer " + key },
+            });
+            t.after(() => sock.terminate());
+            await once(sock, "open");
+            return sock;
+        };
+        db.setLimits("alice", { concurrency: 6 });
+        const first = await open();
+        const rest = await Promise.all(Array.from({ length: 5 }, () => open()));
+        await assert.rejects(open(), /429/);
+        await open(b.key);
+        await open(b.key);
+        await assert.rejects(open(b.key), /429/);
+        await assert.rejects(open(owner), /503/);
+        db.setLimits("alice", { concurrency: 1 });
+        for (const ws of rest) {
+            ws.close();
+            await once(ws, "close");
+        }
+        await assert.rejects(open(), /429/);
+        first.send(JSON.stringify({ type: "response.create", model, input: [{ role: "user", content: "hold" }] }));
+        await started;
+        assert.equal((await call(a.key, "/responses", { input: "blocked" })).status, 429);
+        release();
+        const [raw] = await once(first, "message");
+        assert.equal(JSON.parse(raw.toString()).type, "response.completed");
+        assert.equal((await call(a.key, "/responses", { input: "resumed" })).status, 200);
+        assert.equal(db.info(a.id).used_points, 1.24);
     },
 );

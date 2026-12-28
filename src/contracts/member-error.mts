@@ -6,6 +6,8 @@ type MemberError =
     | "invalid_member_name"
     | "member_exists"
     | "invalid_limits"
+    | "not_reviewable"
+    | "invalid_usage"
     | "allowance_in_use"
     | "period_expired";
 export function memberError(code: MemberError) {

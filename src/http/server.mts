@@ -292,6 +292,12 @@ export async function serveGateway({
             return reject(403, "owner_only");
         }
         if (req.method === "GET" && route === "/v1/status") {
+            let pendingReview: number | undefined;
+            try {
+                pendingReview = monthly?.reviewCount();
+            } catch {
+                return reject(503, "ledger_unavailable");
+            }
             return reply(res, 200, {
                 service: "local-responses-v2",
                 auth_mode: authMode,
@@ -299,6 +305,7 @@ export async function serveGateway({
                 health: Object.fromEntries(models.map((m) => [m.id, health.status(m.id)])),
                 active,
                 scheduling: schedulingQueue.status(),
+                pending_review: pendingReview,
                 tokenRate: rate?.status(),
                 unpriced_models: models.filter((m) => !meteredModel(m.id)).map((m) => m.id),
                 login_retry_ms: Math.max(0, authRetryAt - Date.now()),
@@ -982,9 +989,10 @@ export async function serveGateway({
     const closeSockets = sockets
         ? attachSocket(server, (header) => {
               try {
-                  return identify(header);
+                  const identity = identify(header);
+                  return identity ? { identity, connections: schedulingQueue.limitFor(identity) } : null;
               } catch {
-                  return false;
+                  return null;
               }
           })
         : null;

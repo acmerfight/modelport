@@ -21,6 +21,41 @@ function checkedAllowance({ points, concurrency }: Limits) {
     return points === undefined ? undefined : points * unit;
 }
 
+function verifiedUsage(value: object): Usage {
+    if (!("input" in value) || !("cached" in value) || !("output" in value)) {
+        throw memberError("invalid_usage");
+    }
+    const { input, cached, output } = value;
+    if (typeof input !== "number" || typeof cached !== "number" || typeof output !== "number") {
+        throw memberError("invalid_usage");
+    }
+    const keys = Object.keys(value);
+    if (keys.length === 3) {
+        return { input, cached, output };
+    }
+    if (
+        keys.length === 7 &&
+        "images" in value &&
+        "imageInput" in value &&
+        "imageTokens" in value &&
+        "imageSource" in value
+    ) {
+        const { images, imageInput, imageTokens, imageSource } = value;
+        if (
+            typeof images === "number" &&
+            Number.isSafeInteger(images) &&
+            images > 0 &&
+            typeof imageInput === "number" &&
+            typeof imageTokens === "number" &&
+            imageTokens > 0 &&
+            (imageSource === "included" || imageSource === "reported")
+        ) {
+            return { input, cached, output, images, imageInput, imageTokens, imageSource };
+        }
+    }
+    throw memberError("invalid_usage");
+}
+
 const leaseMs = 120000;
 const hash = (k: string) => createHash("sha256").update(k).digest("hex");
 const directory = new URL("../../.local/", import.meta.url);
@@ -88,6 +123,18 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             },
         };
     }
+    function postDebit(
+        request: string,
+        period: number,
+        usage: Usage | null | undefined,
+        measured: number,
+        state: "settled" | "rejected" | "waived",
+    ) {
+        const p = ledger.balance(period);
+        const charged = Math.min(Math.max(0, p.allowance - p.used - held(period, request)), measured);
+        ledger.settle(request, period, usage, measured, charged, state);
+        return charged / unit;
+    }
     return {
         issue(name: string, limits: Limits = {}) {
             if (!/^[\p{L}\p{N}_.-]{1,64}$/u.test(name ?? "")) {
@@ -143,8 +190,33 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             return ledger.byKey(hash(header.slice(7)));
         },
         info,
-        listPending(name: string) {
+        reviewCount: () => ledger.reviewCount(now()),
+        listPending(name?: string) {
             return ledger.pending(name, now());
+        },
+        reconcile(name: string, request: string, resolution: "waive" | object) {
+            return transaction(() => {
+                const at = now();
+                const debit = ledger.reviewable(name, request, at);
+                if (!debit) {
+                    throw memberError("not_reviewable");
+                }
+                const decision = resolution === "waive" ? "waived" : "settled";
+                const usage = resolution === "waive" ? null : verifiedUsage(resolution);
+                const measured = decision === "waived" ? 0 : microPoints(debit.model, usage);
+                if (measured === null) {
+                    throw memberError("invalid_usage");
+                }
+                const charged = postDebit(request, debit.period, usage, measured, decision);
+                ledger.recordReview(request, decision, at);
+                return {
+                    request,
+                    period: debit.period,
+                    decision,
+                    measured_points: measured / unit,
+                    charged_points: charged,
+                };
+            });
         },
         retrySettlement(request: string, usage: Usage | null | undefined, rejected: boolean) {
             if (retries.has(request) || retries.size >= 128) {
@@ -222,10 +294,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                     ledger.release(request);
                     return;
                 }
-                const p = ledger.balance(d.period);
-                const charged = Math.min(Math.max(0, p.allowance - p.used - held(d.period, request)), measured);
-                ledger.settle(request, d.period, usage, measured, charged, rejected ? "rejected" : "settled");
-                return charged / unit;
+                return postDebit(request, d.period, usage, measured, rejected ? "rejected" : "settled");
             });
         },
         close() {

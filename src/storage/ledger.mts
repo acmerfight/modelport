@@ -104,6 +104,11 @@ export async function openLedger(path: string | URL) {
         db.exec("ALTER TABLE debits ADD COLUMN image_key TEXT");
     }
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS image_retries ON debits(period,image_key) WHERE image_key IS NOT NULL");
+    db.exec(`CREATE TABLE IF NOT EXISTS debit_reviews (
+        request TEXT PRIMARY KEY NOT NULL REFERENCES debits(request),
+        decision TEXT NOT NULL CHECK(decision IN ('settled','waived')), reviewed_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS pending_lease ON debits(lease_until) WHERE state='pending'`);
     const get = (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).get(...args);
     const run = (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).run(...args);
     function transaction<T>(fn: () => T) {
@@ -192,7 +197,33 @@ export async function openLedger(path: string | URL) {
                 pending: count(get("SELECT COUNT(*) AS n FROM debits WHERE period=? AND state='pending'", period)),
             };
         },
-        pending(name: string, now: number) {
+        reviewCount: (now: number) =>
+            count(get("SELECT COUNT(*) AS n FROM debits WHERE state='pending' AND lease_until<=?", now)),
+        reviewable(name: string, request: string, now: number) {
+            return debitRow(
+                get(
+                    `SELECT d.period,d.model,d.state FROM debits d
+                JOIN periods p ON p.id=d.period JOIN members m ON m.id=p.member
+                WHERE d.request=? AND m.name=? AND d.state='pending' AND d.lease_until<=?`,
+                    request,
+                    name,
+                    now,
+                ),
+            );
+        },
+        recordReview(request: string, decision: "settled" | "waived", now: number) {
+            run("INSERT INTO debit_reviews(request,decision,reviewed_at) VALUES(?,?,?)", request, decision, now);
+        },
+        pending(name: string | undefined, now: number) {
+            if (name === undefined) {
+                return db
+                    .prepare(
+                        `SELECT m.name,d.request,d.at_ms,d.model,d.period,'review' AS status
+                    FROM debits d JOIN periods p ON p.id=d.period JOIN members m ON p.member=m.id
+                    WHERE d.state='pending' AND d.lease_until<=? ORDER BY d.at_ms,d.request LIMIT 200`,
+                    )
+                    .all(now);
+            }
             return db
                 .prepare(
                     `SELECT d.request,d.at_ms,d.model,d.period,
