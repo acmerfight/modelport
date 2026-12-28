@@ -9,6 +9,7 @@ import { createMonitor } from "./monitor.mts";
 import { modelPortAuth } from "./oauth.mts";
 import { restartState } from "./restart-state.mts";
 import { openMonthly } from "./service/monthly.mts";
+import { requestJournal } from "./storage/diagnostics.mts";
 
 export const portNumber = 18741;
 export const sharedUrl = "http://127.0.0.1:" + portNumber + "/v1";
@@ -101,7 +102,7 @@ if (import.meta.main) {
             throw Error("Account changed. Restore the bound login before starting this gateway.");
         }
     }
-    const monitor = createMonitor(fileURLToPath(base));
+    const monitor = createMonitor(fileURLToPath(base), requestJournal(fileURLToPath(base)));
     const monthly = mode === "oauth" ? undefined : await openMonthly();
     const reviews = monthly?.reviewCount();
     if (reviews) {

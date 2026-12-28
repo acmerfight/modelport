@@ -218,22 +218,28 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                 };
             });
         },
-        retrySettlement(request: string, usage: Usage | null | undefined, rejected: boolean) {
+        retrySettlement(
+            request: string,
+            usage: Usage | null | undefined,
+            rejected: boolean,
+            notify?: (id: string, points: number | undefined) => void,
+        ) {
             if (retries.has(request) || retries.size >= 128) {
                 return;
             }
             const attempt = (n: number) => {
                 const timer = setTimeout(() => {
                     retries.delete(request);
+                    let points: number | undefined;
                     try {
-                        this.settle(request, usage, rejected);
+                        points = this.settle(request, usage, rejected);
                     } catch {
                         if (n < 2) {
                             attempt(n + 1);
-                        } else {
-                            console.error("Settlement requires review", request);
+                            return;
                         }
                     }
+                    notify?.(request, points);
                 }, [250, 1500, 5000][n]);
                 timer.unref();
                 retries.set(request, timer);

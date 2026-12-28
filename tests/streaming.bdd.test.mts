@@ -98,6 +98,13 @@ scenario(
             h.records.map((r) => r.usageState),
             ["pending", "pending"],
         );
+        assert.deepEqual(
+            h.records.map(({ httpStatus, stage, error, upstreamMs }) => [httpStatus, stage, error, upstreamMs]),
+            [
+                [504, "upstream", "upstream_idle_timeout", 50],
+                [200, "stream", "upstream_idle_timeout", 50],
+            ],
+        );
         assert.equal(required(h.records[1]).usage, null);
     },
 );

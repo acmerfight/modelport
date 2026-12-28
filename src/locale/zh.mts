@@ -13,3 +13,22 @@ export const labels = Object.freeze({
     save: "请保存此一次性显示的套餐 Key。",
     revoked: "已撤销",
 });
+
+export const monitorLabels = {
+    search: "按请求编号查找",
+    queue: "排队",
+    upstream: "上游耗时",
+    firstText: "首段文本",
+    stage: "阶段",
+    limit: "全局并发",
+    dropped: "日志未写入",
+    latest: "最近一次",
+    unknown: "未识别",
+    access: "接入",
+    upgrade: "握手",
+    frame: "消息",
+    parse: "解析",
+    prepare: "准备",
+    stream: "流传输",
+    provider: "请求上游",
+};

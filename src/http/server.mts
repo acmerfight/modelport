@@ -3,7 +3,7 @@ import { once } from "node:events";
 import http from "node:http";
 import { zstdDecompressSync } from "node:zlib";
 import { affinity, applyCachePartition } from "../affinity.mts";
-import { clientParameter, errorBody, invalid, providerFailure } from "../api-errors.mts";
+import { clientParameter, diagnosticCode, errorBody, invalid, providerFailure } from "../api-errors.mts";
 import { applyPolicy, capabilities, samplingPolicy } from "../capabilities.mts";
 import { chatRequest, chatResponse, chatStream } from "../chat.mts";
 import { portOf } from "../contracts/network.mts";
@@ -31,6 +31,9 @@ type Progress = {
     readonly endpoint: string;
     readonly member: number | undefined;
     readonly started: number;
+    stage: "parse" | "queue" | "prepare" | "upstream" | "stream";
+    upstreamMs?: number;
+    httpStatus?: number;
     client: string;
     readonly agent: string;
     readonly transport: string;
@@ -85,6 +88,8 @@ export type GatewayOptions = {
     readonly monitor?: Pick<ReturnType<typeof createMonitor>, "attach" | "inFlight"> & {
         readonly report: (r: Report) => void;
         readonly serve?: ReturnType<typeof createMonitor>["serve"];
+        readonly rejected?: ReturnType<typeof createMonitor>["rejected"];
+        readonly settlement?: ReturnType<typeof createMonitor>["settlement"];
     };
     readonly monthly?: Awaited<ReturnType<typeof openMonthly>> | null | undefined;
 };
@@ -190,7 +195,7 @@ export async function serveGateway({
             req.headers.host === "127.0.0.1:" + portOf(server) &&
             (!req.headers.origin || req.headers.origin === "http://" + req.headers.host)
         ) {
-            return monitor.serve(req, res);
+            return monitor.serve(req, res, schedulingQueue.status());
         }
         const id = randomBytes(12).toString("hex");
         res.setHeader("x-local-request-id", id);
@@ -204,8 +209,13 @@ export async function serveGateway({
             const result = errorBody(status, code, id, param);
             return messages ? messagesError(status, result, id) : result;
         };
-        const reject = (status: number, code: string, param?: string | null) =>
+        const reject = (status: number, code: string, param?: string | null) => {
+            // The edge health check deliberately requests the catalog without credentials.
+            if (!(req.method === "GET" && route === "/v1/models" && !req.headers.authorization && status === 401)) {
+                monitor?.rejected?.(id, "access", status, code, principal, route);
+            }
             reply(res, status, fault(status, code, param));
+        };
         let principal: "owner" | number | null | undefined;
         try {
             if (!req.headers.origin && req.headers.host === "127.0.0.1:" + portOf(server)) {
@@ -339,6 +349,7 @@ export async function serveGateway({
         const record: Progress = {
             id,
             endpoint: route,
+            stage: "parse",
             member: member ? identity : undefined,
             started,
             client:
@@ -376,6 +387,7 @@ export async function serveGateway({
                     outcome: "402",
                     error: "insufficient_quota",
                     quotaBlocked: true,
+                    httpStatus: 402,
                     usageState: "not_sent",
                     ms: 0,
                     calls: 0,
@@ -384,7 +396,7 @@ export async function serveGateway({
                 monitor?.report(row);
                 report(row);
                 req.resume();
-                return reject(402, "insufficient_quota");
+                return reply(res, 402, fault(402, "insufficient_quota"));
             }
             exhausted.delete(identity);
         }
@@ -392,7 +404,8 @@ export async function serveGateway({
             refresh: NodeJS.Timeout | undefined,
             providerOutcome: Parameters<typeof classifyResult>[0]["provider"],
             settleRate: ((actual?: number) => void) | undefined,
-            upstreamStart: number | undefined;
+            upstreamStart: number | undefined,
+            queued: number | undefined;
         // Waiting sockets remain paused. Abort the wait if the caller leaves.
         req.once("aborted", () => abort.abort());
         let clock: ReturnType<typeof idleClock> | undefined,
@@ -471,12 +484,14 @@ export async function serveGateway({
                         incoming?.["max_tokens"] ??
                         0,
                 ) > 1024;
-            const queued = Date.now();
+            record.stage = "queue";
+            queued = Date.now();
+            inFlight.set(record.id, record);
             release = await schedulingQueue.acquire(identity, signal, record.heavy);
             record.queueMs = Date.now() - queued;
             res.setHeader("x-local-queue-ms", String(record.queueMs));
             active++;
-            inFlight.set(record.id, record);
+            record.stage = "prepare";
             signal.throwIfAborted();
             if (member) {
                 try {
@@ -551,6 +566,7 @@ export async function serveGateway({
             if (typeof model !== "string" || !catalog.has(model)) {
                 invalid("unknown_model", "model");
             }
+            record.model = model;
             let body: Body = { ...incoming, model };
             await media.expand(
                 body,
@@ -603,7 +619,14 @@ export async function serveGateway({
             if (expectedAccount) {
                 request.expectedAccount = expectedAccount;
             }
-            record.effort = request.body.reasoning?.effort;
+            const effort = request.body.reasoning?.effort;
+            if (
+                effort &&
+                (catalog.get(model)?.levels?.includes(effort) ||
+                    ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(effort))
+            ) {
+                record.effort = effort;
+            }
             if (compact) {
                 request.body.input.push({ type: "compaction_trigger" });
             }
@@ -664,6 +687,7 @@ export async function serveGateway({
                 record.lastByteAt = Date.now();
                 clock?.touch();
             };
+            record.stage = "upstream";
             upstreamStart = Date.now() - started;
             providerOutcome = "running";
             const events = await send(request, signal, touch, (h) => {
@@ -722,6 +746,7 @@ export async function serveGateway({
                     record.lastProgressAt = Date.now();
                     record.firstProgressMs ??= record.lastProgressAt - started;
                 }
+                record.stage = "stream";
                 record.events++;
                 record.firstMs ??= Date.now() - started;
                 record.lastAt = Date.now();
@@ -907,7 +932,7 @@ export async function serveGateway({
             if (!res.headersSent && status === 429 && !res.hasHeader("retry-after")) {
                 res.setHeader("retry-after", "2");
             }
-            record.error = code;
+            record.error = clock ? diagnosticCode(code) : code;
             outcome = abort.signal.aborted ? "cancelled" : String(status);
             if (!res.destroyed || window) {
                 const param = clientParameter(error?.["param"], { ...fieldContext, fromUpstream: !!clock });
@@ -955,7 +980,13 @@ export async function serveGateway({
                 active--;
                 release({ overload, completed, ttft: Number(record.firstTextMs) - Number(upstreamStart) });
             } else {
-                record.queueMs = Date.now() - started;
+                record.queueMs = queued === undefined ? 0 : Date.now() - queued;
+            }
+            if (upstreamStart !== undefined) {
+                record.upstreamMs = Date.now() - started - upstreamStart;
+            }
+            if (res.headersSent) {
+                record.httpStatus = res.statusCode;
             }
             inFlight.delete(record.id);
             if (ledgerOpen && monthly) {
@@ -966,8 +997,7 @@ export async function serveGateway({
                     }
                 } catch {
                     record.billingPending = true;
-                    monthly.retrySettlement?.(id, record.usage, free);
-                    console.error("Monthly usage pending", id);
+                    monthly.retrySettlement?.(id, record.usage, free, monitor?.settlement);
                 }
             }
             const row = {
@@ -987,14 +1017,18 @@ export async function serveGateway({
         }
     });
     const closeSockets = sockets
-        ? attachSocket(server, (header) => {
-              try {
-                  const identity = identify(header);
-                  return identity ? { identity, connections: schedulingQueue.limitFor(identity) } : null;
-              } catch {
-                  return null;
-              }
-          })
+        ? attachSocket(
+              server,
+              (header) => {
+                  try {
+                      const identity = identify(header);
+                      return identity ? { identity, connections: schedulingQueue.limitFor(identity) } : null;
+                  } catch {
+                      return null;
+                  }
+              },
+              monitor?.rejected,
+          )
         : null;
     server.requestTimeout = 30000;
     server.headersTimeout = 5000;

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { WebSocket } from "ws";
 import { events } from "./contracts/events.mts";
@@ -12,6 +12,13 @@ const limit = 8 * 1024 * 1024;
 export function attachSocket(
     server: Server,
     authorize: (key?: string) => { readonly identity: string | number; readonly connections: number } | null,
+    rejected?: (
+        id: string,
+        stage: "upgrade" | "frame",
+        status: number,
+        error: string,
+        identity?: string | number,
+    ) => void,
 ) {
     const { WebSocketServer }: typeof import("ws") = require("ws");
     const principals = new WeakMap<WebSocket, string | number>();
@@ -20,18 +27,21 @@ export function attachSocket(
         socket.on("error", () => socket.destroy());
         const host = "127.0.0.1:" + portOf(server);
         const principal = authorize(request.headers.authorization);
+        const deny = (status: number, reason: string, code: string) => {
+            const id = randomBytes(12).toString("hex");
+            rejected?.(id, "upgrade", status, code, principal?.identity);
+            const retry = status === 429 ? "Retry-After: 2\r\n" : "";
+            socket.end(`HTTP/1.1 ${status} ${reason}\r\nX-Request-Id: ${id}\r\n${retry}Connection: close\r\n\r\n`);
+        };
         if (request.headers.host !== host || request.headers.origin || !principal || request.url !== "/v1/responses") {
-            socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
-            return;
+            return deny(401, "Unauthorized", "websocket_unauthorized");
         }
         const { identity, connections } = principal;
         if ([...pool.clients].filter((conn) => principals.get(conn) === identity).length >= connections) {
-            socket.end("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nConnection: close\r\n\r\n");
-            return;
+            return deny(429, "Too Many Requests", "websocket_key_limit");
         }
         if (pool.clients.size >= 8) {
-            socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
-            return;
+            return deny(503, "Service Unavailable", "websocket_capacity");
         }
         pool.handleUpgrade(request, socket, head, (ws) => {
             principals.set(ws, identity);
@@ -51,8 +61,13 @@ export function attachSocket(
                     ws.send(JSON.stringify(o));
                 }
             };
-            const fail = (code: string, status = 400) =>
-                send({ type: "error", status, code, error: { code, message: code } });
+            const fail = (code: string, status = 400, forwardedId?: string | null) => {
+                const id = forwardedId ?? randomBytes(12).toString("hex");
+                if (!forwardedId) {
+                    rejected?.(id, "frame", status, code, identity);
+                }
+                send({ type: "error", status, code, headers: { "x-request-id": id }, error: { code, message: code } });
+            };
             const close = () => {
                 controller?.abort();
                 last = undefined;
@@ -124,6 +139,7 @@ export function attachSocket(
                 if (Buffer.byteLength(body) > limit) {
                     return fail("request_too_large", 413);
                 }
+                let forwardedId: string | null = null;
                 controller = new AbortController();
                 try {
                     const r = await fetch("http://" + host + "/v1/responses", {
@@ -140,6 +156,7 @@ export function attachSocket(
                         signal: controller.signal,
                         redirect: "error",
                     });
+                    forwardedId = r.headers.get("x-request-id");
                     if (!r.ok) {
                         const { error } = await r.json();
                         return send({
@@ -148,7 +165,7 @@ export function attachSocket(
                             code: error.code,
                             error,
                             headers: {
-                                "x-request-id": r.headers.get("x-request-id"),
+                                "x-request-id": forwardedId,
                                 ...(r.headers.has("x-should-retry")
                                     ? { "x-should-retry": r.headers.get("x-should-retry") }
                                     : {}),
@@ -190,11 +207,12 @@ export function attachSocket(
                             return;
                         }
                     }
-                    fail("upstream_stream_closed", 502);
+                    fail("upstream_stream_closed", 502, forwardedId);
                 } catch {
                     fail(
                         controller.signal.aborted ? "client_cancelled" : "local_stream_error",
                         controller.signal.aborted ? 499 : 502,
+                        forwardedId,
                     );
                 } finally {
                     controller = undefined;
