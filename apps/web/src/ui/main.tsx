@@ -163,8 +163,10 @@ function App() {
     const workspace = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (error) {
-            // 隐藏父节点不会释放原生模态框占用的键盘焦点。
-            workspace.current?.querySelector("dialog")?.close("cancel");
+            // 隐藏工作区不会解除模态锁。取消当前对话框，避免挡住重新连接按钮。
+            for (const dialog of workspace.current?.querySelectorAll<HTMLDialogElement>("dialog[open]") ?? []) {
+                dialog.close("cancel");
+            }
         }
     }, [error]);
     useEffect(() => {
