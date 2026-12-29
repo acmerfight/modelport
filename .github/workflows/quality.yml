@@ -84,13 +84,100 @@ jobs:
           go vet ./relay
           go build -o "$RUNNER_TEMP/relay" ./relay
 
-  production:
+  deploy-gateway:
+    needs: gateway
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      (needs.gateway.outputs.fly == 'true' || needs.gateway.outputs.worker == 'true')
-    needs: gateway
-    uses: ./.github/workflows/deploy.yml
-    with:
-      fly: ${{ needs.gateway.outputs.fly == 'true' }}
-      worker: ${{ needs.gateway.outputs.worker == 'true' }}
+      needs.gateway.outputs.fly == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: gateway-production
+    concurrency:
+      group: gateway-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install verified flyctl
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --max-time 120 -o flyctl.tar.gz \
+            https://github.com/superfly/flyctl/releases/download/v0.5.35/flyctl_0.5.35_Linux_x86_64.tar.gz
+          echo '7827114d49d24f76ddc1c2cfd41cf84e93c2a3e3c74607aea171efd9cd364992  flyctl.tar.gz' | sha256sum -c -
+          tar xzf flyctl.tar.gz flyctl
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Verify approved revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Deploy on the existing Fly volume
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_APP: ${{ vars.FLY_APP }}
+          WEB_HOST: ${{ vars.WEB_HOST }}
+          MODELPORT_MANAGEMENT_KEY: ${{ secrets.MODELPORT_MANAGEMENT_KEY }}
+        run: |
+          set -euo pipefail
+          : "${FLY_APP:?}" "${FLY_API_TOKEN:?}" "${WEB_HOST:?}" "${MODELPORT_MANAGEMENT_KEY:?}"
+          printf 'MODELPORT_MANAGEMENT_KEY=%s\n' "$MODELPORT_MANAGEMENT_KEY" | flyctl secrets import --stage -a "$FLY_APP"
+          flyctl deploy -a "$FLY_APP" --local-only --ha=false --strategy rolling --wait-timeout 5m \
+            --env "MODELPORT_WEB_ORIGIN=https://$WEB_HOST"
+      - name: Verify public readiness and access control
+        env:
+          MODELPORT_URL: ${{ vars.MODELPORT_URL }}
+        run: |
+          curl -fsS --retry 4 --max-time 15 "${MODELPORT_URL%/v1}/healthz" -o /dev/null
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$MODELPORT_URL/models")" = 401
+
+  deploy-web:
+    needs: [gateway, deploy-gateway]
+    if: >-
+      !cancelled() && needs.gateway.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.gateway.outputs.worker == 'true' &&
+      (needs.gateway.outputs.fly != 'true' || needs.deploy-gateway.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: web-production
+    concurrency:
+      group: web-production
+      cancel-in-progress: false
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Build Web with verified speech assets
+        run: |
+          npm ci --workspace apps/web --ignore-scripts --no-audit --no-fund
+          npm run setup:voice --workspace apps/web
+          npm run build --workspace apps/web
+      - name: Verify approved revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Migrate D1 and publish Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          API_KEY_ENCRYPTION_KEY: ${{ secrets.API_KEY_ENCRYPTION_KEY }}
+          MODELPORT_MANAGEMENT_KEY: ${{ secrets.MODELPORT_MANAGEMENT_KEY }}
+          MODELPORT_URL: ${{ vars.MODELPORT_URL }}
+          WEB_HOST: ${{ vars.WEB_HOST }}
+        run: bash deploy/web/release.sh --publish
+      - name: Verify login page and protected API
+        env:
+          WEB_HOST: ${{ vars.WEB_HOST }}
+        run: |
+          curl -fsS --retry 5 --retry-all-errors --max-time 15 "https://$WEB_HOST/" -o /dev/null
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://$WEB_HOST/api/me")" = 401
