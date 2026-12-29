@@ -5,7 +5,7 @@
     "private": true,
     "scripts": {
         "start": "node src/shared.mts",
-        "test": "node --test \"tests/**/*.bdd.test.mts\"",
+        "test": "node --test --test-isolation=none \"tests/**/*.bdd.test.mts\"",
         "format": "biome check --write",
         "check:architecture": "node dependency-cruiser.config.mts",
         "check:policy": "node ../../scripts/check-policy.mts gateway",
