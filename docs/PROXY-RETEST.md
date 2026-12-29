@@ -46,7 +46,7 @@ PEERS=lite MOCK_MODEL=gpt-5-mini RESULT=lite-mini node scripts/audit-proxies.mts
 SOCKETS=1 RESULT=sockets node scripts/audit-proxies.mts
 ```
 
-代理脚本自动选择临时回环端口，结束时关闭子进程。原始对照结果在 .local/interop 下的 JSON 文件。LiteLLM 和 CLIProxyAPI 只收到随机虚构凭证。本地测试网关的 send 适配器用模拟上游替换供应端鉴权及 zstd 网络传输。它保留协议转换、SSE 解码和下游错误处理。上游 400 用例中的参数名也会被当前真实供应端适配器丢弃，见 [direct.mts](../src/direct.mts#L167)。
+代理脚本自动选择临时回环端口，结束时关闭子进程。原始对照结果在 .local/interop 下的 JSON 文件。LiteLLM 和 CLIProxyAPI 只收到随机虚构凭证。本地测试网关的 send 适配器用模拟上游替换供应端鉴权及 zstd 网络传输。它保留协议转换、SSE 解码和下游错误处理。上游 400 用例中的参数名也会被当前真实供应端适配器丢弃，见 [direct.mts](../apps/gateway/src/direct.mts#L167)。
 
 如需额外验证真实的 Python SDK，先完成上面虚拟环境安装，然后运行以下命令。这一步使用真实本地 Key，和虚构凭证对照分开。
 

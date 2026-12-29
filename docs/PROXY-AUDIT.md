@@ -89,9 +89,9 @@ New API 曾有[字段丢失报告](https://github.com/QuantumNous/new-api/issues
 
 命中率按缓存输入总量除以输入总量计算。所有固定会话且前缀稳定的 30 次请求合计 36,864 / 73,837，即 49.93%。去掉六组各自的第一次后，24 次中有 16 次出现命中，按 token 加权为 36,864 / 59,068，即 **62.41%**。其余 20 次对照为 0 / 49,170。首轮只是按顺序排除，没有清空远端缓存。固定键也可能未命中，单组样本小、时间分批，不能认定会话头优于显式键或 Responses 优于 Chat。
 
-本地有一个与接入体验直接相关的细节。[affinity.mts](../src/affinity.mts) 依次查找 prompt_cache_key、session-id、x-session-id、thread-id，全部缺失时每次生成新标识。对未传 previous_response_id 的普通 HTTP 请求，这会改变送往上游的键。建议每个会话固定一个随机 ID，新会话更换。不要给整个平台使用同一个 ID。稳定工具顺序、开发者消息和历史，动态问题放末尾。[公开缓存指南](https://developers.openai.com/api/docs/guides/prompt-caching)还区分隐式、显式断点及缓存写入。公开接口文档不能替代对实际供应渠道的测试。
+本地有一个与接入体验直接相关的细节。[affinity.mts](../apps/gateway/src/affinity.mts) 依次查找 prompt_cache_key、session-id、x-session-id、thread-id，全部缺失时每次生成新标识。对未传 previous_response_id 的普通 HTTP 请求，这会改变送往上游的键。建议每个会话固定一个随机 ID，新会话更换。不要给整个平台使用同一个 ID。稳定工具顺序、开发者消息和历史，动态问题放末尾。[公开缓存指南](https://developers.openai.com/api/docs/guides/prompt-caching)还区分隐式、显式断点及缓存写入。公开接口文档不能替代对实际供应渠道的测试。
 
-**账本影响。** 额外 10 次复测均返回 cache_write_tokens 和 TTL 细分，值全部为 0，其中 5 次读到缓存。这个结果不能证明上游从不写入。当前 [readUsage](../src/streaming.mts#L34) 和[月套餐](../src/monthly.mts#L24)只分缓存读取、其余输入与输出。固定会话的 30 次请求按现有权重回算消耗 32.08496 点；同样的输入输出若命中全部按零处理，算得 60.10160 点，差约 **46.62%**。这是同一批请求的点数反事实比较，未向任何套餐扣点，不等于真实费用节省。若未来收到非零写入，先单独记录，避免与普通输入重复计算。
+**账本影响。** 额外 10 次复测均返回 cache_write_tokens 和 TTL 细分，值全部为 0，其中 5 次读到缓存。这个结果不能证明上游从不写入。当前 [readUsage](../apps/gateway/src/streaming.mts#L34) 和[月套餐](../apps/gateway/src/monthly.mts#L24)只分缓存读取、其余输入与输出。固定会话的 30 次请求按现有权重回算消耗 32.08496 点；同样的输入输出若命中全部按零处理，算得 60.10160 点，差约 **46.62%**。这是同一批请求的点数反事实比较，未向任何套餐扣点，不等于真实费用节省。若未来收到非零写入，先单独记录，避免与普通输入重复计算。
 
 ## 4. 优先改进
 

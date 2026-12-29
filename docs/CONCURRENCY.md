@@ -6,7 +6,7 @@ metadata:
 
 # 全局并发上限 6，单账号并发上限 2
 
-2026-12-27 · [调度器](../src/fair-scheduler.mts) · [状态与调用说明](API.md)
+2026-12-27 · [调度器](../apps/gateway/src/fair-scheduler.mts) · [状态与调用说明](API.md)
 
 ## 全局上限 5 和 6 的对照
 

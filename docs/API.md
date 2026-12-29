@@ -11,7 +11,7 @@ metadata:
 | 项目 | 值 |
 | --- | --- |
 | Base URL | `http://127.0.0.1:18741/v1` |
-| API Key | 套餐使用独立 Key。本机所有者可继续用 `.local/dsh.token` |
+| API Key | 套餐使用独立 Key。本机所有者可继续用 `apps/gateway/.local/dsh.token` |
 
 先运行 `node shared.mts`。SDK 使用 Bearer 认证，凭证不要放在 URL 或代码仓库。服务只接受回环地址，拒绝浏览器 Origin，未开放公网。原本机所有者 Key 不计点，不能作为套餐凭证分发。参见[月套餐](MONTHLY.md)。
 
@@ -43,7 +43,7 @@ import { readFileSync } from 'node:fs'
 import OpenAI from 'openai'
 const client = new OpenAI({
   baseURL: 'http://127.0.0.1:18741/v1',
-  apiKey: readFileSync('.local/dsh.token', 'utf8').trim(),
+  apiKey: readFileSync('apps/gateway/.local/dsh.token', 'utf8').trim(),
   maxRetries: 0,
 })
 const model = 'gpt-6.3-astra'
@@ -86,7 +86,7 @@ console.log(result.output_text)
 
 当前上游不接受温度和 top_p。Copilot Chat 的 Chat Completions 默认参数（GitHubCopilotChat 版本标识，temperature 缺省或 0.1，top_p 缺省或 1）会自动省略并记录。显式设置 `X-Local-Strict: true` 可关闭该例外。若客户端无法关闭它们，可以主动设置 `X-Local-Param-Policy: compatible`，仅允许略去合法范围内的这两个采样参数，查看 `x-local-omitted-params`。严格模式优先。输出预算和工具定义仍须通过校验。
 
-Anthropic SDK 的 baseURL 填 `http://127.0.0.1:18741`，由 SDK 追加 /v1/messages。模型 ID 仍取自本机列表。支持 system、文本、内嵌图片、tool_use、tool_result、max_tokens 和 output_config.effort。只适配通用 Messages 子集，不提供 Claude 模型、扩展思考或供应商的显式缓存断点保证。见[真实 SDK 工具调用示例](../scripts/verify-messages.mts)。
+Anthropic SDK 的 baseURL 填 `http://127.0.0.1:18741`，由 SDK 追加 /v1/messages。模型 ID 仍取自本机列表。支持 system、文本、内嵌图片、tool_use、tool_result、max_tokens 和 output_config.effort。只适配通用 Messages 子集，不提供 Claude 模型、扩展思考或供应商的显式缓存断点保证。见[真实 SDK 工具调用示例](../apps/gateway/scripts/verify-messages.mts)。
 
 ## 可选的 HTTP 流续传
 
@@ -121,7 +121,7 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 ## 验证与参考
 
-运行 `npm test` 做离线检查。运行 `node scripts/verify-api.mts` 使用官方 Node SDK 对当前网关真实推理，`--temporary` 使用独立临时端口。可通过 `CASES=stream,tool` 选择用例。使用 `npm ci --ignore-scripts` 安装锁定的 SDK 版本。
+运行 `npm test` 做离线检查。运行 `node apps/gateway/scripts/verify-api.mts` 使用官方 Node SDK 对当前网关真实推理，`--temporary` 使用独立临时端口。可通过 `CASES=stream,tool` 选择用例。使用 `npm ci --ignore-scripts` 安装锁定的 SDK 版本。
 
 对照 OpenAI 的 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)、[函数调用](https://developers.openai.com/api/docs/guides/function-calling/)、[流式事件](https://developers.openai.com/api/docs/guides/streaming-responses/)和[上下文压缩](https://developers.openai.com/api/reference/resources/responses/methods/compact/)。本页列出的是网关已适配的子集。
 
@@ -153,6 +153,6 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 所有者状态接口的 `scheduling` 还包含自本次进程启动以来的统计。峰值执行数与峰值等待数分别是 `peakRunning`、`peakWaiting`。实际进入等待的累计次数是 `queued`，其中等待超时的次数是 `timedOut`。`rejectedUser`、`rejectedGlobal` 分别统计单账号队列和全局队列满时的本地拒绝次数，同时超限时优先记为单账号。上游限流、额度暂时被占用或转码繁忙不计入这两个值。详见[并发实测](CONCURRENCY.md)。
 
-重启恢复默认关闭。仅在网关进程启动时设置 `LOCAL_RESTART_STATE=1`，在正常停止和下次启动时均使用该设置，才能保存并读取加密的 `.local/restart-state.bin`。快照含主动保存的 Responses 历史及未过期附件的抽帧和转写，沿用原过期时间。下次启用恢复时读取后删除，停机期间加密文件会保留。需要原账号、原所有者 Key 及对应用户 Key。不会恢复正在生成的流、未保存对话或意外崩溃前的状态。请同时保护网关密钥和快照文件。
+重启恢复默认关闭。仅在网关进程启动时设置 `LOCAL_RESTART_STATE=1`，在正常停止和下次启动时均使用该设置，才能保存并读取加密的 `apps/gateway/.local/restart-state.bin`。快照含主动保存的 Responses 历史及未过期附件的抽帧和转写，沿用原过期时间。下次启用恢复时读取后删除，停机期间加密文件会保留。需要原账号、原所有者 Key 及对应用户 Key。不会恢复正在生成的流、未保存对话或意外崩溃前的状态。请同时保护网关密钥和快照文件。
 
 详见[并发验收](FAIRNESS.md)和[预留、结算及幂等键](MONTHLY.md)。

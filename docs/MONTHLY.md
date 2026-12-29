@@ -23,8 +23,8 @@ metadata:
 
 - 开通时只显示一次 Key，请妥善保管。只保存密钥摘要，撤销后原用户名不能重新开通。开通、续期和撤销立即生效，无需重启。每个 Key 可用自己的 Bearer 凭证访问 `GET /v1/usage`。本机所有者的原 DSH、Codex Key 不计点，不要分发。
 - 从开通时刻起，按北京时间到下月同日同一时刻结束，没有同日时取月末。接口返回 UTC 时间。到期前不能重复开通。耗尽返回 `402 insufficient_quota` 和 `x-should-retry: false`，停止自动重试并查询 `GET /v1/usage`。同一账号的拒绝结果最多缓存 30 秒，至本期结束为止。短时限流仍为 429。到期返回 403 subscription_expired，撤销后返回 401。
-- 固定地址仍为 `http://127.0.0.1:18741/v1`，只能本机访问。记录存于 `.local/monthly.sqlite`，不记录提示词、工具结果或原始 Key。备份时一并保护账本。网关使用 Node 内置 SQLite，本机实测 Node 22.24.0。
-- 运行 `npm test` 做离线回归。`node scripts/verify-monthly.mts` 用隔离的内存账本和临时 Key 做一次低推理真实请求，消耗少量上游额度。
+- 固定地址仍为 `http://127.0.0.1:18741/v1`，只能本机访问。记录存于 `apps/gateway/.local/monthly.sqlite`，不记录提示词、工具结果或原始 Key。备份时一并保护账本。网关使用 Node 内置 SQLite，本机实测 Node 22.24.0。
+- 运行 `npm test` 做离线回归。`node apps/gateway/scripts/verify-monthly.mts` 用隔离的内存账本和临时 Key 做一次低推理真实请求，消耗少量上游额度。
 
 ## 点数如何计算
 
