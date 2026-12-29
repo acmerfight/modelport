@@ -32,11 +32,12 @@ jobs:
         with:
           persist-credentials: false
           # A PR checks out the merge result and its parents. Pushes can span multiple commits.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || github.event_name == 'workflow_dispatch' && 1 || 0 }}
       - name: Select affected workspaces
         id: scope
         env:
           TARGET: ${{ inputs.target || 'check' }}
+          PROTECTED_PUSH: ${{ github.event_name == 'push' && github.ref_protected }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         shell: bash
         run: bash scripts/ci-scope.sh "$BASE" "$TARGET" | tee -a "$GITHUB_OUTPUT"
@@ -44,15 +45,12 @@ jobs:
         if: steps.scope.outputs.apps != 'none'
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            .nvmrc
-            package-lock.json
-            apps/${{ steps.scope.outputs.apps == 'both' && '*' || steps.scope.outputs.apps }}/package.json
+          package-manager-cache: false
       - name: Install and check selected workspaces
         if: steps.scope.outputs.apps != 'none'
         env:
           APPS: ${{ steps.scope.outputs.apps }}
+          BUNDLE: ${{ steps.scope.outputs.bundle }}
           WRANGLER_SEND_METRICS: 'false'
         run: |
           case "$APPS" in
@@ -63,14 +61,20 @@ jobs:
           npm ci "${targets[@]}" --ignore-scripts --prefer-offline --no-audit --no-fund
           if [[ "$APPS" == both ]]; then
             npm audit --package-lock-only --audit-level=high
-            npm run ci:check
           else
             npm audit "${targets[@]}" --package-lock-only --audit-level=high
-            npm run check:shared
-            npm run ci:check "${targets[@]}"
+          fi
+          node --run check:shared
+          if [[ "$APPS" != web ]]; then
+            (cd apps/gateway && node --run ci:check)
+          fi
+          if [[ "$BUNDLE" == true ]]; then
+            (cd apps/web && node --run ci:check)
+          elif [[ "$APPS" == web || "$APPS" == both ]]; then
+            (cd apps/web && node ../../scripts/ci-check.mts)
           fi
       - name: Verify Worker migrations on an empty local D1 database
-        if: steps.scope.outputs.apps == 'web' || steps.scope.outputs.apps == 'both'
+        if: steps.scope.outputs.d1 == 'true'
         env:
           WRANGLER_SEND_METRICS: 'false'
         working-directory: apps/web
