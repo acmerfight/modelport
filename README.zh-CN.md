@@ -4,7 +4,9 @@
 
 ModelPort 让编程助手和脚本通过同一个本地地址调用 OpenAI 模型。支持 Responses、Chat Completions 和部分 Anthropic Messages 接口。**可直接在浏览器完成 Codex 授权，无需安装 Codex CLI。**
 
-网关在本机运行，推理请求发往 OpenAI，消耗所登录账号的额度。请只在本机使用，勿分享 `.local/` 中的凭证、日志或监控链接。
+网关在本机运行，推理请求发往 OpenAI，消耗所登录账号的额度。请只在本机使用，勿分享 `apps/gateway/.local/` 中的凭证、日志或监控链接。
+
+网关与发 Key 服务位于 [apps/gateway](apps/gateway)，[网页聊天与管理端](apps/web/README.md) 位于 `apps/web`。两者共享协议和测试工具，可独立启动。以下命令在仓库根目录运行。
 
 ## 快速开始
 
@@ -32,7 +34,7 @@ import OpenAI from 'openai'
 
 const client = new OpenAI({
   baseURL: 'http://127.0.0.1:18741/v1',
-  apiKey: readFileSync('.local/dsh.token', 'utf8').trim(),
+  apiKey: readFileSync('apps/gateway/.local/dsh.token', 'utf8').trim(),
   maxRetries: 0,
 })
 
@@ -47,7 +49,7 @@ JS
 
 | 客户端 | 接入方式 |
 | --- | --- |
-| OpenAI 兼容客户端 | Base URL 填 `http://127.0.0.1:18741/v1`，API Key 填 `.local/dsh.token` 的**文件内容**。模型 ID 从 `GET /v1/models` 的返回结果中选择。 |
+| OpenAI 兼容客户端 | Base URL 填 `http://127.0.0.1:18741/v1`，API Key 填 `apps/gateway/.local/dsh.token` 的**文件内容**。模型 ID 从 `GET /v1/models` 的返回结果中选择。 |
 | DSH | 运行 `node dsh.mts web`，启动器会自动传入密钥并打开网页。 |
 | Codex CLI 或桌面版 | 运行 `node codex-local.mts install`，将提供商添加到 `~/.codex/config.toml`。随后运行 `codex -p local-dsh`，或在桌面版新建对话时选择 **ModelPort**。 |
 | Pi | 按 [Pi 接入说明](docs/GUIDE.zh-CN.md#pi) 启动只读配置。 |
@@ -65,11 +67,11 @@ JS
 ## 常用功能
 
 - **多轮对话**可使用流式输出、工具调用和长上下文压缩。客户端决定是否执行工具。
-- **用量管理**支持按用户排队、按密钥统计。打开 `.local/monitor.html` 可查看延迟、上游报告的缓存命中率和 Token 用量。请勿分享面板链接。
+- **用量管理**支持按用户排队、按密钥统计。打开 `apps/gateway/.local/monitor.html` 可查看延迟、上游报告的缓存命中率和 Token 用量。请勿分享面板链接。
 - **断流续传**可通过 `node client-link.mts` 启用。将客户端地址改为 `http://127.0.0.1:18742/v1` 后，若续传服务与网关短暂断开，可从缓冲区续读，无需重新发送提示词。
 - **多媒体处理**支持图片输入和生成。安装可选依赖后，可在本机提取视频帧、转写音频，再将结果发给模型。
 
-运行 `npm test` 可离线测试，无需登录。运行 `npm run ci:check` 可执行完整的项目检查。
+运行 `npm test` 可离线测试，无需登录。运行 `npm run ci:check` 可执行完整的项目检查，Worker 预演需要 Bash 和 jq。线上环境请参阅[发布与回滚](docs/DEPLOYMENT.md)。
 
 **详细文档** · [API](docs/API.md) · [客户端与排障](docs/GUIDE.zh-CN.md) · [多媒体](docs/MEDIA-V2.md) · [用量与额度](docs/MONTHLY.md)
 

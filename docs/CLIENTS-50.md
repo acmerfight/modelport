@@ -54,4 +54,4 @@ Pi 前 9 次请求的输入在 734 到 1,043 Token 之间，均未命中。第 8
 
 ## 复核
 
-[客户端脚本](../scripts/client-bench.mts)在仓库根目录分别用参数 dsh、pi、cli、desktop 执行，每次都将产生真实用量。Pi 安装在 .local/pi-test，DSH 使用本地 Node 26.13.1，桌面服务取自本机 ChatGPT 应用。GUI 另由桌面会话接口发送，脚本不代替图形客户端。[离线汇总](../scripts/report-clients.py)依次接受 DSH、Pi、CLI、桌面服务的测试目录，随后传 GUI 所用任务清单与本次 GUI 会话文件。逐轮 CSV 的 extra 行为额外命令，空值表示未报告或不适用。
+[客户端脚本](../apps/gateway/scripts/client-bench.mts)在仓库根目录分别用参数 dsh、pi、cli、desktop 执行，每次都将产生真实用量。Pi 安装在 .local/pi-test，DSH 使用本地 Node 26.13.1，桌面服务取自本机 ChatGPT 应用。GUI 另由桌面会话接口发送，脚本不代替图形客户端。[离线汇总](../apps/gateway/scripts/report-clients.py)依次接受 DSH、Pi、CLI、桌面服务的测试目录，随后传 GUI 所用任务清单与本次 GUI 会话文件。逐轮 CSV 的 extra 行为额外命令，空值表示未报告或不适用。
