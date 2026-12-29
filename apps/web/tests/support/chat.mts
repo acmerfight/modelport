@@ -1,0 +1,324 @@
+import assert from "node:assert/strict";
+import { createHash, createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import type { TestContext } from "@modelport/testing";
+import { z } from "zod";
+import { handle } from "../../src/http/routes.mts";
+import { modelPort } from "../../src/provider/modelport.mts";
+import { chatService } from "../../src/service/chat.mts";
+import { retrySuspensions } from "../../src/service/suspensions.mts";
+import { type Database, repository } from "../../src/storage/repository.mts";
+
+const manager = "mp-admin-" + "e".repeat(64);
+export const first = "sk-month-" + "a".repeat(64),
+    second = "sk-month-" + "b".repeat(64);
+const replacement = "sk-month-" + "c".repeat(64);
+export const password = "only-a-test-secret";
+function database(t: TestContext): Database {
+    const db = new DatabaseSync(":memory:");
+    t.after(() => db.close());
+    db.exec(readFileSync(new URL("../../migrations/0001_chat.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0002_turn_context.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0003_model_preferences.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0004_pending_turns.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0005_email.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0006_access_pending.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0007_disable_retry.sql", import.meta.url), "utf8"));
+    return {
+        prepare(sql) {
+            const s = db.prepare(sql);
+            let params: (string | number)[] = [];
+            return {
+                bind(...args) {
+                    params = args;
+                    return this;
+                },
+                first() {
+                    return Promise.resolve(s.get(...params) ?? null);
+                },
+                all() {
+                    return Promise.resolve({ results: s.all(...params) });
+                },
+                run() {
+                    return Promise.resolve({ meta: { changes: Number(s.run(...params).changes) } });
+                },
+            };
+        },
+    };
+}
+class Gateway {
+    private totals = new Map<string, number>();
+    private empty = new Set<string>();
+    grants: string[] | undefined;
+    efforts = ["low", "medium", "high"];
+    capabilitiesAvailable = true;
+    streamPause: { hit: () => void; resume: Promise<void> } | undefined;
+    budget: "request_exceeds_balance" | "quota_reserved" | undefined;
+    lostDisableReplies = 0;
+    unavailableOnce = false;
+    accessOffline = false;
+    requests = 0;
+    interrupt = false;
+    exhausted = false;
+    pause: { hit: () => void; resume: Promise<void> } | undefined;
+    used(key: string) {
+        return this.totals.get(key) ?? 0;
+    }
+    exhaust(key: string) {
+        this.empty.add(key);
+    }
+    private readonly check: (r: Request) => Promise<Response>;
+    constructor(check: (r: Request) => Promise<Response>) {
+        this.check = check;
+    }
+    private readonly web = new Map<string, { id: number; key: string; active: boolean; api: boolean }>();
+    async reply(r: Request) {
+        const token = r.headers.get("Authorization")?.slice(7) ?? "";
+        const path = new URL(r.url).pathname;
+        if (path === "/v1/management/members" && token === manager) {
+            const command = z
+                .object({
+                    action: z.string(),
+                    web: z.string().regex(/^sk-web-[a-f0-9]{64}$/),
+                    email: z.string().optional(),
+                    api: z.boolean().optional(),
+                    id: z.number().optional(),
+                    version: z.int().positive().optional(),
+                })
+                .parse(await r.json());
+            const user = this.web.get(command.web);
+            if (command.action === "open" && !user) {
+                const id = this.web.size + 1;
+                const key = command.email === "bob@example.test" ? second : first;
+                this.web.set(command.web, { id, key, active: true, api: command.api === true });
+                return Response.json({ id, api: command.api, key: command.api ? key : undefined });
+            }
+            if (!user || command.id !== user.id) {
+                return new Response(null, { status: 409 });
+            }
+            if (command.action === "disable" || command.action === "enable") {
+                assert.ok(command.version);
+                if (this.accessOffline) {
+                    return new Response(null, { status: 503 });
+                }
+            }
+            if (command.action === "disable") {
+                if (this.unavailableOnce) {
+                    this.unavailableOnce = false;
+                    return new Response(null, { status: 503 });
+                }
+                user.active = false;
+                if (this.lostDisableReplies > 0) {
+                    this.lostDisableReplies--;
+                    throw new Error("reply_lost");
+                }
+            }
+            if (command.action === "enable") {
+                user.active = true;
+            }
+            if (command.action === "issue" && user.api) {
+                return new Response(null, { status: 409 });
+            }
+            const issuing = command.action === "rotate" || command.action === "issue";
+            if (issuing || command.action === "revoke") {
+                user.api = issuing;
+            }
+            return Response.json({
+                id: user.id,
+                api: user.api,
+                key: issuing ? replacement : undefined,
+            });
+        }
+        const user = this.web.get(token) ?? [...this.web.values()].find((u) => u.api && u.key === token);
+        if (!user?.active) {
+            return new Response(null, { status: 401 });
+        }
+        if (token === user.key) {
+            const linked = [...this.web].find(([, entry]) => entry === user);
+            assert.ok(linked);
+            const digest = createHash("sha256").update(linked[0]).digest("base64");
+            const proof = createHmac("sha256", manager)
+                .update("modelport:member-access:v1\n" + user.id + "\n" + digest)
+                .digest("base64");
+            const response = await this.check(
+                new Request("https://chat.invalid/api/internal/member-access", {
+                    method: "POST",
+                    headers: { Authorization: "Bearer " + proof, "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: user.id, digest }),
+                }),
+            );
+            assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+            if (response.status !== 204) {
+                return new Response(null, { status: response.status === 403 ? 401 : 503 });
+            }
+        }
+        const key = user.key;
+        if (path === "/v1/capabilities") {
+            return this.capabilitiesAvailable
+                ? Response.json({
+                      data: [
+                          { id: "test-model", reasoning_efforts: this.efforts, default_effort: "medium" },
+                          { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" },
+                          { id: "unlisted", reasoning_efforts: ["high"], default_effort: "high" },
+                      ],
+                  })
+                : new Response(null, { status: 404 });
+        }
+        if (path === "/v1/models") {
+            return Response.json({
+                data: (key === first ? ["test-model", "vision"] : ["test-model"]).map((id) => ({ id })),
+            });
+        }
+        if (path === "/v1/usage") {
+            this.pause?.hit();
+            await this.pause?.resume;
+            return Response.json({
+                plan: "monthly",
+                allowed_models: this.grants,
+                status: this.exhausted ? "exhausted" : "active",
+                included_points: 10,
+                remaining_points: 10 - this.used(key),
+                used_points: this.used(key),
+                reserved_points: 0,
+                expires_at: "2026-02-28T00:00:00.000Z",
+                default_model: "test-model",
+                default_effort: "low",
+            });
+        }
+        this.requests++;
+        if (this.budget) {
+            return Response.json(
+                { error: { code: this.budget, message: "private-upstream" } },
+                { status: this.budget === "quota_reserved" ? 429 : 402 },
+            );
+        }
+        if (this.empty.has(key)) {
+            return new Response("private-upstream", { status: 402 });
+        }
+        assert.equal(path, "/v1/chat/completions");
+        const data = z
+            .strictObject({
+                model: z.enum(["test-model", "vision"]),
+                stream: z.literal(true),
+                reasoning_effort: z.enum(["low", "medium", "high", "persistent"]).optional(),
+                messages: z.array(
+                    z.object({
+                        role: z.enum(["assistant", "user"]),
+                        content: z.union([
+                            z.string(),
+                            z.array(
+                                z.union([
+                                    z.object({ type: z.literal("text"), text: z.string() }),
+                                    z.object({
+                                        type: z.literal("image_url"),
+                                        image_url: z.object({ url: z.string().startsWith("data:image/jpeg;base64,") }),
+                                    }),
+                                ]),
+                            ),
+                        ]),
+                    }),
+                ),
+            })
+            .parse(await r.json());
+        this.totals.set(key, this.used(key) + 1);
+        const message = data.messages[0]?.content;
+        const content = Array.isArray(message)
+            ? data.model +
+              ":" +
+              (message.some((p) => p.type === "text" && p.text.includes("orchid")) ? "orchid" : "none") +
+              ":" +
+              message.filter((p) => p.type === "image_url").length
+            : data.model + ":" + (data.reasoning_effort ? data.reasoning_effort + ":" : "") + message;
+        const delta = JSON.stringify({
+            choices: [{ delta: { content }, finish_reason: null }],
+        });
+        const end = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+        const pause = this.streamPause;
+        if (pause) {
+            const encoder = new TextEncoder();
+            return new Response(
+                new ReadableStream({
+                    async start(controller) {
+                        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"intro"}}]}\n\n'));
+                        pause.hit();
+                        await pause.resume;
+                        controller.enqueue(encoder.encode("data: " + delta + "\n\n" + end));
+                        controller.close();
+                    },
+                }),
+                { headers: { "Content-Type": "text/event-stream" } },
+            );
+        }
+        return new Response("data: " + delta + "\n\n" + (this.interrupt ? "" : end), {
+            headers: { "Content-Type": "text/event-stream" },
+        });
+    }
+}
+type Session = { readonly name: string; readonly cookie: string };
+type Call = (
+    s: Session | null,
+    path: string,
+    data?: object,
+    extra?: Record<string, string>,
+    method?: string,
+    signal?: AbortSignal,
+) => Promise<Response>;
+export async function signIn(call: Call, name: string, pass: string) {
+    const r = await call(null, "/login", {
+        name: name === "admin" || name.includes("@") ? name : name + "@example.test",
+        password: pass,
+    });
+    assert.equal(r.status, 200);
+    const raw = r.headers.get("set-cookie") ?? "";
+    assert.match(raw, /HttpOnly; SameSite=Strict/);
+    return { name: z.object({ name: z.string() }).parse(await r.json()).name, cookie: raw.split(";")[0] ?? "" };
+}
+export function setup(t: TestContext, management = manager) {
+    const peer = new Gateway((r) => handle(r, api));
+    const store = repository(database(t));
+    const port = modelPort("https://gateway.invalid/v1", (r) => peer.reply(r), management);
+    const settings = { management, admin: password, secret: "z".repeat(40) };
+    const api = chatService(store, port, settings, (task) => t.after(() => task));
+    const call: Call = (s, path, data, extra = {}, method = data ? "POST" : "GET", signal) =>
+        handle(
+            new Request("https://chat.invalid/api" + path, {
+                method,
+                signal: signal ?? null,
+                headers: {
+                    "X-Chat": "1",
+                    Origin: "https://chat.invalid",
+                    "Content-Type": "application/json",
+                    ...(s ? { Cookie: s.cookie, "X-Account": s.name } : {}),
+                    ...extra,
+                },
+                body: data ? JSON.stringify(data) : null,
+            }),
+            api,
+        );
+    return {
+        peer,
+        call,
+        scheduled: (at: number) => retrySuspensions(store, port, settings.secret, at),
+        direct: (key: string) =>
+            peer.reply(
+                new Request("https://gateway.invalid/v1/usage", {
+                    headers: { Authorization: "Bearer " + key },
+                }),
+            ),
+        admin: () => signIn(call, "admin", password),
+        async create(owner: Session, name: string, key: string) {
+            const email = name + "@example.test";
+            const created = await call(owner, "/members", { email, verified: true, api: true });
+            assert.equal(created.status, 201);
+            const issued = z.object({ password: z.string(), key: z.string() }).parse(await created.json());
+            assert.equal(issued.key, key);
+            const login = await call(null, "/login", { name: email, password: issued.password, newPassword: password });
+            assert.equal(login.status, 200);
+            return {
+                name: z.object({ name: z.string() }).parse(await login.json()).name,
+                cookie: login.headers.get("set-cookie")?.split(";")[0] ?? "",
+            };
+        },
+    };
+}

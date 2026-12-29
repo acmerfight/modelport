@@ -1,1 +1,1 @@
-src/direct.mts
+apps/gateway/src/direct.mts

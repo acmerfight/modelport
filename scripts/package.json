@@ -1,0 +1,14 @@
+{
+    "name": "@modelport/quality",
+    "private": true,
+    "version": "0.0.0-private",
+    "license": "MIT",
+    "type": "module",
+    "exports": {
+        "./architecture": "./check-architecture.mts"
+    },
+    "devDependencies": {
+        "dependency-cruiser": "18.7.2",
+        "typescript": "6.0.3"
+    }
+}

@@ -1,0 +1,7 @@
+{
+    "extends": "../../tsconfig.base.json",
+    "compilerOptions": {
+        "jsx": "react-jsx"
+    },
+    "include": ["dependency-cruiser.config.mts", "src/**/*", "scripts/**/*", "tests/**/*", "../../scripts/**/*.mts"]
+}

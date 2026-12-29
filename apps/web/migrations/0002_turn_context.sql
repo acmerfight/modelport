@@ -1,0 +1,2 @@
+ALTER TABLE turns ADD COLUMN model TEXT;
+ALTER TABLE turns ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';

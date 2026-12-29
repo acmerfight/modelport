@@ -6,7 +6,7 @@ node_modules/
 .DS_Store
 
 .local/
-/audit-results/
+audit-results/
 .ruff_cache/
 __pycache__/
 *.py[cod]
@@ -27,3 +27,12 @@ __pycache__/
 *.jsonl.*
 *.tgz
 modelport-*.tar.gz
+
+# Worker state, credentials and generated assets
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+dist/
+coverage/
+evidence/

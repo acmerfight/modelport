@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { event } from "../contracts/api.mts";
+import { errors, zh } from "../locale/zh.mts";
+
+class Problem extends Error {}
+export function notice(e: unknown) {
+    return e instanceof Problem ? (errors[e.message] ?? zh.failure) : zh.failure;
+}
+export async function request(
+    name: string,
+    path: string,
+    body?: object,
+    signal?: AbortSignal,
+    options: { remove?: boolean; requestId?: string } = {},
+) {
+    const res = await fetch("/api" + path, {
+        method: options.remove ? "DELETE" : body ? "POST" : "GET",
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+        keepalive: path === "/preferences",
+        headers: {
+            ...(options.requestId ? { "X-Request-ID": options.requestId } : {}),
+            "X-Chat": "1",
+            "X-Account": name,
+            "Content-Type": "application/json",
+        },
+        body: body ? JSON.stringify(body) : null,
+        signal: signal ?? null,
+    });
+    if (!res.ok) {
+        const raw = z.object({ error: z.string() }).safeParse(await res.json().catch(() => null));
+        const code = raw.success ? raw.data.error : "unavailable";
+        if (name && (res.status === 401 || code === "account_changed")) {
+            window.dispatchEvent(new Event("session-ended"));
+        }
+        throw new Problem(code);
+    }
+    return res;
+}
+export async function read<T>(name: string, path: string, schema: z.ZodType<T>, signal?: AbortSignal, body?: object) {
+    return schema.parse(await (await request(name, path, body, signal)).json());
+}
+export async function receive(
+    name: string,
+    requestId: string,
+    body: object,
+    signal: AbortSignal,
+    append: (v: string) => void,
+) {
+    const response = await request(name, "/chats", body, signal, { requestId });
+    if (!response.body) {
+        throw new Problem("interrupted");
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    try {
+        for (;;) {
+            const item = await reader.read();
+            if (item.done) {
+                throw new Problem("interrupted");
+            }
+            const frames = (pending + item.value).split("\n\n");
+            pending = frames.pop() ?? "";
+            for (const frame of frames) {
+                if (!frame.startsWith("data: ")) {
+                    throw new Problem("interrupted");
+                }
+                const data = event.parse(JSON.parse(frame.slice(6)));
+                if (data.type === "done") {
+                    return;
+                }
+                if (data.type === "error") {
+                    throw new Problem(data.code);
+                }
+                append(data.value);
+            }
+        }
+    } catch (error) {
+        throw error instanceof Problem ? error : new Problem("interrupted");
+    } finally {
+        await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+    }
+}

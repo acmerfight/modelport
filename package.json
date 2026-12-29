@@ -1,38 +1,33 @@
 {
     "name": "modelport",
     "version": "0.0.0-private",
-    "license": "MIT",
     "private": true,
+    "license": "MIT",
+    "packageManager": "npm@11.20.0",
+    "workspaces": [
+        "apps/*",
+        "packages/*",
+        "scripts"
+    ],
     "scripts": {
         "start": "node shared.mts",
-        "test": "node --test \"tests/**/*.bdd.test.mts\"",
-        "format": "biome check --write",
-        "check:architecture": "node scripts/check-architecture.mts",
-        "check:policy": "node scripts/check-policy.mts",
-        "knip": "knip",
-        "lint": "biome ci --error-on-warnings --diagnostic-level=warn && npm run check:policy && npm run check:architecture && npm run knip",
-        "typecheck": "tsc --project tsconfig.json",
-        "check:static": "npm run typecheck && npm run lint",
-        "ci:check": "node scripts/ci-check.mts"
-    },
-    "dependencies": {
-        "@deepseek-ai/dsh": "0.3.0-rc.4",
-        "jose": "6.3.1",
-        "ws": "8.23.4"
+        "dev": "npm run dev --workspace apps/web",
+        "setup:local": "npm run setup:local --workspace apps/web",
+        "build": "npm run build --workspace apps/web",
+        "test": "npm run test --workspaces --if-present",
+        "typecheck": "npm run typecheck --workspaces --if-present",
+        "lint": "node --run check:shared && npm run lint --workspaces --if-present",
+        "format": "biome check --write biome.json knip.json package.json tsconfig.base.json scripts packages && npm run format --workspaces --if-present",
+        "check:static": "node --run check:shared && npm run check:static --workspaces --if-present",
+        "ci:check": "node --run check:shared && npm run ci:check --workspaces --if-present",
+        "check:shared": "biome ci --error-on-warnings --diagnostic-level=warn biome.json knip.json package.json tsconfig.base.json scripts packages && knip --workspace scripts --workspace packages/testing --workspace packages/contracts",
+        "check:architecture": "npm run check:architecture --workspaces --if-present",
+        "check:policy": "npm run check:policy --workspaces --if-present",
+        "knip": "knip --workspace scripts --workspace packages/testing --workspace packages/contracts && npm run knip --workspaces --if-present"
     },
     "devDependencies": {
-        "@anthropic-ai/sdk": "0.129.0",
-        "@biomejs/biome": "2.6.7",
-        "@sinonjs/fake-timers": "15.5.0",
-        "@types/node": "24.19.2",
-        "@types/vscode": "1.150.0",
-        "@types/ws": "8.18.2",
-        "dependency-cruiser": "18.7.2",
-        "knip": "6.45.1",
-        "openai": "7.59.0",
-        "typescript": "6.0.3"
+        "@deepseek-ai/dsh": "0.3.0-rc.4"
     },
-    "packageManager": "npm@11.20.0",
     "overrides": {
         "@deepseek-ai/dsh-mcp-client": {
             "@modelcontextprotocol/client": "2.3.0"
@@ -46,13 +41,5 @@
         "@deepseek-ai/dsh-upstream-skills": {
             "tar": "8.2.1"
         }
-    },
-    "description": "ModelPort local model gateway",
-    "bin": {
-        "modelport": "src/shared.mts"
-    },
-    "files": [
-        "src/",
-        "config/dsh.patch.yml"
-    ]
+    }
 }

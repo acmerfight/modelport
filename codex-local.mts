@@ -1,1 +1,1 @@
-src/codex-local.mts
+apps/gateway/src/codex-local.mts

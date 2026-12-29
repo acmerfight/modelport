@@ -1,12 +1,29 @@
 {
-    "entry": [
-        "src/{gateway,shared,direct,dsh,client-link,monthly,media-upload,codex-local,pi-local}.mts",
-        "scripts/*.mts",
-        "scripts/vscode-acceptance/extension.cts",
-        "tests/**/*.bdd.test.mts",
-        "dependency-cruiser.config.mts"
-    ],
-    "project": ["{src,scripts,tests}/**/*.{mts,cts}"],
-    "ignoreBinaries": ["codex"],
-    "ignoreDependencies": ["vscode"]
+    "workspaces": {
+        "apps/gateway": {
+            "entry": [
+                "src/{gateway,shared,direct,dsh,client-link,monthly,media-upload,codex-local,pi-local}.mts",
+                "scripts/*.mts",
+                "scripts/vscode-acceptance/extension.cts",
+                "tests/**/*.bdd.test.mts"
+            ],
+            "project": ["{src,scripts,tests}/**/*.{mts,cts}"],
+            "ignoreBinaries": ["codex"],
+            "ignoreDependencies": ["vscode"]
+        },
+        "apps/web": {
+            "entry": ["scripts/*.mts", "tests/**/*.bdd.test.mts"],
+            "project": ["{src,scripts,tests}/**/*.{mts,ts,tsx,cts}"]
+        },
+        "packages/contracts": {
+            "project": ["*.mts"]
+        },
+        "packages/testing": {
+            "project": ["*.mts"]
+        },
+        "scripts": {
+            "entry": ["*.mts"],
+            "project": ["*.mts"]
+        }
+    }
 }

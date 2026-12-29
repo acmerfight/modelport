@@ -1,46 +1,96 @@
 name: ModelPort quality
 
 on:
+  pull_request:
+  merge_group:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md']
-  pull_request:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Check only, or request a production deployment after checks
+        type: choice
+        default: check
+        options: [check, gateway, web]
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  # The repository ruleset requires this exact check on every pull request.
   gateway:
+    concurrency:
+      group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target || 'check' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    outputs:
+      fly: ${{ steps.scope.outputs.fly }}
+      worker: ${{ steps.scope.outputs.worker }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+          # A PR checks out the merge result and its parents. Pushes can span multiple commits.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - name: Select affected workspaces
+        id: scope
+        env:
+          TARGET: ${{ inputs.target || 'check' }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        shell: bash
+        run: bash scripts/ci-scope.sh "$BASE" "$TARGET" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.scope.outputs.apps != 'none'
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             .nvmrc
             package-lock.json
-      - name: Validate the full lockfile and install check dependencies
+            apps/${{ steps.scope.outputs.apps == 'both' && '*' || steps.scope.outputs.apps }}/package.json
+      - name: Install and check selected workspaces
+        if: steps.scope.outputs.apps != 'none'
+        env:
+          APPS: ${{ steps.scope.outputs.apps }}
+          WRANGLER_SEND_METRICS: 'false'
         run: |
-          npm ci --ignore-scripts --dry-run --no-fund > /dev/null
-          npm audit --package-lock-only --audit-level=high
+          case "$APPS" in
+            gateway|web) targets=(--workspace "apps/$APPS") ;;
+            both) targets=(--workspace apps/gateway --workspace apps/web) ;;
+            *) exit 1 ;;
+          esac
+          npm ci "${targets[@]}" --ignore-scripts --prefer-offline --no-audit --no-fund
+          if [[ "$APPS" == both ]]; then
+            npm audit --package-lock-only --audit-level=high
+            npm run ci:check
+          else
+            npm audit "${targets[@]}" --package-lock-only --audit-level=high
+            npm run check:shared
+            npm run ci:check "${targets[@]}"
+          fi
+      - name: Verify Worker migrations on an empty local D1 database
+        if: steps.scope.outputs.apps == 'web' || steps.scope.outputs.apps == 'both'
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        working-directory: apps/web
+        run: ../../node_modules/.bin/wrangler d1 migrations apply DB --local --persist-to "$RUNNER_TEMP/d1"
+      - name: Build the production gateway image
+        if: steps.scope.outputs.image == 'true'
+        run: docker build --quiet .
+      - name: Check local Go relay
+        if: steps.scope.outputs.relay == 'true'
+        run: |
+          go vet ./relay
+          go build -o "$RUNNER_TEMP/relay" ./relay
 
-          # The gateway checks never launch the DSH desktop client.
-          deps=$(mktemp -d)
-          cp package.json package-lock.json "$deps/"
-          (
-            cd "$deps"
-            npm pkg delete 'dependencies.@deepseek-ai/dsh'
-            npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
-          )
-          mv "$deps/node_modules" .
-      - run: npm run ci:check
+  production:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (needs.gateway.outputs.fly == 'true' || needs.gateway.outputs.worker == 'true')
+    needs: gateway
+    uses: ./.github/workflows/deploy.yml
+    with:
+      fly: ${{ needs.gateway.outputs.fly == 'true' }}
+      worker: ${{ needs.gateway.outputs.worker == 'true' }}
