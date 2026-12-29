@@ -1,1 +1,1 @@
-src/monthly.mts
+apps/gateway/src/monthly.mts

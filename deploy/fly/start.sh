@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 umask 077
-cd /app
+cd /app/apps/gateway
 if [ "$(id -u)" = 0 ]; then
     mkdir -p /data/modelport
     chown node:node /data/modelport
@@ -10,14 +10,21 @@ if [ "$(id -u)" = 0 ]; then
     exec su-exec node:node /bin/sh "$0"
 fi
 
-# Allow the first login over SSH without publishing the OAuth callback.
-if ! node --input-type=module -e '
+# An import or credential-store failure must fail startup, even before login.
+state=$(node --input-type=module -e '
     import { codexProfile } from "./src/gateway.mts";
-    process.exitCode = ["connected", "refresh_due"].includes(codexProfile.status().state) ? 0 : 1;
-'; then
-    echo "Waiting for private Codex login and restart"
-    export MODE=bootstrap
-    exec caddy run --config /app/deploy/fly/Caddyfile
-fi
+    process.stdout.write(codexProfile.status().state);
+')
+case "$state" in
+    connected|refresh_due)
+        export MODE=gateway
+        ;;
+    unconfigured|signed_out|consent_required)
+        echo "Waiting for private Codex login and restart"
+        export MODE=bootstrap
+        exec caddy run --config /app/deploy/fly/Caddyfile
+        ;;
+    *) exit 1 ;;
+esac
 caddy start --config /app/deploy/fly/Caddyfile
 exec node src/gateway.mts --codex-oauth

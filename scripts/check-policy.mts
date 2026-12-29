@@ -3,20 +3,22 @@ import { dirname, resolve } from "node:path";
 import ts from "typescript";
 
 const errors: string[] = [];
+const gateway = process.argv[2] === "gateway";
+const localeExceptions = new Set([
+    "scripts/report-50.mts",
+    "scripts/verify-media-edge.mts",
+    "tests/recovery.bdd.test.mts",
+]);
+
 const scenarioModule = resolve("tests/support/scenario.mts");
 const tests = globSync("tests/**/*.bdd.test.mts");
 if (!tests.length) {
     throw Error("No BDD scenarios found");
 }
 const files = globSync("{tests,src,scripts}/**/*.{mts,mjs,cjs,js,ts,tsx,jsx,cts}");
-const localeExceptions = new Set([
-    "scripts/report-50.mts",
-    "scripts/verify-media-edge.mts",
-    "tests/recovery.bdd.test.mts",
-]);
 for (const path of files) {
     const text = readFileSync(path, "utf8");
-    if (!/\.[mc]?ts$/.test(path)) {
+    if (!/\.(?:[mc]?ts|tsx)$/.test(path) || (gateway && path.endsWith(".tsx"))) {
         errors.push(path + ": TypeScript required");
     }
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
@@ -28,12 +30,26 @@ for (const path of files) {
     if (test && !suite && !path.startsWith("tests/support/")) {
         issue(source, "Use a *.bdd.test.mts scenario or a fixture in tests/support");
     }
-    if (!path.startsWith("src/locale/") && !localeExceptions.has(path) && /\p{Script=Han}/u.test(text)) {
+    if (gateway && !path.startsWith("src/locale/") && !localeExceptions.has(path) && /\p{Script=Han}/u.test(text)) {
         issue(source, "Move localized text to src/locale");
     }
     let scenarios = 0,
         entry = false;
     function visit(node: ts.Node) {
+        if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateLiteralToken(node)) {
+            if (!gateway && !path.startsWith("src/locale/") && /\p{Script=Han}/u.test(node.text)) {
+                issue(node, "Move localized text to src/locale");
+            }
+            if (
+                path.startsWith("src/") &&
+                !path.startsWith("src/storage/") &&
+                /\b(?:SELECT [\s\S]+ FROM|INSERT (?:OR IGNORE )?INTO|DELETE FROM|UPDATE \w+ SET|CREATE TABLE)\b/i.test(
+                    node.text,
+                )
+            ) {
+                issue(node, "Only storage may issue SQL");
+            }
+        }
         if (
             (ts.isAsExpression(node) && node.type.getText() !== "const") ||
             ts.isTypeAssertionExpression(node) ||
@@ -47,7 +63,10 @@ for (const path of files) {
         if (test && !support) {
             if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
                 const name = node.moduleSpecifier.text;
-                if (name.startsWith(".") && resolve(dirname(path), name) === scenarioModule) {
+                if (
+                    name === "@modelport/testing" ||
+                    (gateway && name.startsWith(".") && resolve(dirname(path), name) === scenarioModule)
+                ) {
                     const bindings = node.importClause?.namedBindings;
                     entry =
                         !!bindings &&

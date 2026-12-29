@@ -1,0 +1,49 @@
+{
+    "name": "@modelport/web",
+    "version": "0.0.0-private",
+    "description": "ModelPort Chat",
+    "private": true,
+    "license": "MIT",
+    "type": "module",
+    "scripts": {
+        "test": "node --test \"tests/**/*.bdd.test.mts\"",
+        "format": "biome check --write",
+        "check:architecture": "node dependency-cruiser.config.mts",
+        "check:policy": "node ../../scripts/check-policy.mts web",
+        "knip": "cd ../.. && knip --workspace apps/web",
+        "lint": "biome ci --error-on-warnings --diagnostic-level=warn && node --run check:policy && node --run check:architecture && node --run knip",
+        "typecheck": "tsc --project tsconfig.json",
+        "check:static": "npm run typecheck && npm run lint",
+        "ci:check": "node ../../scripts/ci-check.mts build && bash ../../deploy/web/release.sh --dry-run",
+        "build": "vite build && node scripts/assets.mts",
+        "db:local": "wrangler d1 migrations apply DB --local",
+        "dev": "npm run build && npm run db:local && X_LOCAL_EXPLORER=false X_LOCAL_OBSERVABILITY=false wrangler dev --ip 127.0.0.1 --port 8787 --local --no-show-interactive-dev-session",
+        "setup:local": "node scripts/local.mts && npm run setup:voice",
+        "setup:voice": "node scripts/assets.mts --download"
+    },
+    "dependencies": {
+        "@huggingface/transformers": "4.4.0",
+        "@modelport/contracts": "0.0.0-private",
+        "fflate": "0.8.4",
+        "lucide-react": "1.96.0",
+        "onnxruntime-web": "1.31.1",
+        "pdfjs-dist": "6.5.438",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "react-markdown": "10.1.0",
+        "remark-cjk-friendly": "2.3.6",
+        "zod": "4.6.7"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.6.7",
+        "@modelport/quality": "0.0.0-private",
+        "@modelport/testing": "0.0.0-private",
+        "@types/node": "24.19.2",
+        "@types/react": "19.3.4",
+        "@types/react-dom": "19.3.0",
+        "knip": "6.45.1",
+        "typescript": "6.0.3",
+        "vite": "8.4.6",
+        "wrangler": "4.177.0"
+    }
+}

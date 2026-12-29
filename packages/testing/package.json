@@ -1,0 +1,11 @@
+{
+    "name": "@modelport/testing",
+    "version": "0.0.0-private",
+    "private": true,
+    "license": "MIT",
+    "type": "module",
+    "exports": "./scenario.mts",
+    "devDependencies": {
+        "@sinonjs/fake-timers": "15.5.0"
+    }
+}

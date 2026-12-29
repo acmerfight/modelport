@@ -1,1 +1,1 @@
-src/client-link.mts
+apps/gateway/src/client-link.mts

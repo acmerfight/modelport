@@ -10,4 +10,4 @@ async function run(task: string) {
     }
 }
 
-await Promise.all(["typecheck", "lint", "test"].map(run));
+await Promise.all(["typecheck", "lint", "test", ...process.argv.slice(2)].map(run));

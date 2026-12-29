@@ -1,1 +1,1 @@
-src/shared.mts
+apps/gateway/src/shared.mts

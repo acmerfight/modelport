@@ -8,7 +8,6 @@
 }
 
 (bootstrap) {
-    respond /healthz 200
     respond 503
 }
 
@@ -21,6 +20,9 @@
         @ready status 401
         handle_response @ready {
             respond 200
+        }
+        handle_response {
+            respond 503
         }
     }
     respond /v1/status* 404

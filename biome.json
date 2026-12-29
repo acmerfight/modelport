@@ -1,27 +1,42 @@
 {
     "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-    "vcs": { "enabled": true, "clientKind": "git", "defaultBranch": "main", "useIgnoreFile": true },
+    "vcs": {
+        "enabled": true,
+        "clientKind": "git",
+        "defaultBranch": "main",
+        "useIgnoreFile": true
+    },
     "files": {
         "includes": [
-            "src/**",
-            "scripts/**",
-            "tests/**",
-            "config/**",
             "*.json",
-            "dependency-cruiser.config.mts",
+            "scripts/**",
+            "packages/**",
             "!!package-lock.json",
             "!!**/node_modules",
             "!!**/.local",
-            "!!audit-results"
+            "!!**/.wrangler",
+            "!!**/dist"
         ]
     },
-    "formatter": { "indentStyle": "space", "indentWidth": 4, "lineWidth": 120 },
+    "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 120
+    },
     "linter": {
-        "domains": { "project": "recommended", "types": "recommended", "test": "recommended" },
+        "domains": {
+            "project": "recommended",
+            "types": "recommended",
+            "test": "recommended"
+        },
         "rules": {
             "preset": "recommended",
-            "complexity": { "useLiteralKeys": "off" },
-            "style": { "useBlockStatements": "error" },
+            "complexity": {
+                "useLiteralKeys": "off"
+            },
+            "style": {
+                "useBlockStatements": "error"
+            },
             "nursery": {
                 "noFloatingPromises": "error",
                 "noMisusedPromises": "error",
@@ -29,5 +44,9 @@
             }
         }
     },
-    "yaml": { "formatter": { "enabled": false } }
+    "yaml": {
+        "formatter": {
+            "enabled": false
+        }
+    }
 }

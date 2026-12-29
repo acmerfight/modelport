@@ -1,1 +1,1 @@
-src/gateway.mts
+apps/gateway/src/gateway.mts
