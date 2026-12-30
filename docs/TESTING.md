@@ -26,6 +26,12 @@ metadata:
 
 调整网关超时或并发时，追加[离线验收](README.md#网关离线验收)。记录成功、限流和结算数量，核对重复扣费、未决账单和遗留预占。不要用生产账号压测。
 
+## 离线媒体错误
+
+在临时工作树的 `apps/gateway` 下使用独立环境 `.local/mm/venv`，安装 PyAV 与 NumPy，留空转写模型缓存。可用 `HOME="$(mktemp -d)" node tools/acceptance/verify-media-errors.ts` 走本地 HTTP 上传和真实 Python 解码。不要改动日常使用的转写环境。
+
+损坏的 WAV 应返回 `422 invalid_media`，122 秒的音频应返回 `422 media_too_long`。合法的短音频在缺少转写组件或模型时应返回 `503 transcriber_unavailable`。若 Python 进程本身无法启动，预期是 `503 media_worker_unavailable`。该检查不验证转写准确率。
+
 ## 数据归属与性能证据
 
 | 数据 | 写入者与约束 | 验证方式 |
