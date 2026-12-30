@@ -1,0 +1,111 @@
+name: Codex client
+on:
+  pull_request:
+    paths:
+      - 'apps/codex/**'
+      - '.github/workflows/client.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            asset: modelport-macos-arm64
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            asset: modelport-macos-x64
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            asset: modelport-linux-x64
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            asset: modelport-windows-x64.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/codex
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libssl-dev pkg-config
+      - name: Audit locked dependencies
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/rustsec/rustsec/releases/assets/731640338 -H 'Accept: application/octet-stream' > audit.tgz
+          echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz' | sha256sum -c -
+          tar xzf audit.tgz --strip-components=1 cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit
+          ./cargo-audit audit --deny warnings
+      - name: Check and build locked binary
+        env:
+          ASSET: ${{ matrix.asset }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --component rustfmt,clippy
+          test "$(rustc +1.93.1 -vV | awk '/^host: / {print $2}')" = "$TARGET"
+          cargo +1.93.1 fmt --check
+          cargo +1.93.1 clippy --all-targets --locked -- -D warnings
+          cargo +1.93.1 test --locked
+          cargo +1.93.1 build --locked --release
+          ext=""
+          if [[ "$RUNNER_OS" == Windows ]]; then ext=".exe"; fi
+          cp "target/release/modelport$ext" "$ASSET"
+          "./$ASSET" --version
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ matrix.asset }}
+          path: apps/codex/${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: dist
+          pattern: modelport-*
+          merge-multiple: true
+      - name: Attest release binaries
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/modelport-*
+          create-storage-record: false
+      - name: Publish a versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("apps/codex/Cargo.toml","rb"))["package"]["version"])')
+          cd dist
+          test "$(find . -type f -name 'modelport-*' | wc -l)" -eq 4
+          sha256sum modelport-* > SHA256SUMS
+          gh release create "codex-v$version" --target "$GITHUB_SHA" \
+            --title "ModelPort for Codex $version" \
+            --notes 'Verify the download with gh attestation verify, then run setup from a permanent location. See docs/guides/CODEX.md for setup and removal.' \
+            SHA256SUMS modelport-*
