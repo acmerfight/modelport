@@ -1,20 +1,18 @@
+---
+metadata:
+  change-policy: >-
+    Keep Markdown changes in a separate documentation-only pull request for review and approval.
+---
+
 # ModelPort 开发指南
 
 [中文入门](../README.zh-CN.md) · [English](../README.md) · [客户端与排障](guides/GUIDE.zh-CN.md) · [网关 API](guides/API.md) · [月套餐](guides/MONTHLY.md) · [Web 本地开发](../apps/web/README.md) · [部署与回滚](guides/DEPLOYMENT.md)
 
-## 代码放在哪里
+## 开发约定
 
-| 目录 | 职责 |
-| --- | --- |
-| [apps/gateway/src](../apps/gateway/src) | Node 网关。由 `main.ts` 组装依赖，`cli/` 处理本机命令，`http/` 处理 HTTP、WebSocket 和流式响应。 |
-| [apps/web/src](../apps/web/src) | `client/` 放 React 界面与浏览器逻辑，`worker/` 放 Cloudflare Worker，`shared/` 放公开契约和文案。 |
-| [apps/relay](../apps/relay) | 独立的 Go 转发程序。 |
-| [packages](../packages) | `contracts/` 放跨应用协议，`testing/` 放场景运行器和虚拟时钟，`tsconfig/` 放编译选项。 |
-| [tools](../tools) | `quality/` 检查依赖边界、测试规范和源码，`ci/` 计算变更影响与部署范围。 |
-| [apps/gateway/tools](../apps/gateway/tools) | 网关专用的 `acceptance/` 验收、`benchmarks/` 压测、`audits/` 审计与 `support/` 辅助代码。 |
-| [deploy](../deploy) | Fly 网关和 Cloudflare Worker 的发布与验证脚本。 |
+[工程规则](../AGENTS.md) · [Web 渲染与状态](../apps/web/AGENTS.md) · [术语](GLOSSARY.md) · [提交流程](CONTRIBUTING.md) · [代码审查](CODE_REVIEW.md) · [验收](TESTING.md) · [安全报告](../SECURITY.md)
 
-网关和 Worker 都把业务规则放在 `domain/`，由 `service/` 编排用例，`storage/` 独占数据库访问，`provider/` 对接外部服务。前端只引入浏览器代码和公开契约。新增模块时运行 `npm run check:architecture` 检查依赖方向和分层覆盖。
+设计变更时先确定每项事实由谁维护。网关管理套餐与结算，Worker 管理登录与对话。视图模型根据当前事实计算显示值，React 只订阅和渲染。新增模块时用 `npm run check:architecture` 检查依赖方向和分层覆盖。
 
 ## 开发与验证
 

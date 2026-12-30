@@ -1,3 +1,9 @@
+---
+metadata:
+  change-policy: >-
+    Keep Markdown changes in a separate documentation-only pull request for review and approval.
+---
+
 # ModelPort
 
 [English](README.md) · 简体中文
@@ -75,4 +81,4 @@ JS
 
 **详细文档** · [API](docs/guides/API.md) · [客户端与排障](docs/guides/GUIDE.zh-CN.md) · [多媒体](docs/guides/API.md#多模态实测) · [用量与额度](docs/guides/MONTHLY.md)
 
-[项目结构与开发检查](docs/README.md) · [MIT 许可证](LICENSE)
+[贡献](docs/CONTRIBUTING.md) · [使用支持](SUPPORT.md) · [安全报告](SECURITY.md) · [开发与验收](docs/README.md) · [MIT 许可证](LICENSE)

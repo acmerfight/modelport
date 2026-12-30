@@ -1,6 +1,12 @@
+---
+metadata:
+  change-policy: >-
+    Keep Markdown changes in a separate documentation-only pull request for review and approval.
+---
+
 # ModelPort 发布与回滚
 
-本地使用无需云账号。仓库的 [ModelPort quality](../../.github/workflows/quality.yml) 对所有 PR 保留同名的 `gateway` 必需检查。文档变更跳过依赖安装，业务改动按工作区检查，共享契约变更检查两端。锁文件按 npm 实际解析的依赖关系判断影响范围。PR 不读取生产密钥。
+本地使用无需云账号。仓库的 [ModelPort quality](../../.github/workflows/quality.yml) 对所有 PR 保留同名的 `gateway` 必需检查。该检查要求[安全扫描](../../.github/workflows/security.yml)成功，并校验 PR 标题、文档分离和既有 D1 迁移。纯文档变更跳过应用依赖安装，业务改动按工作区检查，共享契约变更检查两端。锁文件按 npm 实际解析的依赖关系判断影响范围。PR 不读取生产密钥。
 
 ## 首次配置
 
@@ -24,7 +30,7 @@
 gh pr merge <PR编号> --auto --squash --match-head-commit <已核对的提交SHA>
 ```
 
-合入受保护的 `main` 后，生产任务依次运行。网关和 Web 分别以上一次成功部署为基线，补上中断或跳过的发布。检查发布的提交仍是主干最新版本。两个服务都需更新时，先发布网关，健康检查通过后再发布 Web。
+合入受保护的 `main` 后，生产任务依次运行。网关和 Web 分别以上一次成功部署为基线，补上中断或跳过的发布。检查发布的提交仍是主干最新版本。两个服务都需更新时，先发布网关，健康检查通过后再发布 Web。确认两端的发布任务均已结束，再合并下一份 PR，避免发布中的版本失去主干最新提交身份。
 
 | 改动 | 自动发布 |
 | --- | --- |
