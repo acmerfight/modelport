@@ -3,6 +3,7 @@ import { zh } from "../../shared/locale/zh.ts";
 import type { ChatView } from "../view-models/chat.ts";
 
 type Props = {
+    readonly autoTools: boolean;
     readonly tool: ChatView["tool"];
     readonly tools: ChatView["tools"];
     readonly locked: boolean;
@@ -10,9 +11,9 @@ type Props = {
     readonly unavailable: boolean;
     readonly onChange: (value: string) => void;
 };
-export function ToolPicker({ tool, tools, locked, hasFiles, unavailable, onChange }: Props) {
+export function ToolPicker({ autoTools, tool, tools, locked, hasFiles, unavailable, onChange }: Props) {
     const ModeIcon = { auto: Compass, search: Globe, image: ImageIcon, chat: MessageCircle }[tool];
-    const autoTools = tool === "auto" && tools.visible;
+
     return tools.visible ? (
         <label
             className="toolMode"

@@ -31,7 +31,6 @@ export function sessions(store: Store, config: Settings, { limit, stamp }: Acces
                 ? {
                       name: "admin",
                       email: null,
-                      temporary_until: null,
                       version: 1,
                       password: await hashPassword(config.admin),
                   }
@@ -40,25 +39,8 @@ export function sessions(store: Store, config: Settings, { limit, stamp }: Acces
             if (!user || !valid) {
                 throw new Fault(401, "bad_login");
             }
-            let version = user.version;
-            // 旧版签发的临时密码仅在原有效期内可转为登录密码，也兼容已打开的旧版改密页。
-            if (user.temporary_until !== null) {
-                if (user.temporary_until <= Date.now()) {
-                    throw new Fault(401, "expired_password");
-                }
-                if (data.newPassword === data.password) {
-                    throw new Fault(400, "different_password");
-                }
-                const hash = data.newPassword ? await hashPassword(data.newPassword) : user.password;
-                if (!(await store.replacePassword(user, hash))) {
-                    throw new Fault(401, "bad_login");
-                }
-                version++;
-            } else if (data.newPassword) {
-                throw new Fault(401, "bad_login");
-            }
             const value = token();
-            if (!(await store.open({ ...user, version }, await digest(value), admin ? await stamp() : ""))) {
+            if (!(await store.open(user, await digest(value), admin ? await stamp() : ""))) {
                 throw new Fault(401, "bad_login");
             }
             return { account: { name: user.name, admin, email: user.email }, value };

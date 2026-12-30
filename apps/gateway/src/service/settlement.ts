@@ -2,6 +2,7 @@ import { memberError } from "../contracts/member-error.ts";
 import { verifiedUsage } from "../domain/membership.ts";
 import type { Usage } from "../domain/pricing.ts";
 import { microPoints, unit } from "../domain/pricing.ts";
+import { funds } from "../domain/reservation.ts";
 import type { openLedger } from "../storage/ledger.ts";
 
 export function settlement(
@@ -19,7 +20,7 @@ export function settlement(
         state: "settled" | "rejected" | "waived",
     ) {
         const p = ledger.balance(period);
-        const charged = Math.min(Math.max(0, p.allowance - p.used - held(period, request)), measured);
+        const charged = Math.min(funds(p, held(period, request)).available, measured);
         ledger.settle(request, period, usage, measured, charged, state);
         return charged / unit;
     }

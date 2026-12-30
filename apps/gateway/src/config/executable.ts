@@ -1,5 +1,6 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
+import { GatewayError } from "../contracts/error.ts";
 
 // Resolve before launching clients with a restricted environment.
 export function executable(name: "codex" | "claude" | "bun" | "opencode") {
@@ -19,5 +20,5 @@ export function executable(name: "codex" | "claude" | "bun" | "opencode") {
             }
         } catch {}
     }
-    throw new Error("Set " + option + " or install " + name + " on PATH");
+    throw new GatewayError("executable_missing", "Set " + option + " or install " + name + " on PATH");
 }

@@ -691,23 +691,30 @@ scenario(
         const path = "/members/" + a.name;
         const state = async () =>
             z
-                .array(z.object({ name: z.string(), active: z.boolean(), pending: z.boolean() }))
+                .array(
+                    z.object({
+                        name: z.string(),
+                        access: z.enum(["active", "disabled", "enabling", "disabling"]),
+                        retries: z.number().optional(),
+                    }),
+                )
                 .parse(await (await call(owner, "/members")).json())
                 .find((m) => m.name === a.name);
+        assert.deepEqual(await state(), { name: a.name, access: "active" });
         peer.lostDisableReplies = 2;
         const stop = await call(owner, path, { active: false });
         assert.equal(stop.status, 502);
         assert.equal((await call(a, "/chats")).status, 401);
         assert.equal((await call(null, "/login", { name: "alice@example.test", password: a.password })).status, 401);
         assert.equal((await call(b, "/usage")).status, 200);
-        assert.deepEqual(await state(), { name: a.name, active: false, pending: true });
+        assert.deepEqual(await state(), { name: a.name, access: "disabling", retries: 0 });
         assert.equal((await call(owner, path + "/key")).status, 403);
         assert.equal((await call(owner, path, { api: "rotate" })).status, 403);
         assert.equal((await call(owner, path, { active: true })).status, 409);
         assert.deepEqual(await stop.json(), { error: "access_pending" });
         peer.unavailableOnce = true;
         assert.equal((await call(owner, path, { active: false })).status, 204);
-        assert.deepEqual(await state(), { name: a.name, active: false, pending: false });
+        assert.deepEqual(await state(), { name: a.name, access: "disabled" });
         assert.equal((await call(owner, path, { active: true })).status, 204);
         assert.equal((await call(a, "/me")).status, 401);
         const fresh = await signIn(call, "alice", a.password);
@@ -715,7 +722,7 @@ scenario(
         peer.lostDisableReplies = 1;
         assert.equal((await call(owner, path, { active: false })).status, 204);
         assert.equal((await call(fresh, "/me")).status, 401);
-        assert.deepEqual(await state(), { name: a.name, active: false, pending: false });
+        assert.deepEqual(await state(), { name: a.name, access: "disabled" });
     },
 );
 
@@ -748,17 +755,23 @@ scenario(
         const next = await admin();
         const list = async () =>
             z
-                .array(z.object({ name: z.string(), active: z.boolean(), pending: z.boolean() }))
+                .array(
+                    z.object({
+                        name: z.string(),
+                        access: z.enum(["active", "disabled", "enabling", "disabling"]),
+                        retries: z.number().optional(),
+                    }),
+                )
                 .parse(await (await call(next, "/members")).json())
                 .find((m) => m.name === a.name);
-        assert.deepEqual(await list(), { name: a.name, active: false, pending: false });
+        assert.deepEqual(await list(), { name: a.name, access: "disabled" });
         peer.accessOffline = true;
         assert.equal((await call(next, path, { active: true })).status, 502);
         peer.accessOffline = false;
         clock.tick(900000);
         await scheduled(clock.now);
         assert.equal((await direct(first)).status, 401);
-        assert.deepEqual(await list(), { name: a.name, active: false, pending: true });
+        assert.deepEqual(await list(), { name: a.name, access: "enabling" });
         assert.equal((await call(next, path, { active: false })).status, 204);
         assert.equal((await call(next, path, { active: true })).status, 204);
         clock.tick(900000);

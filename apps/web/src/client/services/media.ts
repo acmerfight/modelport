@@ -1,14 +1,8 @@
 import { accepted } from "../../shared/contracts/accepted.ts";
 import { type Attachment, attachments } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
+import { MediaError, speechTimeout } from "./media-error.ts";
 
-export class MediaError extends Error {
-    readonly code: "audioFail" | "cannotRead" | "duration" | "fileLimit" | "format" | "noSpeech" | "pdfLimit";
-    constructor(code: MediaError["code"]) {
-        super(code);
-        this.code = code;
-    }
-}
 function canvas(width: number, height: number, limit: number) {
     if (!width || !height || width * height > 50000000) {
         throw new MediaError("cannotRead");
@@ -30,9 +24,10 @@ function picture(source: CanvasImageSource, w: number, h: number, limit: number)
     ctx.drawImage(source, 0, 0, c.width, c.height);
     return c.toDataURL("image/jpeg", 0.82);
 }
-async function image(file: File) {
+async function image(file: File, signal: AbortSignal) {
     const bitmap = await createImageBitmap(file);
     try {
+        signal.throwIfAborted();
         return picture(bitmap, bitmap.width, bitmap.height, 1600);
     } finally {
         bitmap.close();
@@ -41,16 +36,25 @@ async function image(file: File) {
 async function pdf(file: File, signal: AbortSignal) {
     const lib = await import("pdfjs-dist");
     lib.GlobalWorkerOptions.workerSrc = "/pdf-worker.js";
+    const data = await file.arrayBuffer();
+    signal.throwIfAborted();
     const job = lib.getDocument({
-        data: await file.arrayBuffer(),
+        data,
         disableFontFace: true,
         useSystemFonts: true,
         maxImageSize: 16000000,
         useWasm: false,
         stopAtErrors: true,
     });
+    let disposal: Promise<void> | undefined;
+    function destroy() {
+        disposal ??= job.destroy();
+        void disposal.catch(() => undefined);
+    }
+    signal.addEventListener("abort", destroy, { once: true });
     try {
         const doc = await job.promise;
+        signal.throwIfAborted();
         if (doc.numPages > 24) {
             throw new MediaError("pdfLimit");
         }
@@ -82,10 +86,11 @@ async function pdf(file: File, signal: AbortSignal) {
         }
         return { images, text: text.join("\n") };
     } finally {
-        await job.destroy();
+        signal.removeEventListener("abort", destroy);
+        await (disposal ?? job.destroy());
     }
 }
-async function office(file: File, ext: string) {
+async function office(file: File, ext: string, signal: AbortSignal) {
     const { unzipSync } = await import("fflate");
     const match =
         ext === "docx"
@@ -94,7 +99,9 @@ async function office(file: File, ext: string) {
               ? /^ppt\/slides\/slide\d+\.xml$/
               : /^xl\/(sharedStrings|worksheets\/sheet\d+)\.xml$/;
     let size = 0;
-    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+    const data = new Uint8Array(await file.arrayBuffer());
+    signal.throwIfAborted();
+    const entries = unzipSync(data, {
         filter: (entry) => {
             if (!match.test(entry.name)) {
                 return false;
@@ -255,7 +262,7 @@ async function speech(file: File, video: boolean, signal: AbortSignal) {
                 signal.removeEventListener("abort", fail);
                 reject(new MediaError("audioFail"));
             };
-            const timer = setTimeout(fail, 120000);
+            const timer = setTimeout(fail, speechTimeout);
             signal.addEventListener("abort", fail, { once: true });
             worker.onerror = fail;
             worker.onmessage = (e: MessageEvent<unknown>) => {
@@ -273,7 +280,27 @@ async function speech(file: File, video: boolean, signal: AbortSignal) {
         worker.terminate();
     }
 }
-export async function prepare(file: File, signal: AbortSignal, progress: (text: string) => void): Promise<Attachment> {
+export async function prepare(file: File, parent: AbortSignal, progress: (text: string) => void): Promise<Attachment> {
+    const signal = AbortSignal.any([parent, AbortSignal.timeout(speechTimeout + 30000)]);
+    signal.throwIfAborted();
+    // Native codecs can finish after cancellation. Release the caller immediately and discard late output.
+    const { promise, reject } = Promise.withResolvers<never>();
+    const cancel = () => reject(new MediaError("cannotRead"));
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+        return await Promise.race([
+            promise,
+            decode(file, signal, (message) => {
+                if (!signal.aborted) {
+                    progress(message);
+                }
+            }),
+        ]);
+    } finally {
+        signal.removeEventListener("abort", cancel);
+    }
+}
+async function decode(file: File, signal: AbortSignal, progress: (text: string) => void): Promise<Attachment> {
     const name = file.name,
         ext = name.split(".").pop()?.toLowerCase() ?? "";
     if (!file.size || file.size > 25 * 1024 * 1024 || name.length > 150) {
@@ -288,11 +315,11 @@ export async function prepare(file: File, signal: AbortSignal, progress: (text: 
         images: string[] = [];
     if (["jpg", "jpeg", "png", "webp", "gif"].includes(ext)) {
         kind = "image";
-        images = [await image(file)];
+        images = [await image(file, signal)];
     } else if (ext === "pdf") {
         ({ text, images } = await pdf(file, signal));
     } else if (["docx", "xlsx", "pptx"].includes(ext)) {
-        text = await office(file, ext);
+        text = await office(file, ext, signal);
     } else if (["txt", "csv", "json", "md", "tsv"].includes(ext)) {
         if (file.size > 200000) {
             throw new MediaError("fileLimit");

@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Turn } from "../../../shared/contracts/api.ts";
 import type { ReadingMatch } from "./matches.tsx";
 
-export function useTranscript(rows: Turn[], pending: Turn | undefined) {
+export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) {
     const [away, setAway] = useState(false);
     const [match, locate] = useState<ReadingMatch>();
     const log = useRef<HTMLDivElement>(null);
@@ -45,7 +45,7 @@ export function useTranscript(rows: Turn[], pending: Turn | undefined) {
         setAway(false);
         align();
     }
-    function seekTo(data: Turn[], term: string) {
+    function seekTo(data: readonly Turn[], term: string) {
         const seek = data.length > 0 && Boolean(term);
         locate(seek ? { term, index: 0 } : undefined);
         setAway(false);

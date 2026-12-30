@@ -15,40 +15,44 @@ export type RawUsage = {
 };
 
 // Only request construction and response normalization can modify wire fields.
-export type Draft<T> = T extends object ? { -readonly [K in keyof T]: Draft<T[K]> } : T;
+export type Draft<T> = T extends readonly unknown[]
+    ? T
+    : T extends object
+      ? { -readonly [K in keyof T]: Draft<T[K]> }
+      : T;
 export type Model = {
     readonly id: string;
     readonly created?: number;
     readonly name?: string;
-    readonly sampling?: Record<string, boolean>;
-    readonly levels?: string[];
-    readonly input?: string[];
+    readonly sampling?: Readonly<Record<string, boolean>>;
+    readonly levels?: readonly string[];
+    readonly input?: readonly string[];
     readonly effort?: string | undefined;
     readonly contextWindow?: number | undefined;
     readonly lite?: boolean;
     readonly verbosity?: boolean;
     readonly oauth?: boolean;
-    readonly reasoningEfforts?: Record<string, string> | false;
+    readonly reasoningEfforts?: Readonly<Record<string, string>> | false;
 };
 export type CatalogEntry = {
     readonly slug: string;
     readonly visibility: string;
     readonly display_name?: string;
     readonly default_reasoning_level?: string;
-    readonly input_modalities?: string[];
-    readonly supported_reasoning_levels?: { readonly effort: string }[];
+    readonly input_modalities?: readonly string[];
+    readonly supported_reasoning_levels?: readonly { readonly effort: string }[];
     readonly context_window?: number;
     readonly use_responses_lite?: boolean;
     readonly support_verbosity?: boolean;
 };
-export type Models = Model[] & { readonly catalog?: CatalogEntry[] };
+export type Models = readonly Model[] & { readonly catalog?: readonly CatalogEntry[] };
 export type Tool = {
     readonly type: string;
     readonly name?: string;
     readonly description?: string | undefined;
     readonly parameters?: unknown;
     readonly strict?: boolean;
-    readonly tools?: Tool[];
+    readonly tools?: readonly Tool[];
     readonly function?: {
         readonly name: string;
         readonly strict?: boolean;
@@ -77,8 +81,8 @@ export type Item = {
     readonly name?: string;
     readonly arguments?: string;
     readonly input?: unknown;
-    readonly content?: Part[];
-    readonly tools?: Tool[];
+    readonly content?: readonly Part[];
+    readonly tools?: readonly Tool[];
     readonly output?: unknown;
     readonly usage?: ImageUsage;
     readonly result?: string;
@@ -93,14 +97,14 @@ type Choice =
           readonly function?: { readonly name: string };
           readonly disable_parallel_tool_use?: boolean;
       };
-export type Body = RequestFields & { readonly input?: string | InputItem[] };
+export type Body = RequestFields & { readonly input?: string | readonly InputItem[] };
 export type InputItem = {
     readonly type?: string;
     readonly execution?: string;
     readonly namespace?: string;
     readonly role?: string | undefined;
-    readonly content?: string | Part[] | undefined;
-    readonly tools?: Tool[];
+    readonly content?: string | readonly Part[] | undefined;
+    readonly tools?: readonly Tool[];
     readonly call_id?: string;
     readonly name?: string;
     readonly id?: string;
@@ -110,10 +114,10 @@ export type InputItem = {
 };
 type RequestFields = {
     readonly model: string;
-    readonly tools?: Tool[];
+    readonly tools?: readonly Tool[];
     readonly instructions?: string;
     readonly tool_choice?: Choice;
-    readonly include?: string[];
+    readonly include?: readonly string[];
     readonly reasoning?: { readonly effort?: string | undefined; readonly context?: string; readonly summary?: string };
     readonly text?: {
         readonly verbosity?: string;
@@ -127,8 +131,8 @@ type RequestFields = {
     };
     readonly prompt?: string;
     readonly max_output_tokens?: number | undefined;
-    readonly messages?: { readonly role: string; readonly content: unknown }[];
-    readonly modalities?: string[];
+    readonly messages?: readonly { readonly role: string; readonly content: unknown }[];
+    readonly modalities?: readonly string[];
     readonly reasoning_effort?: string;
     readonly verbosity?: string;
     readonly max_completion_tokens?: number;
@@ -151,7 +155,7 @@ type RequestFields = {
     readonly stream?: boolean;
     readonly store?: boolean;
     readonly prompt_cache_key?: string;
-    readonly client_metadata?: Record<string, string>;
+    readonly client_metadata?: Readonly<Record<string, string>>;
     readonly metadata?: { readonly user_id?: string };
     readonly safety_identifier?: string;
     readonly user?: string;
@@ -165,10 +169,10 @@ type RequestFields = {
     readonly [k: string]: unknown;
 };
 export type Upstream = {
-    readonly headers: Record<string, string> & { readonly "x-codex-turn-metadata": string };
+    readonly headers: Readonly<Record<string, string>> & { readonly "x-codex-turn-metadata": string };
     readonly body: RequestFields & {
-        readonly input: InputItem[];
-        readonly client_metadata: Record<string, string> & {
+        readonly input: readonly InputItem[];
+        readonly client_metadata: Readonly<Record<string, string>> & {
             readonly session_id: string;
             readonly thread_id: string;
             readonly turn_id: string;
@@ -184,7 +188,7 @@ export type Base = { readonly id: string; readonly model: string; readonly creat
 export type ResponseData = {
     readonly id?: string;
     readonly status?: string;
-    readonly output: Item[];
+    readonly output: readonly Item[];
     readonly tool_usage?: {
         readonly web_search?: { readonly num_requests?: number };
         readonly image_generation?: ImageUsage;
@@ -202,7 +206,7 @@ export type ResponseData = {
 export type ProviderEvent = {
     readonly type: string;
     readonly partial_image_b64?: string;
-    readonly choices?: { readonly delta?: { readonly content?: string }; readonly finish_reason?: string }[];
+    readonly choices?: readonly { readonly delta?: { readonly content?: string }; readonly finish_reason?: string }[];
     readonly item?: Item;
     readonly response?: ResponseData;
     readonly code?: string;

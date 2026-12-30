@@ -1,3 +1,4 @@
+import { Fault } from "./domain/error.ts";
 import { handle } from "./http/routes.ts";
 import { modelPort } from "./provider/modelport.ts";
 import { chatService } from "./service/chat.ts";
@@ -5,17 +6,23 @@ import { retrySuspensions } from "./service/suspensions.ts";
 import { repository } from "./storage/repository.ts";
 
 interface Bindings extends Omit<Env, "MODELPORT_MANAGEMENT_KEY"> {
-    ADMIN_PASSWORD: string;
-    API_KEY_ENCRYPTION_KEY: string;
-    MODELPORT_MANAGEMENT_KEY?: string;
+    readonly ADMIN_PASSWORD: string;
+    readonly API_KEY_ENCRYPTION_KEY: string;
+    readonly MODELPORT_MANAGEMENT_KEY?: string;
+}
+function storage(db: D1Database) {
+    return repository<D1PreparedStatement>({
+        prepare: (sql) => db.prepare(sql),
+        batch: (statements) => db.batch([...statements]),
+    });
 }
 export default {
     async fetch(request: Request, env: Bindings, ctx: ExecutionContext) {
         const url = new URL(request.url);
         if (url.pathname.startsWith("/api/")) {
             const api = chatService(
-                repository(env.DB),
-                modelPort(env.MODELPORT_URL, (r) => fetch(r), env.MODELPORT_MANAGEMENT_KEY),
+                storage(env.DB),
+                modelPort(env.MODELPORT_URL, (r) => fetch(r, { signal: r.signal }), env.MODELPORT_MANAGEMENT_KEY),
                 {
                     admin: env.ADMIN_PASSWORD,
                     secret: env.API_KEY_ENCRYPTION_KEY,
@@ -39,14 +46,14 @@ export default {
         return new Response(asset.body, { status: asset.status, headers });
     },
     async scheduled(event: ScheduledController, env: Bindings) {
-        const store = repository(env.DB);
+        const store = storage(env.DB);
         if (event.cron === "15 3 * * *") {
             await store.clean();
             return;
         }
-        const port = modelPort(env.MODELPORT_URL, (r) => fetch(r), env.MODELPORT_MANAGEMENT_KEY);
+        const port = modelPort(env.MODELPORT_URL, (r) => fetch(r, { signal: r.signal }), env.MODELPORT_MANAGEMENT_KEY);
         if (!(await retrySuspensions(store, port, env.API_KEY_ENCRYPTION_KEY, event.scheduledTime))) {
-            throw new Error("access_pending");
+            throw new Fault(503, "access_pending");
         }
     },
 } satisfies ExportedHandler<Bindings>;

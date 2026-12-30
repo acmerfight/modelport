@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { GatewayError } from "../contracts/error.ts";
 import { plan } from "../domain/pricing.ts";
 import { labels } from "../locale/zh.ts";
 import { openMonthly } from "../service/monthly.ts";
@@ -18,18 +19,18 @@ function parseLimits(args: string[], issuing = false) {
             },
         });
         if (!issuing && (values.days || values.models || values["default-model"] || values.effort)) {
-            throw Error(labels.usage);
+            throw new GatewayError("usage", labels.usage);
         }
         function single(values: string[]) {
             if (values.length !== 1 || !values[0]) {
-                throw Error(labels.usage);
+                throw new GatewayError("usage", labels.usage);
             }
             return values[0];
         }
         function integer(values: string[]) {
             const value = single(values);
             if (!/^[1-9][0-9]*$/.test(value)) {
-                throw Error(labels.invalid_limits);
+                throw new GatewayError("invalid_limits", labels.invalid_limits);
             }
             return Number(value);
         }
@@ -46,7 +47,7 @@ function parseLimits(args: string[], issuing = false) {
             ...(values.concurrency && { concurrency: integer(values.concurrency) }),
         };
     } catch {
-        throw Error(labels.usage);
+        throw new GatewayError("usage", labels.usage);
     }
 }
 
@@ -55,16 +56,16 @@ function parseResolution(args: string[]): "waive" | object {
         return "waive";
     }
     if (args.length !== 2 || args[0] !== "--usage" || !args[1]) {
-        throw Error(labels.invalid_usage);
+        throw new GatewayError("invalid_usage", labels.invalid_usage);
     }
     let value: unknown;
     try {
         value = JSON.parse(args[1]);
     } catch {
-        throw Error(labels.invalid_usage);
+        throw new GatewayError("invalid_usage", labels.invalid_usage);
     }
     if (!value || typeof value !== "object") {
-        throw Error(labels.invalid_usage);
+        throw new GatewayError("invalid_usage", labels.invalid_usage);
     }
     return value;
 }
@@ -88,17 +89,17 @@ if (import.meta.main) {
             if (cmd === "pending") {
                 console.log(JSON.stringify(db.listPending(name), null, 2));
             } else if (!name) {
-                throw Error(labels.usage);
+                throw new GatewayError("usage", labels.usage);
             } else if (cmd === "reconcile") {
                 const [request, ...args] = extra;
                 if (!request) {
-                    throw Error(labels.usage);
+                    throw new GatewayError("usage", labels.usage);
                 }
                 console.log(JSON.stringify(db.reconcile(name, request, parseResolution(args)), null, 2));
             } else {
                 if (cmd === "issue" || cmd === "rotate") {
                     if (!process.stdout.isTTY) {
-                        throw Error(labels.terminalOnly);
+                        throw new GatewayError("terminal_required", labels.terminalOnly);
                     }
                     const trial = extra.at(-1) === "--trial";
                     const key =

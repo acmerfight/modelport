@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { deadline } from "../contracts/deadline.ts";
+import { GatewayError } from "../contracts/error.ts";
 import { isRecord } from "../contracts/wire.ts";
 import { codexProfile, defaultMode, localToken, oauthProfile, sharedUrl } from "../main.ts";
 import { selectableModels } from "../provider/models.ts";
@@ -29,7 +31,7 @@ function ensureLogin(mode: string | undefined) {
 type Status = {
     readonly pid: number;
     readonly auth_mode?: string;
-    readonly models: string[];
+    readonly models: readonly string[];
     readonly active: number;
     readonly service: string;
 };
@@ -51,7 +53,9 @@ export function sharedGateway(mode?: string): Promise<{
     readonly models: ReturnType<typeof selectableModels>;
     readonly status: Status;
 }>;
-export async function sharedGateway(mode?: string) {
+export async function sharedGateway(mode?: string, parent?: AbortSignal) {
+    const signal = deadline(45000, parent);
+    signal.throwIfAborted();
     if (mode === "status" && !existsSync(new URL("../../.local/dsh.token", import.meta.url))) {
         return null;
     }
@@ -59,18 +63,18 @@ export async function sharedGateway(mode?: string) {
     const get = (path: string) =>
         fetch(sharedUrl + path, {
             headers: { authorization: "Bearer " + token },
-            signal: AbortSignal.timeout(3000),
+            signal: deadline(3000, signal),
             redirect: "error",
         }).then(async (r) => {
             if (!r.ok) {
-                throw Error("Gateway HTTP " + r.status);
+                throw new GatewayError("gateway_unavailable", "Gateway HTTP " + r.status);
             }
             return r.json();
         });
     const ready = async () => {
         const status = await get("/status");
         if (!isStatus(status)) {
-            throw Error("Wrong gateway service");
+            throw new GatewayError("wrong_gateway", "Wrong gateway service");
         }
         return status;
     };
@@ -105,7 +109,7 @@ export async function sharedGateway(mode?: string) {
             closeSync(file);
         }
         for (let i = 0; i < (selected !== "codex" ? 300 : 130); i++) {
-            await wait(100);
+            await wait(100, undefined, { signal });
             if (failed || child.exitCode !== null || child.signalCode !== null) {
                 break;
             }
@@ -144,16 +148,23 @@ export async function sharedGateway(mode?: string) {
     ensureLogin(status.auth_mode);
     return { token, models: selectableModels(await get("/models")), url: sharedUrl, status };
 }
-async function launchBrowser(url: string) {
+async function launchBrowser(url: string, signal: AbortSignal) {
     console.log("Continue with ChatGPT in your browser. This request expires in three minutes.");
-    const child = spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore" });
+    const child = spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], {
+        stdio: "ignore",
+        signal,
+        timeout: 10000,
+    });
     child.unref();
     await new Promise<void>((resolve, reject) => {
         child.once("error", reject);
-        child.once("exit", (code) => (code === 0 ? resolve() : reject()));
+        child.once("exit", (code) =>
+            code === 0 ? resolve() : reject(new GatewayError("browser_launch_failed", "Browser failed to launch")),
+        );
     }).catch(() => {
+        signal.throwIfAborted();
         if (!process.stdout.isTTY) {
-            throw Error();
+            throw new GatewayError("invalid_command", "Invalid command");
         }
         console.log("Open this one-time authorization link on this machine:", url);
     });
@@ -169,7 +180,7 @@ async function cli([command = "start", flag, ...rest]: string[]) {
             !(command === "start" && ["--oauth", "--codex", "--codex-oauth"].includes(flag)) &&
             !(["login", "logout"].includes(command) && flag === "--codex-oauth"))
     ) {
-        throw Error();
+        throw new GatewayError("invalid_command", "Invalid command");
     }
     const auth = flag === "--codex-oauth" ? codexProfile : oauthProfile;
     if (command === "login") {
@@ -177,7 +188,7 @@ async function cli([command = "start", flag, ...rest]: string[]) {
         const cancel = () => controller.abort();
         process.once("SIGINT", cancel);
         try {
-            await auth.login(launchBrowser, controller.signal);
+            await auth.login((url) => launchBrowser(url, controller.signal), controller.signal);
             console.log("Signed in. Stop any existing gateway before starting modelport start --" + auth.mode + ".");
         } finally {
             process.off("SIGINT", cancel);
@@ -229,7 +240,7 @@ async function cli([command = "start", flag, ...rest]: string[]) {
             "Use npm start -- <command> from a checkout. --oauth is personal only. --codex uses your existing Codex login.",
         );
     } else {
-        throw Error();
+        throw new GatewayError("invalid_command", "Invalid command");
     }
 }
 if (import.meta.main) {

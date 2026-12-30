@@ -1,4 +1,5 @@
 import { labels } from "../locale/zh.ts";
+import { GatewayError } from "./error.ts";
 
 type MemberError =
     | "invalid_email"
@@ -14,5 +15,5 @@ type MemberError =
     | "allowance_in_use"
     | "period_expired";
 export function memberError(code: MemberError) {
-    return Object.assign(new Error(labels[code]), { code });
+    return new GatewayError(code, labels[code]);
 }

@@ -1,3 +1,4 @@
+import { GatewayError } from "./error.ts";
 import type { ProviderEvent } from "./wire.ts";
 import { isRecord } from "./wire.ts";
 
@@ -7,7 +8,7 @@ function isEvent(value: unknown): value is ProviderEvent {
 
 export async function* events(stream: Response["body"], touch = () => {}): AsyncGenerator<ProviderEvent> {
     if (!stream) {
-        throw new Error("Missing SSE body");
+        throw new GatewayError("missing_stream", "Missing SSE body");
     }
     let pending = "";
     for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
@@ -31,11 +32,11 @@ export async function* events(stream: Response["body"], touch = () => {}): Async
             let event: unknown;
             try {
                 event = JSON.parse(data);
-            } catch {
-                throw new Error("Invalid SSE JSON");
+            } catch (cause) {
+                throw new GatewayError("invalid_upstream_event", "Invalid SSE JSON", cause);
             }
             if (!isEvent(event)) {
-                throw Object.assign(new Error("Invalid SSE event"), { code: "invalid_upstream_event" });
+                throw new GatewayError("invalid_upstream_event", "Invalid SSE event");
             }
             yield event;
         }

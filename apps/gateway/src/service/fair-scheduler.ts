@@ -1,3 +1,4 @@
+import { GatewayError } from "../contracts/error.ts";
 import { adjustLimit, defaultCapacity, defaultPerUser } from "../domain/concurrency.ts";
 import { failure } from "../domain/streaming.ts";
 
@@ -29,7 +30,7 @@ export function fairScheduler(
         ![capacity, perUser, waitMs].every((n) => Number.isSafeInteger(n) && n > 0) ||
         ![maxQueued, maxPerUser].every((n) => Number.isSafeInteger(n) && n >= 0)
     ) {
-        throw Error("Invalid scheduling limits");
+        throw new GatewayError("invalid_schedule", "Invalid scheduling limits");
     }
     const active = new Map<string | number, number>(),
         queues = new Map<string | number, Job[]>();
@@ -118,11 +119,11 @@ export function fairScheduler(
                 q = queues.get(who),
                 count = active.get(who) ?? 0;
             if (!q) {
-                throw Error("Missing queue");
+                throw new GatewayError("missing_queue", "Missing queue");
             }
             const job = q.shift();
             if (!job) {
-                throw Error("Missing job");
+                throw new GatewayError("missing_job", "Missing job");
             }
             queues.delete(who);
             if (q.length) {

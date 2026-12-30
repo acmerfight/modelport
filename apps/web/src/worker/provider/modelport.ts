@@ -17,6 +17,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
         throw new Fault(503, "configuration");
     }
     async function call(key: string, signal: AbortSignal, body?: object, resource = "usage", requestId?: string) {
+        signal.throwIfAborted();
         let response: Response;
         try {
             response = await request(
@@ -79,6 +80,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
     return {
         base: url.origin + "/v1",
         async manage(command, signal) {
+            signal.throwIfAborted();
             if (!managementKey || !/^mp-admin-[a-f0-9]{64}$/.test(managementKey)) {
                 throw new Fault(503, "management_setup");
             }
@@ -98,7 +100,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 if (!r.ok) {
                     await r.body?.cancel();
                     if ([502, 503, 504].includes(r.status)) {
-                        throw new Error("management_unavailable");
+                        throw new Fault(502, "management_unavailable");
                     }
                     if ([401, 403, 404].includes(r.status)) {
                         throw new Fault(503, "management_setup");
@@ -113,13 +115,17 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
             try {
                 // 仅版本化停用允许在同一截止时间内重试一次，不能重放发钥或生成请求。
                 return await send().catch((error: unknown) => {
-                    if (command.action !== "disable" || deadline.aborted || error instanceof Fault) {
+                    if (
+                        command.action !== "disable" ||
+                        deadline.aborted ||
+                        (error instanceof Fault && error.code !== "management_unavailable")
+                    ) {
                         throw error;
                     }
                     return send();
                 });
             } catch (error) {
-                if (error instanceof Fault) {
+                if (error instanceof Fault && error.code !== "management_unavailable") {
                     throw error;
                 }
                 throw new Fault(502, "management", error);

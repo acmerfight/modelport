@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
+import { deadline } from "../contracts/deadline.ts";
+import { GatewayError } from "../contracts/error.ts";
 import { events } from "../contracts/events.ts";
 import { client } from "../contracts/request.ts";
 import type { Upstream } from "../contracts/wire.ts";
@@ -13,9 +15,9 @@ import { failure } from "../domain/streaming.ts";
 export type Provider = {
     readonly http?: (
         url: string,
-        options: RequestInit & { readonly headers: Record<string, string> },
+        options: RequestInit & { readonly headers: Readonly<Record<string, string>> },
     ) => Promise<Response>;
-    readonly socket?: (url: string, options: { readonly headers: Record<string, string> }) => WebSocket;
+    readonly socket?: (url: string, options: { readonly headers: Readonly<Record<string, string>> }) => WebSocket;
 };
 export const endpoint = "https://chatgpt.com/backend-api/codex/responses";
 
@@ -48,11 +50,11 @@ const accountKey = (id: string) => createHash("sha256").update(id).digest("hex")
 export function currentAccount() {
     const id = sessionHeaders()["chatgpt-account-id"];
     if (!id) {
-        throw Error("Cannot bind the gateway without a local account");
+        throw new GatewayError("invalid_account", "Cannot bind the gateway without a local account");
     }
     return accountKey(id);
 }
-export async function fetchModelCatalog(version: string) {
+export async function fetchModelCatalog(version: string, signal?: AbortSignal) {
     const url = new URL("models", endpoint);
     url.searchParams.set("client_version", version);
     const response = await fetch(url, {
@@ -63,10 +65,10 @@ export async function fetchModelCatalog(version: string) {
             originator: client,
         },
         redirect: "error",
-        signal: AbortSignal.timeout(8000),
+        signal: deadline(8000, signal),
     });
     if (!response.ok) {
-        throw new Error("Model catalog HTTP " + response.status);
+        throw new GatewayError("catalog_unavailable", "Model catalog HTTP " + response.status);
     }
     return response.json();
 }
@@ -87,7 +89,7 @@ export async function post(
         headers: { ...headers, ...sessionHeaders(expectedAccount) },
         body: codexBody(body),
         redirect: "error",
-        signal: signal ?? null,
+        signal: signal ?? deadline(120000),
     });
     return codexResponse(response, touch, onHeaders);
 }

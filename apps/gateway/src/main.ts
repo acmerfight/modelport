@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { modelPortAuth } from "./auth/oauth.ts";
+import { GatewayError } from "./contracts/error.ts";
 import { createMonitor } from "./http/monitor.ts";
 import { serveGateway } from "./http/server.ts";
 import type { GatewayOptions } from "./http/types.ts";
@@ -59,11 +60,11 @@ function managementKey() {
 function readCredential(path: URL, pattern: RegExp) {
     const st = lstatSync(path);
     if (!st.isFile() || st.uid !== process.getuid?.() || st.mode & 0o077) {
-        throw Error("Private gateway token requires a user-owned 0600 file");
+        throw new GatewayError("unsafe_token_file", "Private gateway token requires a user-owned 0600 file");
     }
     const token = readFileSync(path, "utf8").trim();
     if (!pattern.test(token)) {
-        throw Error("Invalid local gateway credential");
+        throw new GatewayError("invalid_gateway_token", "Invalid local gateway credential");
     }
     return token;
 }
@@ -78,15 +79,18 @@ export async function startGateway(
     const checkAccess = webAccess(options.webOrigin, options.managementKey);
     const { token, expectedAccount, checkpointPath, send = post } = options;
     if (!token || token.length < 32) {
-        throw Error("Expected a strong gateway token");
+        throw new GatewayError("weak_gateway_token", "Expected a strong gateway token");
     }
     if (options.oauth) {
         if (options.monthly && options.oauth.mode !== "codex-oauth") {
-            throw Error("OAuth plan access requires a personal gateway");
+            throw new GatewayError("personal_gateway_required", "OAuth plan access requires a personal gateway");
         }
         const auth = await options.oauth.upstream();
         if (expectedAccount && auth.expectedAccount !== expectedAccount) {
-            throw Error("Account changed. Restore the bound login before starting this gateway.");
+            throw new GatewayError(
+                "account_changed",
+                "Account changed. Restore the bound login before starting this gateway.",
+            );
         }
         const checkpoint = checkpointPath ? restartState(checkpointPath, token, auth.expectedAccount) : null;
         return serveGateway({ ...options, checkAccess, ...auth, checkpoint, authMode: options.oauth.mode });
@@ -100,7 +104,7 @@ if (import.meta.main) {
     const token = localToken();
     const mode = process.argv[2]?.slice(2) ?? defaultMode();
     if (!["codex", "oauth", "codex-oauth"].includes(mode)) {
-        throw Error("Unknown gateway mode");
+        throw new GatewayError("unknown_gateway_mode", "Unknown gateway mode");
     }
     const oauth = mode === "oauth" ? oauthProfile : mode === "codex-oauth" ? codexProfile : undefined;
     let expectedAccount: string | undefined;
@@ -115,7 +119,10 @@ if (import.meta.main) {
             }
         }
         if (readFileSync(pin, "utf8") !== expectedAccount) {
-            throw Error("Account changed. Restore the bound login before starting this gateway.");
+            throw new GatewayError(
+                "account_changed",
+                "Account changed. Restore the bound login before starting this gateway.",
+            );
         }
     }
     const monitor = createMonitor(fileURLToPath(base), requestJournal(fileURLToPath(base)));

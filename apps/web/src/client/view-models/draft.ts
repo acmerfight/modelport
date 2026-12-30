@@ -1,5 +1,6 @@
 import { type Attachment, type Mode, type ModelDetails, messageLimit, type Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
+import { toolPolicy } from "../../shared/tools.ts";
 export const suggestions = [
     { kind: "write", title: zh.compose, prompt: zh.writePrompt, hint: zh.pasteDraft },
     { kind: "summary", title: zh.summarize, prompt: zh.sumPrompt, hint: zh.pasteSource },
@@ -32,11 +33,9 @@ export function describeDraft(
               ? selection.mode
               : "auto";
     const tools = model?.hosted_tools;
-    const search = Boolean(tools?.includes("web_search"));
-    const image = Boolean(tools?.includes("image_generation"));
-    const unavailable = (tool === "search" && !search) || (tool === "image" && !image);
     const hasFiles = files.length > 0 || rows.some((t) => t.files?.length);
-    const autoTools = tool === "auto" && Boolean(tools?.length);
+    const { search, image, unavailable, autoTools } = toolPolicy(tools, tool, hasFiles);
+
     const opening = autoTools && search && image ? zh.prompt : zh.chatHint;
     const question = [intent?.prompt, text.trim()].filter(Boolean).join("\n\n") || (files.length ? zh.fileAsk : "");
     const hasImage = files.some((file) => file.images.length);

@@ -64,7 +64,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
         };
     }, [drawer, dialog]);
 
-    function focused(turns: Turn[]) {
+    function focused(turns: readonly Turn[]) {
         const seek = seekTo(turns, search.trim());
         toggle(false);
         if (!seek && !compact.matches) {

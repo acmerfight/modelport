@@ -3,9 +3,9 @@ import type { Draft, InputItem, Tool, Upstream } from "./wire.ts";
 
 export type RequestOptions = {
     readonly id?: string | undefined;
-    readonly tools?: Tool[];
+    readonly tools?: readonly Tool[];
     readonly instructions?: string | undefined;
-    readonly input?: InputItem[];
+    readonly input?: readonly InputItem[];
     readonly effort?: string | undefined;
 };
 

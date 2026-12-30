@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { GatewayError } from "../contracts/error.ts";
 import type { RequestOptions } from "../contracts/request.ts";
 import { requestFor } from "../contracts/request.ts";
 import type { InputItem, Item, ProviderEvent, Upstream } from "../contracts/wire.ts";
@@ -34,7 +35,7 @@ async function generate(
     }: Options = {},
 ) {
     if (!["sse", "ws", "auto"].includes(transport)) {
-        throw new Error("Unsupported transport");
+        throw new GatewayError("unsupported_transport", "Unsupported transport");
     }
     const clock = idleClock(idleMs, signal);
     signal = clock.signal;
@@ -54,11 +55,10 @@ async function generate(
                     clock.touch();
                     const code = e.error?.code ?? e.response?.error?.code ?? e.code;
                     if (["response.failed", "response.incomplete", "error"].includes(e.type)) {
-                        const err: Error & { stale?: boolean } = new Error(e.type);
-                        if (code === "previous_response_not_found") {
-                            err.stale = true;
-                        }
-                        throw err;
+                        throw new GatewayError(
+                            code === "previous_response_not_found" ? code : "provider_failed",
+                            e.type,
+                        );
                     }
                     emitted = true;
                     await onEvent(e);
@@ -72,10 +72,10 @@ async function generate(
                     if (e.type === "response.completed") {
                         const response = e.response;
                         if (!response) {
-                            throw Error("Missing terminal response");
+                            throw new GatewayError("missing_terminal", "Missing terminal response");
                         }
                         if (response.status && response.status !== "completed") {
-                            throw new Error("Unexpected terminal status");
+                            throw new GatewayError("invalid_terminal", "Unexpected terminal status");
                         }
                         const output = response.output?.length ? response.output : [...parts.values()];
                         const calls = output.filter(
@@ -94,7 +94,7 @@ async function generate(
                             !calls.length &&
                             !output.some((i) => ["compaction", "custom_tool_call"].includes(i.type))
                         ) {
-                            throw new Error("No text deltas received");
+                            throw new GatewayError("missing_text", "No text deltas received");
                         }
                         return {
                             text,
@@ -107,7 +107,7 @@ async function generate(
                         };
                     }
                 }
-                throw new Error("Missing response.completed");
+                throw new GatewayError("missing_terminal", "Missing response.completed");
             } catch (err) {
                 if (signal.aborted) {
                     throw signal.reason;
@@ -115,7 +115,7 @@ async function generate(
                 if (attempt || emitted || protocol !== "ws") {
                     throw err;
                 }
-                if (err instanceof Error && "stale" in err && err.stale && continuation) {
+                if (err instanceof GatewayError && err.code === "previous_response_not_found" && continuation) {
                     socket.close();
                     continuation = undefined;
                     continue;
@@ -127,7 +127,7 @@ async function generate(
                 throw err;
             }
         }
-        throw Error("Missing response.completed");
+        throw new GatewayError("missing_terminal", "Missing response.completed");
     } finally {
         clock.stop();
         if (!channel) {
@@ -203,7 +203,7 @@ export class Session {
     }
     async compact({ signal }: Options = {}) {
         if (this.#busy || this.#pending.length || !this.#history.length) {
-            throw new Error("Compact requires an idle conversation");
+            throw new GatewayError("session_busy", "Compact requires an idle conversation");
         }
         this.#busy = true;
         try {
@@ -214,7 +214,7 @@ export class Session {
             });
             const compacted = result.output.filter((i) => i.type === "compaction");
             if (compacted.length !== 1) {
-                throw new Error("Missing compacted history");
+                throw new GatewayError("missing_compaction", "Missing compacted history");
             }
             // A compact transcript replaces old history. Static developer context is reattached exactly once.
             this.#history = compacted;
@@ -226,10 +226,10 @@ export class Session {
     }
     async send(prompt: string, opts: Options = {}) {
         if (this.#pending.length) {
-            throw new Error("Supply all pending tool results first");
+            throw new GatewayError("pending_tools", "Supply all pending tool results first");
         }
         if (typeof prompt !== "string" || !prompt.trim()) {
-            throw new Error("Expected a text prompt");
+            throw new GatewayError("invalid_prompt", "Expected a text prompt");
         }
         if (this.#options.compactAfter > 0 && this.historySize >= this.#options.compactAfter) {
             await this.compact(opts);
@@ -238,12 +238,12 @@ export class Session {
     }
     async submit(results: { readonly call_id: string; readonly output: unknown }[], opts: Options = {}) {
         if (!this.#pending.length || !Array.isArray(results) || results.length !== this.#pending.length) {
-            throw new Error("Expected one result per pending call");
+            throw new GatewayError("missing_tool_result", "Expected one result per pending call");
         }
         const inputs = this.#pending.map((call) => {
             const item = results.find((i) => i.call_id === call.call_id);
             if (!item || typeof item.output !== "string") {
-                throw new Error("Invalid tool result");
+                throw new GatewayError("invalid_tool_result", "Invalid tool result");
             }
             return { type: "function_call_output", call_id: call.call_id, output: item.output };
         });
@@ -251,7 +251,7 @@ export class Session {
     }
     async #turn(input: Item[], opts: Options) {
         if (this.#busy) {
-            throw new Error("Session already in use");
+            throw new GatewayError("session_busy", "Session already in use");
         }
         this.#busy = true;
         try {
@@ -265,7 +265,7 @@ export class Session {
             });
             const ids = r.calls.map((i) => i.call_id);
             if (ids.some((id) => !id || this.#consumed.has(id)) || new Set(ids).size !== ids.length) {
-                throw new Error("Duplicate or missing tool call ID");
+                throw new GatewayError("invalid_call_id", "Duplicate or missing tool call ID");
             }
             for (const id of ids) {
                 this.#consumed.add(id);

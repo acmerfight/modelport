@@ -12,47 +12,47 @@ export type Progress = {
     readonly endpoint: string;
     readonly member: number | undefined;
     readonly started: number;
-    stage: "parse" | "queue" | "prepare" | "upstream" | "stream";
-    upstreamMs?: number;
-    httpStatus?: number;
-    client: string;
+    readonly stage: "parse" | "queue" | "prepare" | "upstream" | "stream";
+    readonly upstreamMs?: number;
+    readonly httpStatus?: number;
+    readonly client: string;
     readonly agent: string;
     readonly transport: string;
-    model: string | null;
-    firstMs: number | null;
-    events: number;
-    usage: Usage | null;
-    heavy?: boolean;
-    queueMs?: number;
-    media?: { files: number; frames: number; segments: number };
-    omitted?: string[];
-    autoCache?: boolean;
-    noSessionHint?: boolean;
-    effort?: string | undefined;
-    affinity?: string;
-    session?: string;
-    reservedPoints?: number;
-    lastByteAt?: number;
-    lastProgressAt?: number;
-    firstProgressMs?: number;
-    firstTextMs?: number;
-    maxProgressGapMs?: number;
-    lastAt?: number;
-    incompleteReason?: string;
-    storeWarning?: string;
-    error?: string;
-    points?: number | undefined;
-    billingPending?: boolean;
-    resumes?: number;
+    readonly model: string | null;
+    readonly firstMs: number | null;
+    readonly events: number;
+    readonly usage: Usage | null;
+    readonly heavy?: boolean;
+    readonly queueMs?: number;
+    readonly media?: { readonly files: number; readonly frames: number; readonly segments: number };
+    readonly omitted?: readonly string[];
+    readonly autoCache?: boolean;
+    readonly noSessionHint?: boolean;
+    readonly effort?: string | undefined;
+    readonly affinity?: string;
+    readonly session?: string;
+    readonly reservedPoints?: number;
+    readonly lastByteAt?: number;
+    readonly lastProgressAt?: number;
+    readonly firstProgressMs?: number;
+    readonly firstTextMs?: number;
+    readonly maxProgressGapMs?: number;
+    readonly lastAt?: number;
+    readonly incompleteReason?: string;
+    readonly storeWarning?: string;
+    readonly error?: string;
+    readonly points?: number | undefined;
+    readonly billingPending?: boolean;
+    readonly resumes?: number;
 };
 export type Report = Readonly<
     Progress & {
-        outcome: string;
-        calls: number;
-        toolResults: number;
-        usageState: string;
-        ms: number;
-        quotaBlocked?: boolean;
+        readonly outcome: string;
+        readonly calls: number;
+        readonly toolResults: number;
+        readonly usageState: string;
+        readonly ms: number;
+        readonly quotaBlocked?: boolean;
     }
 >;
 export type GatewayOptions = {
@@ -76,18 +76,18 @@ export type GatewayOptions = {
     readonly monthly?: Awaited<ReturnType<typeof openMonthly>> | null | undefined;
 };
 export type ServerOptions = GatewayOptions & {
-    checkAccess: ((id: number, digest: string, signal: AbortSignal) => Promise<boolean>) | undefined;
-    models: Models;
-    send: Send;
-    checkpoint?: {
+    readonly checkAccess: ((id: number, digest: string, signal: AbortSignal) => Promise<boolean>) | undefined;
+    readonly models: Models;
+    readonly send: Send;
+    readonly checkpoint?: {
         readonly save: (value: unknown) => void;
         readonly take: () =>
             | {
-                  histories: Parameters<ReturnType<typeof responseState>["restore"]>[0];
-                  files: Parameters<ReturnType<typeof mediaStore>["restore"]>[0];
+                  readonly histories: Parameters<ReturnType<typeof responseState>["restore"]>[0];
+                  readonly files: Parameters<ReturnType<typeof mediaStore>["restore"]>[0];
               }
             | undefined;
     } | null;
-    authMode?: string;
+    readonly authMode?: string;
 };
 export type Reject = (status: number, code: string, param?: string | null) => void;

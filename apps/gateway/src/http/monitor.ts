@@ -6,7 +6,10 @@ import { monitorLabels } from "../locale/zh.ts";
 
 export function createMonitor(
     directory: string,
-    journal: { write(row: unknown): void; status(): { dropped: number; lastFailureAt: number | undefined } },
+    journal: {
+        readonly write: (row: unknown) => void;
+        readonly status: () => { readonly dropped: number; readonly lastFailureAt: number | undefined };
+    },
 ) {
     const key = randomBytes(32).toString("hex");
     const auth = Buffer.from("Bearer " + key);

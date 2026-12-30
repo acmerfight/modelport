@@ -3,24 +3,25 @@ import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
+import type { Draft } from "../contracts/wire.ts";
 import { failure } from "../domain/streaming.ts";
 
 export type Tokens = {
     readonly access: string;
     readonly refresh: string;
     readonly expires: number;
-    readonly scopes: string[];
-    refreshAt: number;
-    retryAt?: number;
+    readonly scopes: readonly string[];
+    readonly refreshAt: number;
+    readonly retryAt?: number;
 };
 export type Grant = {
-    host: string;
-    version: number;
-    subject?: string;
-    client?: string;
-    workspace?: string;
-    disabled?: boolean;
-    tokens?: Tokens | null;
+    readonly host: string;
+    readonly version: number;
+    readonly subject?: string;
+    readonly client?: string;
+    readonly workspace?: string;
+    readonly disabled?: boolean;
+    readonly tokens?: Tokens | null;
 };
 
 const writers = new Map<string, Promise<unknown>>();
@@ -71,7 +72,7 @@ export function credentialStore(directory: string) {
         }
         return JSON.parse(value);
     }
-    async function transaction<T>(fn: (s: Grant) => T | Promise<T>) {
+    async function transaction<T>(fn: (s: Draft<Grant>) => T | Promise<T>) {
         const db = open();
         try {
             for (let attempt = 0; ; attempt++) {
@@ -85,7 +86,7 @@ export function credentialStore(directory: string) {
                     await wait(50);
                 }
             }
-            const state = read(db) ?? { host: "urn:uuid:" + randomUUID(), version: 0 };
+            const state: Draft<Grant> = read(db) ?? { host: "urn:uuid:" + randomUUID(), version: 0 };
             // Retain the UUID of hosts created before the first successful registration.
             if (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(state.host)) {
                 state.host = "urn:uuid:" + state.host;
@@ -110,7 +111,7 @@ export function credentialStore(directory: string) {
                 db.close();
             }
         },
-        async change<T>(fn: (s: Grant) => T | Promise<T>) {
+        async change<T>(fn: (s: Draft<Grant>) => T | Promise<T>) {
             const next = (writers.get(file) ?? Promise.resolve()).then(() => transaction(fn));
             const done = next.catch(() => {});
             writers.set(file, done);

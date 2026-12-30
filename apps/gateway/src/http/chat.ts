@@ -294,12 +294,12 @@ function* textParts(item: Item): Generator<["content" | "refusal", string | unde
     }
 }
 export function chatResponse(response: ResponseData, base: Base) {
-    const message: {
-            role: string;
-            content: string | null;
-            refusal: string | null;
-            tool_calls?: ReturnType<typeof tool>[];
-        } = { role: "assistant", content: null, refusal: null },
+    const message: Draft<{
+            readonly role: string;
+            readonly content: string | null;
+            readonly refusal: string | null;
+            readonly tool_calls?: readonly ReturnType<typeof tool>[];
+        }> = { role: "assistant", content: null, refusal: null },
         calls = [];
     for (const item of response.output ?? []) {
         if (item.type === "function_call") {
@@ -323,7 +323,7 @@ export function chatResponse(response: ResponseData, base: Base) {
 // The Responses output_index includes reasoning and text. Chat tool indexes do not.
 export function chatStream(base: Base, includeUsage: boolean | undefined) {
     let started = false;
-    const tools = new Map<number, { index: number; arguments: string }>(),
+    const tools = new Map<number, Draft<{ readonly index: number; readonly arguments: string }>>(),
         emitted = new Map<string, boolean>();
     function chunk(delta: unknown, finish_reason: string | null = null) {
         return {

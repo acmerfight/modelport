@@ -14,20 +14,20 @@ import type { Progress } from "./types.ts";
 
 // Terminal usage must survive failures while writing to a disconnected client.
 export type Delivery = {
-    provider: Parameters<typeof classifyResult>[0]["provider"];
-    sequence: number;
-    calls: number;
+    readonly provider: Parameters<typeof classifyResult>[0]["provider"];
+    readonly sequence: number;
+    readonly calls: number;
 };
 type Context = {
-    res: http.ServerResponse;
-    record: Progress;
-    histories: ReturnType<typeof responseState>;
-    stateOwner: string;
-    clock: ReturnType<typeof idleClock>;
-    progress: ReturnType<typeof idleClock>;
-    delivery: Delivery;
-    write: (data: string) => Promise<void>;
-    finish: (data: string) => void;
+    readonly res: http.ServerResponse;
+    readonly record: Draft<Progress>;
+    readonly histories: ReturnType<typeof responseState>;
+    readonly stateOwner: string;
+    readonly clock: ReturnType<typeof idleClock>;
+    readonly progress: ReturnType<typeof idleClock>;
+    readonly delivery: Draft<Delivery>;
+    readonly write: (data: string) => Promise<void>;
+    readonly finish: (data: string) => void;
 };
 export async function deliver(
     events: AsyncIterable<ProviderEvent>,

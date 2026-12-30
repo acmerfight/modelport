@@ -150,6 +150,7 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         <span>{zh.upload}</span>
                     </button>
                     <ToolPicker
+                        autoTools={autoTools}
                         tool={tool}
                         tools={tools}
                         unavailable={unavailable}

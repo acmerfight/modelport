@@ -1,12 +1,23 @@
 import { z } from "zod";
 import { createStore } from "zustand/vanilla";
-import { type Attachment, attachments, history, type Mode, mode, type Turn } from "../../shared/contracts/api.ts";
+import {
+    type Attachment,
+    attachmentLimit,
+    attachments,
+    history,
+    type Mode,
+    mode,
+    type Turn,
+    turnLimit,
+} from "../../shared/contracts/api.ts";
 import { conversationTitle, zh } from "../../shared/locale/zh.ts";
 import { hasCode, notice, read, receive, request } from "../services/api.ts";
-import { MediaError, prepare } from "../services/media.ts";
+import { prepare } from "../services/media.ts";
+import { MediaError } from "../services/media-error.ts";
 import { balanceView, createBalance } from "./balance.ts";
 import { type Draft, describeDraft, emptyDraft, type ImageChoice, suggestions } from "./draft.ts";
-import { createModels, type ModelState, selectedModel } from "./models.ts";
+import { createModels, type ModelState, modelView, selectedModel } from "./models.ts";
+import { snapshot } from "./state.ts";
 import { createThreads } from "./threads.ts";
 
 type Work =
@@ -22,7 +33,7 @@ type Work =
 type Recovery = "changed" | { readonly question: string; readonly draft: Draft["draft"]; readonly mode: Mode };
 type ChatState = Draft & {
     readonly id: string;
-    readonly rows: Turn[];
+    readonly rows: readonly Turn[];
     readonly work: Work;
     readonly recovery: Recovery | undefined;
     readonly error: string;
@@ -49,7 +60,9 @@ function describe(chat: ChatState, models: ModelState, inactive: string) {
         processing: work.kind === "reading" ? work.message : "",
         activity: work.kind === "sending" ? work.activity : "",
         dirty: modified || work.kind === "sending" || work.kind === "reading",
-        ready: Boolean(selection.selected && !inactive && !recovery && !locked && rows.length < 100 && draft.sendable),
+        ready: Boolean(
+            selection.selected && !inactive && !recovery && !locked && rows.length < turnLimit && draft.sendable,
+        ),
     };
 }
 export function createChat(name: string) {
@@ -91,7 +104,7 @@ export function createChat(name: string) {
         models.stop();
         balance.stop();
     }
-    function reset(id: string, rows: Turn[], keepDraft = false) {
+    function reset(id: string, rows: readonly Turn[], keepDraft = false) {
         set({ ...(keepDraft ? {} : emptyDraft()), id, rows, recovery: undefined, error: "" });
         window.history.replaceState(rows.length ? { account: name, chat: id } : null, "");
     }
@@ -159,7 +172,7 @@ export function createChat(name: string) {
             }
         }
     }
-    async function add(items: File[], reference?: ImageChoice) {
+    async function add(items: readonly File[], reference?: ImageChoice) {
         const { draft, work } = get();
         if (!items.length || work.kind !== "idle") {
             return;
@@ -168,7 +181,7 @@ export function createChat(name: string) {
             set({ selection: reference, error: "" });
             return;
         }
-        if (items.length + draft.length > 4) {
+        if (items.length + draft.length > attachmentLimit) {
             set({ error: zh.fileTooMany });
             return;
         }
@@ -301,7 +314,7 @@ export function createChat(name: string) {
     async function image(id: string, signal: AbortSignal) {
         const response = await request(name, "/images/" + id, undefined, AbortSignal.any([signal, lifetime.signal]));
         if (response.headers.get("content-type") !== "image/jpeg") {
-            throw Error("invalid_image");
+            throw new MediaError("cannotRead");
         }
         return response.blob();
     }
@@ -314,7 +327,7 @@ export function createChat(name: string) {
     }
     return {
         prefer,
-        state,
+        state: snapshot(state),
         models,
         threads,
         balance,
@@ -344,14 +357,16 @@ export function createChat(name: string) {
 export type Chat = ReturnType<typeof createChat>;
 export function chatView(chat: Chat, data: ChatState, catalogue: ModelState, balance: ReturnType<typeof balanceView>) {
     const view = describe(data, catalogue, balance.inactive);
+    const { catalog, modelError, preferenceError } = modelView(catalogue);
     const models = {
-        ...catalogue,
+        catalog,
+        modelError,
         model: view.model,
         selected: view.selected,
         level: view.level,
         reload: chat.models.reload,
         chooseModel(id: string) {
-            if (catalogue.catalog.some((entry) => entry.id === id)) {
+            if (catalog.some((entry) => entry.id === id)) {
                 chat.prefer({ model: id });
             }
         },
@@ -375,10 +390,10 @@ export function chatView(chat: Chat, data: ChatState, catalogue: ModelState, bal
         warning: view.tooLong
             ? zh.fullDraft
             : data.error ||
-              (!balance.inactive && catalogue.modelError) ||
+              (!balance.inactive && modelError) ||
               (view.unavailable && zh.unavailableMode) ||
-              catalogue.preferenceError ||
-              (data.rows.length >= 100 ? zh.tooLong : ""),
+              preferenceError ||
+              (data.rows.length >= turnLimit ? zh.tooLong : ""),
         leave: view.dirty
             ? {
                   title: zh.signout,

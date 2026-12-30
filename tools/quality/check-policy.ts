@@ -49,20 +49,66 @@ for (const path of files) {
         issue(source, "Move localized text to src/locale");
     }
     const browser = target === "web" && path.startsWith("src/client/") ? clientPolicy(source, issue) : undefined;
-    const contract =
-        path.startsWith("src/client/components/") ||
-        path.startsWith("src/client/views/") ||
-        path.startsWith("src/worker/contracts/") ||
-        path.startsWith("src/shared/contracts/") ||
-        path.startsWith("packages/contracts/");
+    const contract = path.startsWith("src/") || path.startsWith("packages/contracts/");
     let scenarios = 0,
         entry = false;
     function visit(node: ts.Node) {
         browser?.(node);
         if (
             contract &&
+            (ts.isArrayTypeNode(node) || ts.isTypeReferenceNode(node)) &&
+            ts.findAncestor(node, (n) => ts.isPropertySignature(n) || ts.isTypeAliasDeclaration(n))
+        ) {
+            if (
+                ts.isArrayTypeNode(node) &&
+                !(ts.isTypeOperatorNode(node.parent) && node.parent.operator === ts.SyntaxKind.ReadonlyKeyword)
+            ) {
+                issue(node, "Use readonly arrays in interface and domain types");
+            }
+            if (ts.isTypeReferenceNode(node)) {
+                const kind = node.typeName.getText();
+                if (
+                    ["Array", "Map", "Set"].includes(kind) ||
+                    (kind === "Record" &&
+                        !(ts.isTypeReferenceNode(node.parent) && node.parent.typeName.getText() === "Readonly"))
+                ) {
+                    issue(node, "Use readonly collections in interface and domain types");
+                }
+            }
+        }
+        if (contract && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
+            const name = node.expression.getText();
+            if (name === "Error") {
+                issue(node, "Construct a typed error with a stable code");
+            }
+            if (name === "fetch" || (ts.isNewExpression(node) && name === "Request")) {
+                const init = node.arguments?.[1];
+                if (
+                    !init ||
+                    !ts.isObjectLiteralExpression(init) ||
+                    !init.properties.some((p) => p.name?.getText() === "signal")
+                ) {
+                    issue(node, "Pass a cancellation signal with a deadline to fetch");
+                }
+            }
+        }
+        if (
+            contract &&
+            ts.isBinaryExpression(node) &&
+            [node.left, node.right].some(
+                (side) => ts.isPropertyAccessExpression(side) && side.name.text === "message",
+            ) &&
+            [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(
+                node.operatorToken.kind,
+            )
+        ) {
+            issue(node, "Compare stable error codes, not messages");
+        }
+
+        if (
+            contract &&
             (ts.isMethodSignature(node) ||
-                (ts.isPropertySignature(node) &&
+                ((ts.isPropertySignature(node) || ts.isIndexSignatureDeclaration(node)) &&
                     !node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ReadonlyKeyword)))
         ) {
             issue(node, "Use readonly properties and function-valued ports");

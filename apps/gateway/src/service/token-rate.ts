@@ -1,16 +1,25 @@
+import { GatewayError } from "../contracts/error.ts";
 import { failure } from "../domain/streaming.ts";
 
 // One minute of burst capacity. Book estimated work, reconcile once on terminal
 // usage. Independent of monthly points, including for the unmetered local owner.
 
-type Bucket = { left: number; at: number };
+class Bucket {
+    left: number;
+    at: number;
+    pending = 0;
+    constructor(capacity: number, at: number) {
+        this.left = capacity;
+        this.at = at;
+    }
+}
 type RateOptions = { readonly tpm?: number; readonly userTpm?: number; readonly now?: () => number };
 export function tokenRate({ tpm = 1500000, userTpm = 600000, now = () => performance.now() }: RateOptions = {}) {
     if (![tpm, userTpm].every((n) => Number.isSafeInteger(n) && n > 0)) {
-        throw Error("Invalid token rate");
+        throw new GatewayError("invalid_rate", "Invalid token rate");
     }
-    const users = new Map<number | string, Bucket & { pending: number }>(),
-        global = { left: tpm, at: now() };
+    const users = new Map<number | string, Bucket>(),
+        global = new Bucket(tpm, now());
     let denied = 0;
     function refill(b: Bucket, cap: number, t: number) {
         b.left = Math.min(cap, b.left + ((t - b.at) * cap) / 60000);
@@ -18,7 +27,7 @@ export function tokenRate({ tpm = 1500000, userTpm = 600000, now = () => perform
     }
     function reserve(id: number | string, n: number) {
         const t = now();
-        const user = users.get(id) ?? { left: userTpm, at: t, pending: 0 };
+        const user = users.get(id) ?? new Bucket(userTpm, t);
         refill(global, tpm, t);
         refill(user, userTpm, t);
         if (n > Math.min(tpm, userTpm)) {

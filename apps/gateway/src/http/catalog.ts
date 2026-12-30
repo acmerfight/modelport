@@ -11,11 +11,11 @@ import type { Reject, ServerOptions } from "./types.ts";
 
 const modelInfo = (m: Model) => ({ id: m.id, object: "model", created: m.created ?? 0, owned_by: "local" });
 type Catalog = Pick<ServerOptions, "monthly" | "models" | "scheduling"> & {
-    catalog: ReadonlyMap<string, Model>;
-    authMode: string;
-    health: ReturnType<typeof providerHealth>;
-    schedulingQueue: ReturnType<typeof fairScheduler>;
-    rate: ReturnType<typeof tokenRate> | null;
+    readonly catalog: ReadonlyMap<string, Model>;
+    readonly authMode: string;
+    readonly health: ReturnType<typeof providerHealth>;
+    readonly schedulingQueue: ReturnType<typeof fairScheduler>;
+    readonly rate: ReturnType<typeof tokenRate> | null;
 };
 export function catalogRoutes({
     monthly,

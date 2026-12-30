@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { event, type Mode } from "../../shared/contracts/api.ts";
+import { event, type Mode, responseMs } from "../../shared/contracts/api.ts";
 import { errors, zh } from "../../shared/locale/zh.ts";
 
 class Problem extends Error {
@@ -23,7 +23,7 @@ export async function request(
     path: string,
     body: object | undefined,
     signal: AbortSignal,
-    options: { remove?: boolean; requestId?: string } = {},
+    options: { readonly remove?: boolean; readonly requestId?: string } = {},
 ) {
     const res = await fetch("/api" + path, {
         method: options.remove ? "DELETE" : body ? "POST" : "GET",
@@ -39,7 +39,7 @@ export async function request(
         },
         body: body ? JSON.stringify(body) : null,
         // 流式请求给服务端十分钟截止时间留出收尾余量。
-        signal: AbortSignal.any([signal, AbortSignal.timeout(options.requestId ? 630000 : 30000)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(options.requestId ? responseMs : 30000)]),
     });
     if (!res.ok) {
         const raw = z.object({ error: z.string() }).safeParse(await res.json().catch(() => null));
@@ -65,6 +65,7 @@ export async function receive(
 ) {
     // 响应头返回前断网也可能已经完成生成，不能按普通请求失败提示重发。
     const response = await request(name, "/chats", body, signal, { requestId }).catch((error: unknown) => {
+        signal.throwIfAborted();
         throw error instanceof Problem ? error : new Problem("interrupted", error);
     });
     if (!response.body) {
@@ -99,6 +100,7 @@ export async function receive(
             }
         }
     } catch (error) {
+        signal.throwIfAborted();
         throw error instanceof Problem ? error : new Problem("interrupted", error);
     } finally {
         await reader.cancel().catch(() => undefined);

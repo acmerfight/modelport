@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+const migrations = new URL("../migrations/", import.meta.url);
+const upgrade = "0009_member_state.sql";
+const db = new DatabaseSync(":memory:");
+try {
+    const apply = (name: string) => db.exec(readFileSync(new URL(name, migrations), "utf8"));
+    for (const name of readdirSync(migrations)
+        .filter((name) => name.endsWith(".sql") && name < upgrade)
+        .sort()) {
+        apply(name);
+    }
+    const insert = db.prepare(`INSERT INTO members(name,password,cipher,digest,created,active,access_pending,
+        disable_retry_at,disable_attempts,preferences) VALUES(?,'pw','encrypted',?,0,?,?,?,?,?)`);
+    const fixture = JSON.stringify({ model: "a", efforts: { a: "high", b: "low" } });
+    insert.run("m-1", "first", 1, 0, null, 0, fixture);
+    insert.run("m-2", "second", 0, 0, null, 0, "{}");
+    insert.run("m-3", "third", 0, 1, null, 0, "{}");
+    insert.run("m-4", "fourth", 0, 1, 7000, 3, "{}");
+    db.exec(`UPDATE members SET temporary_until=10 WHERE name='m-2';
+        INSERT INTO sessions VALUES('session','m-1',1,'stamp',8000);
+        INSERT INTO turns(owner,chat,seq,attempt,started,question,answer) VALUES('m-1','chat',0,'turn',100,'hello','answer');`);
+    db.exec("BEGIN");
+    apply(upgrade);
+    db.exec("COMMIT");
+    assert.equal(db.prepare("SELECT password FROM members WHERE name='m-1'").get()?.["password"], "pw");
+    assert.equal(db.prepare("SELECT password FROM members WHERE name='m-2'").get()?.["password"], "");
+    assert.equal(db.prepare("SELECT version FROM members WHERE name='m-2'").get()?.["version"], 2);
+    assert.deepEqual(
+        db
+            .prepare("SELECT access,retry_at,retries FROM members ORDER BY name")
+            .all()
+            .map((row) => Object.values(row)),
+        [
+            ["active", null, 0],
+            ["disabled", null, 0],
+            ["enabling", null, 0],
+            ["disabling", 7000, 3],
+        ],
+    );
+    assert.equal(db.prepare("SELECT model FROM model_selection WHERE owner='m-1'").get()?.["model"], "a");
+    assert.deepEqual(
+        db
+            .prepare("SELECT model,effort FROM model_efforts WHERE owner='m-1' ORDER BY model")
+            .all()
+            .map((row) => Object.values(row)),
+        [
+            ["a", "high"],
+            ["b", "low"],
+        ],
+    );
+    assert.equal(
+        db.prepare("SELECT answer FROM turns JOIN sessions ON owner=name WHERE token='session'").get()?.["answer"],
+        "answer",
+    );
+    assert.throws(() => db.exec("UPDATE members SET access='active' WHERE name='m-4'"), { errcode: 275 });
+    assert.throws(() => db.exec("UPDATE members SET access='disabling' WHERE name='m-1'"), { errcode: 275 });
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    assert.equal(db.prepare("PRAGMA integrity_check").get()?.["integrity_check"], "ok");
+    console.log("Verified member upgrade, constraints, preferences, sessions and history");
+} finally {
+    db.close();
+}
