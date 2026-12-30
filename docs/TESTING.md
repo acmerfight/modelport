@@ -17,6 +17,7 @@ metadata:
 | 开发时 | `npm run lint` 和 `npm run typecheck` | Biome、源码规则、依赖方向、Knip、共享包与各运行环境的类型 |
 | 网关改动 | `npm test -w apps/gateway` | 真实协议、账号隔离、调度、流式输出、计费与恢复 |
 | Worker 改动 | `npm test -w apps/web` | 通过生产路由访问临时数据库，检查权限、对话和用量 |
+| 等待上游与调度变更 | 在 `apps/gateway` 下运行 `node tools/acceptance/verify-idle.ts` 和 `node tools/benchmarks/verify-fair-load.ts` | 对比静默超时和持续进展，核对并发、拒绝、重复扣费及未释放预留 |
 | 成员存储变更 | `npm run verify:upgrade -w apps/web` | 从 0008 升至 0010，检查账号、模型选择、凭据失效、历史与生成占用的分离、外键和完整性 |
 | 额度与结算变更 | `npm run verify:ledger -w apps/gateway` | 在临时账本中对账、拒绝重复扣费，并报告汇总与重算的读取耗时 |
 | 提交交付前 | `npm run ci:check` | 本地静态检查、BDD、构建和 Worker 发布预演，需 Bash 和 jq |
