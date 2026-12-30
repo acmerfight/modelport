@@ -135,6 +135,27 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 - 当 Claude CLI 1.x 发送默认的 `temperature=1` 或辅助请求的 `temperature=0` 且未传 top_p 时，Messages 在默认策略下允许省略上游不支持的采样参数。响应头 `x-local-omitted-params` 列明省略项。显式严格策略优先，其他客户端仍按一般规则处理。
 - 短对话中，过早压缩可能增加输入。测试采用了带长度提示的原生指令 `/compact Keep the summary under 100 words. Preserve the permanent project ID and the latest reference exactly. Omit completed tasks, logs and examples.`。实际项目应替换成自己的保留要求。代理不改写用户的摘要指令。
 
+## Responses 托管工具
+
+在 `POST /v1/responses` 里明确声明需要的工具。下例强制执行一次搜索任务，并请求返回来源列表。按需将 `model` 改为套餐允许的模型。
+
+```json
+{
+  "model": "gpt-6.3-astra",
+  "input": "Find the release date of Node.js 24.0.0 on nodejs.org and cite the URL.",
+  "tools": [{"type": "web_search", "external_web_access": true}],
+  "tool_choice": "required",
+  "include": ["web_search_call.action.sources"],
+  "store": false
+}
+```
+
+网关对显式声明的托管搜索和图片工具使用完整 Responses。检查已完成的 `web_search_call` 和回答中的引用。套餐用量中的 `web_search.count` 优先记录上游报告的正数请求量，缺少正数时按已完成的搜索调用统计。搜索次数本身不额外计费，模型用量正常结算。
+
+生成图片时移除上例的 `include`，将工具列表换成 `[{"type":"image_generation","quality":"low","size":"1024x1024","output_format":"jpeg"}]`，将输入换成描述。改图时在同一条用户消息的 `content` 数组中提供 `input_text` 编辑要求和 `input_image` 参考图片，使用 `image_url` 传递图片数据 URL。读取已完成的 `image_generation_call.result` 并解码为图片。超时后先核对用量，不自动重发。
+
+客户端需要主动声明工具并处理结果。使用 [Codex CLI 或桌面端](CODEX.md)时，可通过本地 MCP 服务显式调用这三项能力。
+
 ## 多模态实测
 
 图片输入可通过 Responses 的 `input_image` 或 Chat 的 `image_url` 发送。生图可使用 `POST /v1/responses` 的 `image_generation` 工具，读取 `image_generation_call.result`，或使用上表的单图端点。套餐按实际用量计点。单图端点的 `usage` 返回上游图片工具用量，未报告时省略。`parent_usage` 另列父模型用量。查套餐实际扣点请使用 `GET /v1/usage`。

@@ -60,6 +60,8 @@ JS
 | Codex CLI or desktop | Run `npm run codex-local -- install` to add a provider to `~/.codex/config.toml`. Then run `codex -p local-dsh` or select **ModelPort** for a new desktop chat. |
 | Pi | Follow the [Pi setup](docs/guides/GUIDE.zh-CN.md#pi) to launch a read-only profile. |
 
+Already have a hosted ModelPort API key? Follow the [Codex CLI and desktop guide (Chinese)](docs/guides/CODEX.md) to enable chat, web search, image generation and editing without running a local gateway.
+
 ## Sign-in options
 
 | Start command | Credentials | Features |
