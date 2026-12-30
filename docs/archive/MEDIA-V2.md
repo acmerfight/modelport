@@ -6,7 +6,7 @@ metadata:
 
 # 多模态接入与验收
 
-以下为首轮实测。最新的附件有效期、限额、预留和重启策略请看[接口文档](API.md)及[多用户复测](FAIRNESS.md)。
+以下为首轮实测。最新的附件有效期、限额、预留和重启策略请看[接口文档](../guides/API.md)及[多用户复测](FAIRNESS.md)。
 
 2026-12-26 · 本机 · gpt-6.3-astra · low
 
@@ -14,10 +14,10 @@ DSH 属于 P0。使用独立月套餐时通过 5 轮，重启后用本机所有�
 
 ## 如何发送本地附件
 
-账号和地址配置见[接入说明](API.md)。网关只监听本机。客户端支持内嵌输入时，直接发送附件字节。若客户端只会发送文本，在能访问原始文件的一端运行上传命令。
+账号和地址配置见[接入说明](../guides/API.md)。网关只监听本机。客户端支持内嵌输入时，直接发送附件字节。若客户端只会发送文本，在能访问原始文件的一端运行上传命令。
 
 ```sh
-node media-upload.ts ./meeting.mp4 ./voice.wav
+npm run media-upload -- ./meeting.mp4 ./voice.wav
 ```
 
 默认使用本机所有者 Key。套餐用户要同时提供环境变量 `MEDIA_BASE_URL` 和 `MEDIA_API_KEY`，与目标 Agent 使用同一地址和 Key。逐行复制命令输出的 `[[media:file-…]]` 引用到用户消息中。这个文本标记是网关扩展。仅向 Agent 输入一个文件路径无法触发代理读取磁盘。
@@ -66,7 +66,7 @@ node media-upload.ts ./meeting.mp4 ./voice.wav
 
 - 接口实测（`audit-results/media-v2/api.json`） 15/15，覆盖两个端口、内嵌音视频、图片顺序、转写、生成单图（`audit-results/media-v2/pear.png`）和图片读回。
 - 边界用例（`audit-results/media-v2/edge.json`） 9/9。中文语音将“带”写成“戴”，问答保留上海、下午三点和蓝色。无声视频提取 6 帧并按顺序读出三个码。删除后访问返回 404，121 秒音频和伪造 WAV 返回 422，远程地址返回 415。
-- 生图账本（`audit-results/media-v2/billing.json`）单独使用临时套餐，验证了实际生成文件（`audit-results/media-v2/billed.png`）。实测父响应之外的 `tool_usage.image_gen` 记录 117 输入和 515 输出。图片 2.1536 点，加上父模型共 4.5984 点。同一幂等键重复提交返回 409，实际只发送一次。计量参考 [OpenAI 图片生成文档](https://developers.openai.com/api/docs/guides/image-generation)，费率使用[本站套餐规则](MONTHLY.md)。没有对本机正式套餐追扣测试费用。
+- 生图账本（`audit-results/media-v2/billing.json`）单独使用临时套餐，验证了实际生成文件（`audit-results/media-v2/billed.png`）。实测父响应之外的 `tool_usage.image_gen` 记录 117 输入和 515 输出。图片 2.1536 点，加上父模型共 4.5984 点。同一幂等键重复提交返回 409，实际只发送一次。计量参考 [OpenAI 图片生成文档](https://developers.openai.com/api/docs/guides/image-generation)，费率使用[本站套餐规则](../guides/MONTHLY.md)。没有对本机正式套餐追扣测试费用。
 
 ## 复测
 
@@ -74,12 +74,12 @@ node media-upload.ts ./meeting.mp4 ./voice.wav
 
 ```sh
 npm test
-node scripts/verify-multimodal.ts
-node scripts/verify-media-edge.ts
-node scripts/verify-media-billing.ts
-bash scripts/verify-media-agents.sh
-node scripts/verify-dsh-media.ts
-.local/mm/venv/bin/python scripts/check-media-v2.py
+node tools/acceptance/verify-multimodal.ts
+node tools/acceptance/verify-media-edge.ts
+node tools/acceptance/verify-media-billing.ts
+bash tools/acceptance/verify-media-agents.sh
+node tools/acceptance/verify-dsh-media.ts
+.local/mm/venv/bin/python tools/acceptance/check-media-v2.py
 ```
 
-只复测套餐 DSH 可用 `bash scripts/verify-media-agents.sh dsh`。离线校验读取本机隔离日志和脱敏账本，重新核算用量、核对答案与异常码并解码 PNG。验收时共 74 项离线测试通过。
+只复测套餐 DSH 可用 `bash tools/acceptance/verify-media-agents.sh dsh`。离线校验读取本机隔离日志和脱敏账本，重新核算用量、核对答案与异常码并解码 PNG。验收时共 74 项离线测试通过。

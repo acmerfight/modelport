@@ -8,7 +8,7 @@ metadata:
 
 本文保留全局并发 3、单账号 2 的历史测试。当前为[全局 6、单账号 2](CONCURRENCY.md)。
 
-2026-12-26 · gpt-6.3-astra · low · [接口](API.md) · [套餐账本](MONTHLY.md)
+2026-12-26 · gpt-6.3-astra · low · [接口](../guides/API.md) · [套餐账本](../guides/MONTHLY.md)
 
 ## 四个 P0 的结果
 
@@ -57,13 +57,13 @@ DSH 固定端口（`audit-results/fair/dsh-fixed.json`）最终一轮 5/5，6 �
 
 ## 复测
 
-在 `apps/gateway` 目录运行以下命令。离线用 `npm test` 和 `node scripts/verify-fair-load.ts`。下列测试使用上游额度。建议先保留原报告，重新运行会覆盖对应结果文件。
+在 `apps/gateway` 目录运行以下命令。离线用 `npm test` 和 `node tools/benchmarks/verify-fair-load.ts`。下列测试使用上游额度。建议先保留原报告，重新运行会覆盖对应结果文件。
 
 ```sh
-node scripts/verify-fair.ts
-node scripts/verify-dsh-media.ts --review --fair
-node scripts/verify-customer.ts --fair
-node scripts/verify-media-billing.ts --review --fair
-node scripts/verify-api.ts
-node scripts/verify-messages.ts
+node tools/acceptance/verify-fair.ts
+node tools/acceptance/verify-dsh-media.ts --review --fair
+node tools/acceptance/verify-customer.ts --fair
+node tools/acceptance/verify-media-billing.ts --review --fair
+node tools/acceptance/verify-api.ts
+node tools/acceptance/verify-messages.ts
 ```

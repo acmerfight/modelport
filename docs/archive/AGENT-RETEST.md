@@ -45,7 +45,7 @@ VS Code 仍显式配置 Bearer 认证和模型 ID。去掉专用兼容头后，6
 
 ## 断流恢复的范围
 
-原入口为 `http://127.0.0.1:18741/v1`。使用同一密钥，把 HTTP 客户端的地址改成 [本机续传入口](http://127.0.0.1:18742/v1) 可启用续传。运行方式见[接口说明](API.md#可选的-http-流续传)。原有客户端配置未改动。
+原入口为 `http://127.0.0.1:18741/v1`。使用同一密钥，把 HTTP 客户端的地址改成 [本机续传入口](http://127.0.0.1:18742/v1) 可启用续传。运行方式见[接口说明](../guides/API.md#可选的-http-流续传)。原有客户端配置未改动。
 
 | 客户端 | 客户端连接被切断，优化前 | 同位置复测 | 续传服务到主代理断流 |
 | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ VS Code 仍显式配置 Bearer 认证和模型 ID。去掉专用兼容头后，6
 
 启用续传时，客户端到本地服务仍在线。三组各仅一次 POST 和一次按字节偏移读取的 GET，均完整收到 100 个数字、599 字符，核对原始生成只结算一次，无待结算项。没有重发生成请求。网关重启、首包前中断、窗口过期、上游模型失败或客户端本身退出无法通过该方法恢复。工具参数中途断开由本地 TCP 回归用例验证，未对有外部副作用的工具做重复执行实验。
 
-以下脚本从 `apps/gateway` 目录运行。另用 VS Code 执行 `RECOVERY_LINK=1 node scripts/agent-acceptance.ts vscode long-fault`。首个文本分片后 122.334 秒切断续传服务到主代理的连接，恢复偏移 1,389,712 字节。完整文本分片跨度 167.805 秒。客户端收到 16,799 个字符，2,800 个整数顺序正确，无重复或缺失，追问记忆正确。这次生成对应一次 POST 和一次 GET，按真实用量结算一次，没有挂账。此项单独统计。
+以下脚本从 `apps/gateway` 目录运行。另用 VS Code 执行 `RECOVERY_LINK=1 node tools/acceptance/agent-acceptance.ts vscode long-fault`。首个文本分片后 122.334 秒切断续传服务到主代理的连接，恢复偏移 1,389,712 字节。完整文本分片跨度 167.805 秒。客户端收到 16,799 个字符，2,800 个整数顺序正确，无重复或缺失，追问记忆正确。这次生成对应一次 POST 和一次 GET，按真实用量结算一次，没有挂账。此项单独统计。
 
 ## 方法与复核
 
@@ -65,4 +65,4 @@ VS Code 仍显式配置 Bearer 认证和模型 ID。去掉专用兼容头后，6
 
 各客户端还用两个独立账号并发保存和读取随机编号。六个账号均正确，缓存分组分离，积分与用量匹配。主进程重启前确认没有活跃请求，重启后检查 Token 未变、两个端口均列出 9 个模型，并分别通过两个入口实际完成 low 流式请求。
 
-复核脚本为 `python3 scripts/check-acceptance.py --retest`，需要本机测试记录。旧报告保持原样。常规测试执行 `npm test`。故障测试分别使用 `node scripts/agent-acceptance.ts opencode fault` 和 `RECOVERY_LINK=1 node scripts/agent-acceptance.ts opencode fault`，其他客户端改用 vscode 或 openclaw。实测脚本会消耗真实上游额度。
+复核脚本为 `python3 tools/acceptance/check-acceptance.py --retest`，需要本机测试记录。旧报告保持原样。常规测试执行 `npm test`。故障测试分别使用 `node tools/acceptance/agent-acceptance.ts opencode fault` 和 `RECOVERY_LINK=1 node tools/acceptance/agent-acceptance.ts opencode fault`，其他客户端改用 vscode 或 openclaw。实测脚本会消耗真实上游额度。

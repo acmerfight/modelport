@@ -35,10 +35,10 @@ metadata:
 在 `apps/gateway` 目录运行以下命令。隔离安装位于 .local/omp-test 和 .local/claude-test。以下命令会发出真实模型请求。离线汇总只需原始统计目录中的 JSONL。
 
 ```sh
-node scripts/verify-client-pair.ts
-node scripts/client-bench.ts omp
-node scripts/client-bench.ts claude
-node scripts/client-bench.ts claude regular-probe
-node scripts/client-bench.ts claude legacy-probe
-python3 scripts/report-clients.py .local/fifty-omp-sQuC7R .local/fifty-claude-Lma3zN
+node tools/acceptance/verify-client-pair.ts
+node tools/benchmarks/client-bench.ts omp
+node tools/benchmarks/client-bench.ts claude
+node tools/benchmarks/client-bench.ts claude regular-probe
+node tools/benchmarks/client-bench.ts claude legacy-probe
+python3 tools/benchmarks/report-clients.py .local/fifty-omp-sQuC7R .local/fifty-claude-Lma3zN
 ```

@@ -36,6 +36,6 @@ metadata:
 
 ## 复核
 
-[客户端驱动](../apps/gateway/scripts/client-bench.ts) · [模型目录与 Pi 配置](../apps/gateway/src/client-profiles.ts) · [离线核对](../apps/gateway/scripts/report-clients.py)。汇总脚本在原六个路径参数后增加代理日志路径与匿名分组编号，即按代理模式核对 GUI。核对失败会中止导出，输出位于 audit-results/retest，不覆盖基线。52 项离线测试通过。
+[客户端驱动](../../apps/gateway/tools/benchmarks/client-bench.ts) · [模型目录与 Pi 配置](../../apps/gateway/src/provider/client-profiles.ts) · [离线核对](../../apps/gateway/tools/benchmarks/report-clients.py)。汇总脚本在原六个路径参数后增加代理日志路径与匿名分组编号，即按代理模式核对 GUI。核对失败会中止导出，输出位于 audit-results/retest，不覆盖基线。52 项离线测试通过。
 
 配置依据见 [Codex 配置参考](https://learn.chatgpt.com/docs/config-file/config-reference)、[桌面选择网关](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway?gateway-auth=api-key)和[网关兼容性说明](https://learn.chatgpt.com/docs/enterprise/gateway-compatibility)。

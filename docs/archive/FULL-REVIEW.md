@@ -60,23 +60,23 @@ DSH 另测固定端口（`audit-results/full-review/dsh-fixed.json`） 5/5，缓
 
 ## 复测命令
 
-仅在本机测试环境执行。从仓库根目录运行 `node shared.ts`，确认 `node client-link.ts` 已在端口 `18742` 启动，再进入 `apps/gateway` 目录。除离线测试和 Python 核对外，下列命令会消耗上游额度。
+仅在本机测试环境执行。从仓库根目录运行 `npm start`，确认 `npm run client-link` 已在端口 `18742` 启动，再进入 `apps/gateway` 目录。除离线测试和 Python 核对外，下列命令会消耗上游额度。
 
 ```sh
 npm test
-node scripts/verify-customer.ts
-node scripts/verify-models.ts --shared --low
-node scripts/verify-api.ts
-node scripts/verify-messages.ts
-node scripts/verify-monthly.ts
-node scripts/verify-media-billing.ts --review
-node scripts/verify-multimodal.ts --review
-node scripts/verify-media-edge.ts --review
-node scripts/verify-dsh-media.ts --review
-bash scripts/verify-media-agents.sh --review
-.local/mm/venv/bin/python scripts/check-media-v2.py --review
-RECOVERY_LINK=1 node scripts/agent-acceptance.ts opencode fault
-node scripts/check-long.ts 2850
+node tools/acceptance/verify-customer.ts
+node tools/acceptance/verify-models.ts --shared --low
+node tools/acceptance/verify-api.ts
+node tools/acceptance/verify-messages.ts
+node tools/acceptance/verify-monthly.ts
+node tools/acceptance/verify-media-billing.ts --review
+node tools/acceptance/verify-multimodal.ts --review
+node tools/acceptance/verify-media-edge.ts --review
+node tools/acceptance/verify-dsh-media.ts --review
+bash tools/acceptance/verify-media-agents.sh --review
+.local/mm/venv/bin/python tools/acceptance/check-media-v2.py --review
+RECOVERY_LINK=1 node tools/acceptance/agent-acceptance.ts opencode fault
+node tools/benchmarks/check-long.ts 2850
 ```
 
-另可用 `node scripts/verify-idle.ts` 用虚拟时钟验证模拟上游的空闲超时。测试用的临时工作区、客户端配置和会话已清理，保留核对所需的统计和账本。
+另可用 `node tools/acceptance/verify-idle.ts` 用虚拟时钟验证模拟上游的空闲超时。测试用的临时工作区、客户端配置和会话已清理，保留核对所需的统计和账本。

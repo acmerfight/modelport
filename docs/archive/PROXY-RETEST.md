@@ -17,10 +17,10 @@ metadata:
 
 ```sh
 npm test
-node scripts/audit-cache.ts
-node scripts/audit-cache.ts --headers
-node scripts/audit-cache.ts --writes
-node scripts/audit-upstream.ts
+node tools/audits/audit-cache.ts
+node tools/audits/audit-cache.ts --headers
+node tools/audits/audit-cache.ts --writes
+node tools/audits/audit-upstream.ts
 ```
 
 ## 隔离对照
@@ -40,16 +40,16 @@ mkdir -p .local/interop
   (cd cli && go build -mod=readonly -o ../cli-proxy ./cmd/server)
   (cd new/relaykit && go test -mod=readonly -count=1 -v -run 'Cache|ToolCall|Reasoning|Previous|Stream|MaxTokens|Usage' ./relayconvert/internal/oai_chat ./relayconvert/internal/oai_responses)
 )
-node scripts/audit-proxies.ts
-PEERS=cli CLI_CACHE=1 RESULT=cli-cache node scripts/audit-proxies.ts
-PEERS=lite MOCK_MODEL=gpt-5-mini RESULT=lite-mini node scripts/audit-proxies.ts
-SOCKETS=1 RESULT=sockets node scripts/audit-proxies.ts
+node tools/audits/audit-proxies.ts
+PEERS=cli CLI_CACHE=1 RESULT=cli-cache node tools/audits/audit-proxies.ts
+PEERS=lite MOCK_MODEL=gpt-5-mini RESULT=lite-mini node tools/audits/audit-proxies.ts
+SOCKETS=1 RESULT=sockets node tools/audits/audit-proxies.ts
 ```
 
-代理脚本自动选择临时回环端口，结束时关闭子进程。原始对照结果在 .local/interop 下的 JSON 文件。LiteLLM 和 CLIProxyAPI 只收到随机虚构凭证。本地测试网关的 send 适配器用模拟上游替换供应端鉴权及 zstd 网络传输。它保留协议转换、SSE 解码和下游错误处理。上游 400 用例中的参数名也会被当前真实供应端适配器丢弃，见 [direct.ts](../apps/gateway/src/direct.ts#L167)。
+代理脚本自动选择临时回环端口，结束时关闭子进程。原始对照结果在 .local/interop 下的 JSON 文件。LiteLLM 和 CLIProxyAPI 只收到随机虚构凭证。本地测试网关的 send 适配器用模拟上游替换供应端鉴权及 zstd 网络传输。它保留协议转换、SSE 解码和下游错误处理。上游 400 用例中的参数名也会被当前真实供应端适配器丢弃，见 [direct.ts](../../apps/gateway/src/provider/direct.ts)。
 
 如需额外验证真实的 Python SDK，先完成上面虚拟环境安装，然后运行以下命令。这一步使用真实本地 Key，和虚构凭证对照分开。
 
 ```sh
-.local/interop/.venv/bin/python scripts/audit-sdk.py
+.local/interop/.venv/bin/python tools/audits/audit-sdk.py
 ```

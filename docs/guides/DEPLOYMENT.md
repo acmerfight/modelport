@@ -1,6 +1,6 @@
 # ModelPort 发布与回滚
 
-本地使用无需云账号。仓库的 [ModelPort quality](../.github/workflows/quality.yml) 对所有 PR 保留同名的 `gateway` 必需检查。文档变更跳过依赖安装，业务改动按工作区检查，共享契约变更检查两端。锁文件按 npm 实际解析的依赖关系判断影响范围。PR 不读取生产密钥。
+本地使用无需云账号。仓库的 [ModelPort quality](../../.github/workflows/quality.yml) 对所有 PR 保留同名的 `gateway` 必需检查。文档变更跳过依赖安装，业务改动按工作区检查，共享契约变更检查两端。锁文件按 npm 实际解析的依赖关系判断影响范围。PR 不读取生产密钥。
 
 ## 首次配置
 
