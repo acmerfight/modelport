@@ -91,20 +91,21 @@ export function catalogRoutes({
         }
         {
             const available = models.filter((m) => visible(m.id));
-            const entries = models.catalog
-                ?.filter((m) => visible(m.slug))
-                .map((m) => (policy?.effort ? { ...m, default_reasoning_level: policy.effort } : m));
+            const entries =
+                models.catalog?.filter((m) => visible(m.slug)) ??
+                available.map((m) => ({
+                    slug: m.id,
+                    display_name: m.name || m.id,
+                    visibility: "list",
+                    context_window: m.contextWindow,
+                }));
             return reply(res, 200, {
                 object: "list",
-                models:
-                    entries ??
-                    available.map((m) => ({
-                        slug: m.id,
-                        ...(policy?.effort && { default_reasoning_level: policy.effort }),
-                        display_name: m.name || m.id,
-                        visibility: "list",
-                        context_window: m.contextWindow,
-                    })),
+                models: entries.map((entry) => ({
+                    ...entry,
+                    ...(policy?.effort && { default_reasoning_level: policy.effort }),
+                    ...(member && { use_responses_lite: false }),
+                })),
                 data: available.map(modelInfo),
             });
         }

@@ -9,7 +9,7 @@
                 "tests/**/*.bdd.test.ts"
             ],
             "project": ["{src,tools,tests}/**/*.{ts,cts}"],
-            "ignoreBinaries": ["codex"],
+            "ignoreBinaries": ["codex", "flyctl"],
             "ignoreDependencies": ["vscode"],
             "includeEntryExports": true
         },

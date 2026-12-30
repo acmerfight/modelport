@@ -1,0 +1,95 @@
+name: Verify released Codex client
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  attestations: read
+
+concurrency:
+  group: codex-acceptance
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    environment:
+      name: gateway-production
+      deployment: false
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --workspace apps/gateway --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Download and verify the published client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(awk -F'"' '/^version = / {print $2; exit}' apps/codex/Cargo.toml)
+          file="$RUNNER_TEMP/modelport-macos-arm64"
+          gh release download "codex-v$version" -p modelport-macos-arm64 -D "$RUNNER_TEMP"
+          gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/client.yml" \
+            --source-ref refs/heads/main
+          chmod 700 "$file"
+          echo "MODELPORT_BIN=$file" >> "$GITHUB_ENV"
+      - name: Install verified CLI, desktop engine and Fly CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          codex_engine() {
+            local target=$1 version=$2 sha=$3
+            mkdir "$target"
+            curl -fsSL --retry 3 --max-time 180 -o "$target.tgz" \
+              "https://registry.npmjs.org/@openai/codex/-/codex-$version-darwin-arm64.tgz"
+            printf '%s  %s.tgz\n' "$sha" "$target" | shasum -a 256 -c -
+            tar xzf "$target.tgz" -C "$target"
+            local binary="$PWD/$target/package/vendor/aarch64-apple-darwin/bin/codex"
+            "$binary" --version
+            echo "${target}_BIN=$binary" >> "$GITHUB_ENV"
+          }
+          codex_engine CLI 0.177.4 38ebfe0d774a57c9daa20db059291349f08ed8ef703497140551bd125da59131
+          codex_engine DESKTOP 0.180.0-alpha.5.1 db3a03b62b45dcf525f5b90fc6e1fa7af9acb49d7c741fd79a6faa47b7aed020
+          curl -fsSL --retry 3 --max-time 120 -o flyctl.tar.gz \
+            https://github.com/superfly/flyctl/releases/download/v0.5.35/flyctl_0.5.35_macOS_arm64.tar.gz
+          echo '38eff604de9b75cd5020b8d33d650ba4773c772af704f10c18a0388ae311728b  flyctl.tar.gz' | shasum -a 256 -c -
+          tar xzf flyctl.tar.gz flyctl
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Create a private login keychain for this runner
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/client.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$file"
+          security set-keychain-settings -lut 2400 "$file"
+          security unlock-keychain -p "$password" "$file"
+          security list-keychains -d user -s "$file"
+          security default-keychain -d user -s "$file"
+      - name: Verify both clients against production with a disposable trial
+        env:
+          FLY_APP: ${{ vars.FLY_APP }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: node apps/gateway/tools/acceptance/verify-codex.ts --production
+      - name: Revoke the trial if interrupted
+        if: always()
+        env:
+          FLY_APP: ${{ vars.FLY_APP }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/codex-trial-id" ]]; then
+            node apps/gateway/tools/acceptance/verify-codex.ts --production --cleanup
+          fi
+      - name: Remove test keychain
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/client.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/client.keychain-db"
+          fi

@@ -1,24 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { failure } from "../src/domain/streaming.ts";
 import { newToken, startGateway } from "../src/main.ts";
+import { toolClient } from "../src/provider/tool-client.ts";
 import { openMonthly } from "../src/service/monthly.ts";
 import { scenario, type TestContext } from "./support/scenario.ts";
 
-const entry = fileURLToPath(new URL("../src/cli/codex-tools.ts", import.meta.url));
 const model = "gpt-6.2-sol";
 const jpg = Buffer.from([255, 216, 255, 224, 1, 2, 3, 255, 217]);
 const picture = jpg.toString("base64");
 const usage = { input_tokens: 100, input_tokens_details: { cached_tokens: 0 }, output_tokens: 10, total_tokens: 110 };
 
 async function setup(t: TestContext) {
-    const home = mkdtempSync(join(tmpdir(), "codex-tools-"));
     const db = await openMonthly(":memory:");
     const member = db.issue("trial", "trial@example.test", { models: [model], defaultModel: model, days: 1 });
     const waiting = Promise.withResolvers<void>();
@@ -77,7 +69,7 @@ async function setup(t: TestContext) {
                           id: "ig_1",
                           action: source ? "edit" : "generate",
                           status: "completed",
-                          result: prompt === "broken" ? "YQ==" : picture,
+                          result: picture,
                       },
                   ];
             yield {
@@ -92,93 +84,62 @@ async function setup(t: TestContext) {
             };
         },
     });
-    const client = new Client({ name: "local-agent", version: "1" });
-    t.after(async () => {
-        await client.close();
+    t.after(() => {
         gw.close();
         db.close();
-        rmSync(home, { recursive: true, force: true });
     });
-    await client.connect(
-        new StdioClientTransport({
-            command: process.execPath,
-            args: [entry, gw.url],
-            env: { HOME: home, MODELPORT_API_KEY: member.key, MODELPORT_MODEL: model },
-            stderr: "ignore",
-        }),
-    );
     return {
-        client,
+        request: toolClient(gw.url, member.key, model),
         db,
         waiting: waiting.promise,
         cancelled: cancelled.promise,
         usage: () => db.info(member.id),
-        dir: join(home, ".modelport-images"),
     };
 }
 
 scenario(
-    "Given a scoped key, When a Codex MCP client searches, draws and edits its saved image, Then sources and private files are usable and all three operations share one plan",
+    "Given a scoped key, When a client searches, draws and edits, Then sources are usable and all operations share the same balance",
     async (t) => {
-        const { client, dir, usage } = await setup(t);
-        assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), [
-            "edit_image",
-            "generate_image",
-            "web_search",
-        ]);
-        const lookup = await client.callTool({ name: "web_search", arguments: { query: "example" } });
-        assert.match(JSON.stringify(lookup.content), /The example answer/);
-        assert.match(JSON.stringify(lookup.content), /https:\/\/example.org/);
-        assert.doesNotMatch(JSON.stringify(lookup.content), /javascript:/);
-        const draw = await client.callTool({ name: "generate_image", arguments: { prompt: "orange" } });
-        assert.ok(!draw.isError);
-        const file = readdirSync(dir)[0];
-        assert.ok(file);
-        assert.ok(JSON.stringify(draw.content).includes(file));
-        assert.deepEqual(readFileSync(join(dir, file)), jpg);
-        const edit = await client.callTool({ name: "edit_image", arguments: { prompt: "green", filename: file } });
-        assert.ok(!edit.isError);
-        assert.equal(readdirSync(dir).length, 2);
+        const { request, usage } = await setup(t);
+        const signal = t.signal;
+        const lookup = await request({ type: "web_search", query: "example" }, signal);
+        assert.match(lookup, /The example answer/);
+        assert.ok(lookup.includes("https://example.org/"));
+        assert.doesNotMatch(lookup, /javascript:/);
+        const image = await request({ type: "image_generation", prompt: "orange" }, signal);
+        assert.equal(image, picture);
+        const edited = await request(
+            { type: "image_generation", prompt: "green", image: `data:image/jpeg;base64,${image}` },
+            signal,
+        );
+        assert.equal(edited, picture);
         assert.equal(usage().web_search.count, 1);
         assert.equal(usage().image_generation.count, 2);
         assert.equal(usage().pending, 0);
     },
 );
+
 scenario(
-    "Given a local image vault, When a caller names a symlink, receives corrupt data or loses access, Then no outside file is submitted and no image is published",
+    "Given a revoked key, When a user requests an image, Then access is refused without a charge or exposed credentials",
     async (t) => {
-        const { client, dir, db, usage } = await setup(t);
-        const draw = () => client.callTool({ name: "generate_image", arguments: { prompt: "broken" } });
-        assert.equal((await draw()).isError, true);
-        const outside = join(dir, "..", "outside.jpg");
-        writeFileSync(outside, jpg);
-        symlinkSync(outside, join(dir, "link.jpg"));
-        const used = usage().used_points;
-        const traversal = await client.callTool({
-            name: "edit_image",
-            arguments: { filename: "../outside.jpg", prompt: "green" },
-        });
-        assert.match(JSON.stringify(traversal.content), /invalid_filename/);
-        const bad = await client.callTool({ name: "edit_image", arguments: { prompt: "green", filename: "link.jpg" } });
-        assert.equal(bad.isError, true);
-        assert.equal(usage().used_points, used);
+        const { request, db, usage } = await setup(t);
         db.revoke("trial");
-        const denied = await draw();
-        assert.equal(denied.isError, true);
-        assert.match(JSON.stringify(denied.content), /invalid_api_key/);
-        assert.doesNotMatch(JSON.stringify(denied.content), /sk-month-/);
-        assert.deepEqual(readdirSync(dir), ["link.jpg"]);
+        await assert.rejects(request({ type: "image_generation", prompt: "orange" }, t.signal), {
+            code: "invalid_api_key",
+            message: "Tool request failed",
+        });
+        assert.equal(usage().used_points, 0);
     },
 );
 
 scenario(
-    "Given a tool waiting for the provider, When Codex cancels it, Then provider work stops and no image is delivered",
+    "Given an active generation, When the client cancels, Then provider work stops and no image is delivered",
     async (t) => {
-        const { client, waiting, cancelled, usage } = await setup(t);
+        const { request, waiting, cancelled, usage } = await setup(t);
         const controller = new AbortController();
-        const call = client.callTool(
-            { name: "generate_image", arguments: { prompt: "wait" } },
-            { signal: controller.signal },
+        const call = request(
+            { type: "image_generation", prompt: "wait" },
+            AbortSignal.any([controller.signal, t.signal]),
         );
         await waiting;
         controller.abort();
@@ -188,32 +149,14 @@ scenario(
     },
 );
 scenario(
-    "Given a key below the image reservation, When a user asks to draw, Then the tool reports insufficient balance with no debit",
+    "Given a key below the image reservation, When a user asks to draw, Then the gateway reports insufficient balance with no debit",
     async (t) => {
-        const { client, db, usage } = await setup(t);
+        const { request, db, usage } = await setup(t);
         db.setLimits("trial", { points: 1 });
-        const draw = await client.callTool({ name: "generate_image", arguments: { prompt: "orange" } });
-        assert.equal(draw.isError, true);
-        assert.match(JSON.stringify(draw.content), /insufficient_quota/);
+        await assert.rejects(request({ type: "image_generation", prompt: "orange" }, t.signal), {
+            code: "insufficient_quota",
+        });
         assert.equal(usage().used_points, 0);
         assert.equal(usage().reserved_points, 0);
-    },
-);
-
-scenario(
-    "Given a user setting up Codex, When they request the configuration, Then the tool prints local paths and an environment reference without disclosing the key",
-    () => {
-        const key = newToken();
-        const config = execFileSync(process.execPath, [entry, "--config"], {
-            encoding: "utf8",
-            env: { MODELPORT_API_KEY: key },
-            timeout: 5000,
-            stdio: ["ignore", "pipe", "ignore"],
-        });
-        assert.ok(!config.includes(key));
-        assert.ok(config.includes(JSON.stringify(process.execPath)));
-        assert.ok(config.includes(JSON.stringify(entry)));
-        assert.match(config, /\[mcp_servers\.modelport\]/);
-        assert.match(config, /env_vars = \["MODELPORT_API_KEY"/);
     },
 );

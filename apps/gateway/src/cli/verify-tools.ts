@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createPublicKey, publicEncrypt, randomUUID } from "node:crypto";
 import { GatewayError } from "../contracts/error.ts";
 import { newToken, startGateway } from "../main.ts";
 import { productionBase, toolClient } from "../provider/tool-client.ts";
@@ -20,16 +20,50 @@ async function confirmRevoked(base: string, key: string) {
     }
     console.log("Temporary key revoked, verified HTTP 401");
 }
-async function verify(db: Awaited<ReturnType<typeof openMonthly>>, base: string) {
-    const { id, key } = db.issue(name, `${name}@example.test`, {
+type Ledger = Awaited<ReturnType<typeof openMonthly>>;
+function trial(db: Ledger, account: string, points: number, concurrency: number) {
+    return db.issue(account, `${account}@example.test`, {
         trial: true,
         days: 1,
         models: [model],
         defaultModel: model,
         effort: "medium",
-        points: 60,
-        concurrency: 1,
+        points,
+        concurrency,
     });
+}
+
+// Fly SSH returns only ciphertext. The one-use private key never leaves the QA runner.
+function clientTrial(db: Ledger, action: string) {
+    const [, , , id, encoded] = process.argv;
+    if (!id || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) {
+        throw new GatewayError("invalid_trial", "Invalid trial");
+    }
+    const account = `qa-codex-${id}`;
+    if (action === "--revoke-client") {
+        db.revoke(account);
+        console.log("REVOKED");
+        return;
+    }
+    if (!encoded || !/^[a-zA-Z0-9_-]{380,415}$/.test(encoded)) {
+        throw new GatewayError("invalid_recipient", "Invalid recipient");
+    }
+    const publicKey = createPublicKey({ format: "der", type: "spki", key: Buffer.from(encoded, "base64url") });
+    if (publicKey.asymmetricKeyType !== "rsa" || publicKey.asymmetricKeyDetails?.modulusLength !== 2048) {
+        throw new GatewayError("invalid_recipient", "Invalid recipient");
+    }
+    const { key } = trial(db, account, 220, 2);
+    try {
+        const wrapped = publicEncrypt({ key: publicKey, oaepHash: "sha256" }, Buffer.from(key));
+        console.log("TRIAL", wrapped.toString("base64url"));
+    } catch (error) {
+        db.revoke(account);
+        throw error;
+    }
+}
+
+async function verify(db: Ledger, base: string) {
+    const { id, key } = trial(db, name, 60, 1);
     const revoke = () => db.revoke(name);
     const stop = () => {
         revoke();
@@ -103,6 +137,15 @@ async function verify(db: Awaited<ReturnType<typeof openMonthly>>, base: string)
 }
 async function main() {
     const target = process.argv[2];
+    if (target === "--issue-client" || target === "--revoke-client") {
+        const db = await openMonthly();
+        try {
+            clientTrial(db, target);
+        } finally {
+            db.close();
+        }
+        return;
+    }
     if (target !== "--production" && target !== "--local") {
         throw new GatewayError("usage", "Select a target");
     }
