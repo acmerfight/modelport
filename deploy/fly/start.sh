@@ -12,7 +12,7 @@ fi
 
 # An import or credential-store failure must fail startup, even before login.
 state=$(node --input-type=module -e '
-    import { codexProfile } from "./src/gateway.ts";
+    import { codexProfile } from "./src/main.ts";
     process.stdout.write(codexProfile.status().state);
 ')
 case "$state" in
@@ -27,4 +27,4 @@ case "$state" in
     *) exit 1 ;;
 esac
 caddy start --config /app/deploy/fly/Caddyfile
-exec node src/gateway.ts --codex-oauth
+exec node src/main.ts --codex-oauth

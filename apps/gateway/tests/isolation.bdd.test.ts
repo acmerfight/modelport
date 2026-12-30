@@ -3,10 +3,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Send } from "../src/contracts/wire.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import type { GatewayOptions, Report } from "../src/http/server.ts";
-import { openMonthly } from "../src/monthly.ts";
-import { failure } from "../src/streaming.ts";
+import { failure } from "../src/domain/streaming.ts";
+import type { GatewayOptions, Report } from "../src/http/types.ts";
+import { newToken, startGateway } from "../src/main.ts";
+import { openMonthly } from "../src/service/monthly.ts";
+import { replies } from "../tools/support/responses.ts";
 import { accessPeer } from "./support/access.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, scenario } from "./support/scenario.ts";
@@ -86,9 +87,11 @@ async function setup(
             signal: signal ?? null,
         });
     const status = async () =>
-        (
-            await fetch(gw.url + "/status", { headers: { connection: "close", authorization: "Bearer " + owner } })
-        ).json();
+        replies.status.parse(
+            await (
+                await fetch(gw.url + "/status", { headers: { connection: "close", authorization: "Bearer " + owner } })
+            ).json(),
+        );
     return {
         a,
         b,
@@ -166,12 +169,12 @@ scenario(
         const extra = call(a, "full");
         const next = await Promise.race([wait, extra]);
         assert.equal(next.status, 429);
-        assert.equal((await next.json()).error.code, "gateway_busy");
+        assert.equal(replies.failure.parse(await next.json()).error.code, "gateway_busy");
         clock.tick(110);
         const timed = (await Promise.all([wait, extra])).find((r) => r !== next);
         assert.ok(timed);
         assert.equal(timed.status, 429);
-        assert.equal((await timed.json()).error.code, "queue_timeout");
+        assert.equal(replies.failure.parse(await timed.json()).error.code, "queue_timeout");
         assert.equal(db.info(a.id).pending, 1);
         assert.deepEqual(started, ["hold"]);
         unblock();
@@ -243,7 +246,7 @@ scenario(
         const r = await call(a, "blocked", args);
         assert.equal(r.status, 429);
         assert.ok(Number(r.headers.get("retry-after")) > 0);
-        assert.equal((await r.json()).error.code, "token_rate_limited");
+        assert.equal(replies.failure.parse(await r.json()).error.code, "token_rate_limited");
         assert.equal((await call(b, "second", args)).status, 200);
         assert.equal((await call(b, "oversize", { max_output_tokens: 2048 })).status, 413);
         assert.deepEqual(started, ["first", "second"]);
@@ -290,7 +293,7 @@ scenario(
         for (let i = 0; i < 3; i++) {
             const r = await call(a, "try", { max_output_tokens: 128 });
             assert.equal(r.status, 429);
-            assert.equal((await r.json()).error.code, "rate_limit_exceeded");
+            assert.equal(replies.failure.parse(await r.json()).error.code, "rate_limit_exceeded");
         }
         const state = await status();
         assert.equal(state.scheduling.limit, 4);
@@ -316,7 +319,7 @@ scenario(
         const waiting = [call(one, "wait"), call(one, "overflow")];
         const overflow = await Promise.race(waiting);
         assert.equal(overflow.status, 429);
-        assert.equal((await overflow.json()).error.code, "gateway_busy");
+        assert.equal(replies.failure.parse(await overflow.json()).error.code, "gateway_busy");
         const another = call(three, "hold-two");
         await second;
         const last = call(three, "hold-three");

@@ -1,0 +1,10 @@
+{
+    "extends": "../../packages/tsconfig/base.json",
+    "compilerOptions": {
+        "module": "preserve",
+        "jsx": "react-jsx",
+        "lib": ["ES2024", "DOM", "DOM.Iterable"]
+    },
+    "include": ["src/client/**/*", "src/shared/**/*"],
+    "exclude": ["src/client/speech.ts"]
+}

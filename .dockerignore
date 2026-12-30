@@ -4,8 +4,8 @@
 !apps/gateway/package.json
 !apps/gateway/src/**/*.ts
 !apps/gateway/src/storage/schema.sql
-!apps/gateway/src/media-worker.py
-!apps/gateway/src/monitor.html
+!apps/gateway/src/service/media-worker.py
+!apps/gateway/src/http/monitor.html
 !packages/contracts/package.json
 !packages/contracts/*.ts
 !deploy/fly/Caddyfile

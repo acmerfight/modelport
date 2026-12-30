@@ -13,6 +13,7 @@
             "dependency-cruiser.config.ts",
             "!!package-lock.json",
             "!!**/node_modules",
+            "!!worker-configuration.d.ts",
             "!!**/.local",
             "!!audit-results"
         ]

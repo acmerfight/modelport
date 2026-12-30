@@ -3,10 +3,10 @@ import { once } from "node:events";
 import type { IncomingHttpHeaders } from "node:http";
 import { createServer } from "node:http";
 import { zstdDecompressSync } from "node:zlib";
+import { localRequire as require } from "../../src/config/dependencies.ts";
 import { openSocket, portOf } from "../../src/contracts/network.ts";
 import type { Item, ProviderEvent } from "../../src/contracts/wire.ts";
-import { localRequire as require } from "../../src/dependencies.ts";
-import type { Provider } from "../../src/direct.ts";
+import type { Provider } from "../../src/provider/direct.ts";
 import type { TestContext } from "./scenario.ts";
 
 type Frame = {

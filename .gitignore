@@ -36,3 +36,4 @@ modelport-*.tar.gz
 dist/
 coverage/
 evidence/
+worker-configuration.d.ts

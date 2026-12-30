@@ -1,119 +1,29 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
-import { zstdDecompressSync } from "node:zlib";
 import { managementPath } from "@modelport/contracts";
-import { affinity, applyCachePartition } from "../affinity.ts";
-import { clientParameter, diagnosticCode, errorBody, invalid, providerFailure } from "../api-errors.ts";
-import { applyPolicy, capabilities, samplingPolicy } from "../capabilities.ts";
-import { chatRequest, chatResponse, chatStream } from "../chat.ts";
 import { portOf } from "../contracts/network.ts";
-import type { Body, Draft, Model, Models, ProviderEvent, Send, Tool } from "../contracts/wire.ts";
 import { isRecord } from "../contracts/wire.ts";
+import { clientParameter, diagnosticCode, errorBody } from "../domain/api-errors.ts";
 import { classifyResult } from "../domain/outcome.ts";
-import type { Usage } from "../domain/pricing.ts";
-import { budgetFor, estimateInput, meteredModel } from "../domain/pricing.ts";
-import { fairScheduler } from "../fair-scheduler.ts";
-import { providerHealth } from "../health.ts";
-import { generated, meterTools } from "../image-usage.ts";
-import { attachSocket } from "../inbound.ts";
-import { mediaStore, uploadLimit } from "../media.ts";
-import { messagesError, messagesRequest, messagesResponse, messagesStream } from "../messages.ts";
-import type { createMonitor } from "../monitor.ts";
-import { normalize, publicEvent, validate } from "../protocol.ts";
-import { responseState } from "../response-state.ts";
-import { streamWindows } from "../resume.ts";
-import type { openMonthly } from "../service/monthly.ts";
+import { budgetFor, estimateInput } from "../domain/pricing.ts";
+import { failure, idleClock } from "../domain/streaming.ts";
+import { fairScheduler } from "../service/fair-scheduler.ts";
+import { providerHealth } from "../service/health.ts";
+import { mediaStore } from "../service/media.ts";
+import { responseState } from "../service/response-state.ts";
+import { streamWindows } from "../service/resume.ts";
 import { tokenRate } from "../service/token-rate.ts";
-import { failure, idleClock, readUsage } from "../streaming.ts";
-
-type Progress = {
-    readonly id: string;
-    readonly endpoint: string;
-    readonly member: number | undefined;
-    readonly started: number;
-    stage: "parse" | "queue" | "prepare" | "upstream" | "stream";
-    upstreamMs?: number;
-    httpStatus?: number;
-    client: string;
-    readonly agent: string;
-    readonly transport: string;
-    model: string | null;
-    firstMs: number | null;
-    events: number;
-    usage: Usage | null;
-    heavy?: boolean;
-    queueMs?: number;
-    media?: { files: number; frames: number; segments: number };
-    omitted?: string[];
-    autoCache?: boolean;
-    noSessionHint?: boolean;
-    effort?: string | undefined;
-    affinity?: string;
-    session?: string;
-    reservedPoints?: number;
-    lastByteAt?: number;
-    lastProgressAt?: number;
-    firstProgressMs?: number;
-    firstTextMs?: number;
-    maxProgressGapMs?: number;
-    lastAt?: number;
-    incompleteReason?: string;
-    storeWarning?: string;
-    error?: string;
-    points?: number | undefined;
-    billingPending?: boolean;
-    resumes?: number;
-};
-export type Report = Readonly<
-    Progress & {
-        outcome: string;
-        calls: number;
-        toolResults: number;
-        usageState: string;
-        ms: number;
-        quotaBlocked?: boolean;
-    }
->;
-export type GatewayOptions = {
-    readonly token: string;
-    readonly managementKey?: string | undefined;
-    readonly models?: Models;
-    readonly port?: number;
-    readonly send?: Send;
-    readonly report?: (record: Report) => void;
-    readonly idleMs?: number;
-    readonly progressMs?: number;
-    readonly sockets?: boolean;
-    readonly scheduling?: (Parameters<typeof fairScheduler>[0] & Parameters<typeof tokenRate>[0]) | undefined;
-    readonly expectedAccount?: string | undefined;
-    readonly monitor?: Pick<ReturnType<typeof createMonitor>, "attach" | "inFlight"> & {
-        readonly report: (r: Report) => void;
-        readonly serve?: ReturnType<typeof createMonitor>["serve"];
-        readonly rejected?: ReturnType<typeof createMonitor>["rejected"];
-        readonly settlement?: ReturnType<typeof createMonitor>["settlement"];
-    };
-    readonly monthly?: Awaited<ReturnType<typeof openMonthly>> | null | undefined;
-};
-function isFailure(
-    value: unknown,
-): value is Error & { code?: string; status?: number; until?: number; inferenceNotSent?: boolean } {
-    return (
-        value instanceof Error &&
-        (!("code" in value) || typeof value.code === "string") &&
-        (!("status" in value) || typeof value.status === "number") &&
-        (!("until" in value) || value.until === undefined || typeof value.until === "number") &&
-        (!("inferenceNotSent" in value) || typeof value.inferenceNotSent === "boolean")
-    );
-}
-
-// Loopback Responses and Chat gateway. Never accept an upstream URL or credential.
-
-function reply(res: http.ServerResponse, status: number, body: unknown) {
-    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
-    res.end(JSON.stringify(body));
-}
-
+import { accessControl } from "./access.ts";
+import { requestBody } from "./body.ts";
+import { catalogRoutes } from "./catalog.ts";
+import { type Delivery, deliver } from "./delivery.ts";
+import { attachSocket } from "./inbound.ts";
+import { manage } from "./management.ts";
+import { messagesError } from "./messages.ts";
+import { prepare } from "./prepare.ts";
+import { isFailure, reply } from "./reply.ts";
+import type { Progress, ServerOptions } from "./types.ts";
 export async function serveGateway({
     token,
     models,
@@ -131,59 +41,12 @@ export async function serveGateway({
     monthly,
     checkAccess,
     managementKey,
-}: GatewayOptions & {
-    checkAccess: ((id: number, digest: string, signal: AbortSignal) => Promise<boolean>) | undefined;
-    models: Models;
-    send: Send;
-    checkpoint?: {
-        readonly save: (value: unknown) => void;
-        readonly take: () =>
-            | {
-                  histories: Parameters<ReturnType<typeof responseState>["restore"]>[0];
-                  files: Parameters<ReturnType<typeof mediaStore>["restore"]>[0];
-              }
-            | undefined;
-    } | null;
-    authMode?: string;
-}) {
+}: ServerOptions) {
     if (!token || token.length < 32) {
         throw Error("Expected a strong gateway token");
     }
     const catalog = new Map(models.map((m) => [m.id, m]));
-    const secret = Buffer.from("Bearer " + token);
-    const identify = (header?: string) => {
-        header = header?.replace(/^Bearer +/i, "Bearer ");
-        const auth = Buffer.from(header ?? "");
-        if (auth.length === secret.length && timingSafeEqual(auth, secret)) {
-            return { identity: "owner" as const, policy: undefined };
-        }
-        return monthly?.resolveKey(header) ?? null;
-    };
-    // A lost disable request leaves the local ledger valid until the next retry.
-    const checkMember = async (
-        header: string | undefined,
-        identity: number | string,
-        signal: AbortSignal,
-    ): Promise<401 | 503 | undefined> => {
-        if (typeof identity !== "number" || !monthly) {
-            return;
-        }
-        try {
-            const digest = monthly.webBinding(identity);
-            if (!digest) {
-                return;
-            }
-            if (!checkAccess) {
-                return 503;
-            }
-            if (!(await checkAccess(identity, digest, signal)) || identify(header)?.identity !== identity) {
-                return 401;
-            }
-            return undefined;
-        } catch {
-            return 503;
-        }
-    };
+    const { identify, checkMember } = accessControl({ token, monthly, checkAccess });
     const media = mediaStore();
     const histories = responseState();
     const streams = streamWindows();
@@ -208,11 +71,11 @@ export async function serveGateway({
         }
         exhausted.set(identity, Math.min(until, Date.now() + 30000));
     }
-    const modelInfo = (m: Model) => ({ id: m.id, object: "model", created: m.created ?? 0, owned_by: "local" });
     const schedulingQueue = fairScheduler(scheduling, monthly?.concurrency);
     const rate = scheduling?.tpm === 0 ? null : tokenRate(scheduling);
     let inspecting = 0;
     const health = providerHealth();
+    const getCatalog = catalogRoutes({ monthly, models, catalog, scheduling, authMode, health, schedulingQueue, rate });
     const scope = (identity: number | string, model: string) => (identity === "owner" ? model : identity + "/" + model);
     const inFlight = monitor?.inFlight ?? new Map<string, Progress>();
     let active = 0,
@@ -231,7 +94,13 @@ export async function serveGateway({
         res.setHeader("x-local-request-id", id);
         res.setHeader("x-request-id", id);
         const route = (req.url?.split("?")[0] ?? "").replace(/\/$/, "");
-        const messages = route === "/v1/messages";
+        const protocol = {
+            messages: route === "/v1/messages",
+            chat: route === "/v1/chat/completions",
+            imageAPI: route === "/v1/images/generations",
+            compact: route === "/v1/responses/compact",
+        };
+        const { messages, chat, imageAPI, compact } = protocol;
         if (messages) {
             res.setHeader("request-id", id);
         }
@@ -249,44 +118,7 @@ export async function serveGateway({
         let principal: ReturnType<typeof identify> | undefined;
         const local = !req.headers.origin && req.headers.host === "127.0.0.1:" + portOf(server);
         if (route === managementPath) {
-            if (
-                !monthly ||
-                !managementKey ||
-                !/^mp-admin-[a-f0-9]{64}$/.test(managementKey) ||
-                managementKey === token
-            ) {
-                return reject(404, "unknown_endpoint");
-            }
-            const credential = Buffer.from(req.headers.authorization ?? "");
-            const expected = Buffer.from("Bearer " + managementKey);
-            if (!local || credential.length !== expected.length || !timingSafeEqual(credential, expected)) {
-                return reject(401, "invalid_api_key");
-            }
-            if (req.method !== "POST" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
-                return reject(400, "invalid_request");
-            }
-            try {
-                const chunks: Buffer[] = [];
-                let bytes = 0;
-                for await (const part of req) {
-                    bytes += part.length;
-                    if (bytes > 2048) {
-                        return reject(413, "request_too_large");
-                    }
-                    chunks.push(part);
-                }
-                const data: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-                return reply(res, 200, monthly.manage(data));
-            } catch (e) {
-                const code = isFailure(e) ? e.code : undefined;
-                if (code === "member_exists" || code === "unknown_member") {
-                    return reject(409, "member_conflict");
-                }
-                if (e instanceof SyntaxError || code === "invalid_limits" || code === "invalid_email") {
-                    return reject(400, "invalid_request");
-                }
-                return reject(503, "ledger_unavailable");
-            }
+            return manage(req, res, reject, local, { token, monthly, managementKey });
         }
         const header =
             req.headers.authorization ??
@@ -331,7 +163,7 @@ export async function serveGateway({
             return streams.handle(req, res, streamRoute[1] ?? "", stateOwner, reject);
         }
         const upload = route === "/v1/files" || route === "/v1/audio/transcriptions";
-        const imageAPI = route === "/v1/images/generations";
+
         const file = /^\/v1\/files\/(file-[0-9a-f]{40})$/.exec(route);
         if (file && req.method === "DELETE") {
             if (!media.remove(stateOwner, file[1] ?? "")) {
@@ -339,8 +171,6 @@ export async function serveGateway({
             }
             return reply(res, 200, { id: file[1] ?? "", object: "file", deleted: true });
         }
-        const chat = route === "/v1/chat/completions",
-            compact = route === "/v1/responses/compact";
         const detail = /^\/v1\/models\/([^/]+)$/.exec(route);
         const method =
             detail ||
@@ -359,75 +189,8 @@ export async function serveGateway({
             res.setHeader("allow", method);
             return reject(405, "method_not_allowed");
         }
-        const visible = (id: string) =>
-            !member || (meteredModel(id) && (!policy?.models || policy.models.includes(id)));
-        if (route === "/v1/capabilities") {
-            return reply(res, 200, {
-                object: "list",
-                data: models
-                    .filter((m) => visible(m.id))
-                    .map((m) => capabilities(policy?.effort ? { ...m, effort: policy.effort } : m)),
-            });
-        }
-        if (route === "/v1/usage") {
-            if (!member) {
-                return reply(res, 200, { plan: "local_owner" });
-            }
-            try {
-                return reply(res, 200, monthly.info(identity, scheduling?.perUser));
-            } catch {
-                return reject(503, "ledger_unavailable");
-            }
-        }
-        if (detail) {
-            if (!visible(detail[1] ?? "")) {
-                return reject(404, "unknown_model", "model");
-            }
-            const spec = catalog.get(detail[1] ?? "");
-            return spec ? reply(res, 200, modelInfo(spec)) : reject(404, "unknown_model", "model");
-        }
-        if (member && route === "/v1/status") {
-            return reject(403, "owner_only");
-        }
-        if (req.method === "GET" && route === "/v1/status") {
-            let pendingReview: number | undefined;
-            try {
-                pendingReview = monthly?.reviewCount();
-            } catch {
-                return reject(503, "ledger_unavailable");
-            }
-            return reply(res, 200, {
-                service: "local-responses-v2",
-                auth_mode: authMode,
-                pid: process.pid,
-                health: Object.fromEntries(models.map((m) => [m.id, health.status(m.id)])),
-                active,
-                scheduling: schedulingQueue.status(),
-                pending_review: pendingReview,
-                tokenRate: rate?.status(),
-                unpriced_models: models.filter((m) => !meteredModel(m.id)).map((m) => m.id),
-                login_retry_ms: Math.max(0, authRetryAt - Date.now()),
-                models: models.map((m) => m.id),
-            });
-        }
-        if (req.method === "GET" && route === "/v1/models") {
-            const available = models.filter((m) => visible(m.id));
-            const entries = models.catalog
-                ?.filter((m) => visible(m.slug))
-                .map((m) => (policy?.effort ? { ...m, default_reasoning_level: policy.effort } : m));
-            return reply(res, 200, {
-                object: "list",
-                models:
-                    entries ??
-                    available.map((m) => ({
-                        slug: m.id,
-                        ...(policy?.effort && { default_reasoning_level: policy.effort }),
-                        display_name: m.name || m.id,
-                        visibility: "list",
-                        context_window: m.contextWindow,
-                    })),
-                data: available.map(modelInfo),
-            });
+        if (req.method === "GET") {
+            return getCatalog(res, reject, route, detail, identity, policy, active, authRetryAt);
         }
         const finish = (data?: string) => (window ? window.end(data) : res.end(data));
         const started = Date.now();
@@ -487,7 +250,6 @@ export async function serveGateway({
         }
         let release: Awaited<ReturnType<typeof schedulingQueue.acquire>> | undefined,
             refresh: NodeJS.Timeout | undefined,
-            providerOutcome: Parameters<typeof classifyResult>[0]["provider"],
             settleRate: ((actual?: number) => void) | undefined,
             upstreamStart: number | undefined,
             queued: number | undefined;
@@ -498,51 +260,12 @@ export async function serveGateway({
             progress: ReturnType<typeof idleClock> | undefined,
             ledgerOpen = false;
         const fieldContext = { chat, legacy: false, prefixed: false };
-        let sequence = 0;
+        const delivery: Delivery = { sequence: 0, calls: 0, provider: undefined };
         let signal = abort.signal;
         let outcome = "failed",
-            toolResults = 0,
-            calls = 0;
+            toolResults = 0;
         try {
-            const limit = upload ? uploadLimit : 8 * 1024 * 1024;
-            const bytes = Number(req.headers["content-length"]);
-            if (bytes > limit) {
-                invalid("request_too_large", null, 413);
-            }
-            async function read() {
-                const chunks = [];
-                let size = 0;
-                for await (const chunk of req) {
-                    size += chunk.length;
-                    if (size > limit) {
-                        throw Object.assign(Error(), { status: 413 });
-                    }
-                    chunks.push(chunk);
-                }
-                return Buffer.concat(chunks);
-            }
-            async function parse() {
-                let body: unknown;
-                const encoding = req.headers["content-encoding"] ?? "identity";
-                if (!["identity", "zstd"].includes(encoding)) {
-                    throw failure("unsupported_encoding", 415);
-                }
-                const raw = await read();
-                try {
-                    const content =
-                        encoding === "zstd" ? zstdDecompressSync(raw, { maxOutputLength: 8 * 1024 * 1024 }) : raw;
-                    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(content));
-                } catch (e) {
-                    if (e instanceof Error && "code" in e && e.code === "ERR_BUFFER_TOO_LARGE") {
-                        invalid("request_too_large", null, 413);
-                    }
-                    invalid("invalid_json");
-                }
-                if (!isRecord(body)) {
-                    invalid("invalid_json");
-                }
-                return body;
-            }
+            const { read, parse, bytes } = requestBody(req, upload);
             // Inspect only small, size-declared JSON. Keep large/unknown request streams paused.
             let incoming: Record<string, unknown> | undefined;
             if (
@@ -617,115 +340,29 @@ export async function serveGateway({
                 return;
             }
             incoming ??= await parse();
-            if (imageAPI) {
-                if (typeof incoming["prompt"] !== "string" || !incoming["prompt"].trim()) {
-                    invalid("invalid_value", "prompt");
-                }
-                for (const k of Object.keys(incoming)) {
-                    if (!["model", "prompt", "size", "quality", "n", "response_format", "output_format"].includes(k)) {
-                        invalid("unsupported_parameter", k);
-                    }
-                }
-                const format = incoming["response_format"];
-                if ((incoming["n"] ?? 1) !== 1 || (format !== undefined && format !== "b64_json")) {
-                    invalid("unsupported_parameter");
-                }
-                const tool: Draft<Tool> = { type: "image_generation" };
-                for (const k of ["size", "quality", "output_format"]) {
-                    if (incoming[k] != null) {
-                        tool[k] = incoming[k];
-                    }
-                }
-                incoming = {
-                    model: incoming["model"] ?? policy?.defaultModel ?? "gpt-6.3-astra",
-                    reasoning: { effort: policy?.effort ?? "low" },
-                    input: incoming["prompt"],
-                    tools: [tool],
-                    tool_choice: { type: "image_generation" },
-                };
-            }
-            const model = incoming["model"] === undefined ? policy?.defaultModel : incoming["model"];
-            if (typeof model !== "string" || !catalog.has(model)) {
-                invalid("unknown_model", "model");
-            }
-            if (policy?.models && !policy.models.includes(model)) {
-                invalid("model_not_allowed", "model", 403);
-            }
-            record.model = model;
-            let body: Body = { ...incoming, model };
-            await media.expand(
-                body,
-                chat ? "chat" : messages ? "messages" : "responses",
-                stateOwner,
-                signal,
-                allowMedia,
+            const prepared = await prepare(incoming, {
+                req,
+                res,
+                media,
+                histories,
                 record,
-            );
-            signal.throwIfAborted();
-            if (record.media) {
-                res.setHeader("x-local-media-frames", String(record.media.frames));
-                res.setHeader("x-local-media-segments", String(record.media.segments));
-            }
-            const base = { id: "chatcmpl-" + id, created: Math.floor(started / 1000), model: body.model };
-            const convertMessages = messages && body.stream ? messagesStream(base) : null;
-            const convertChat = chat && body.stream ? chatStream(base, body.stream_options?.include_usage) : null;
-            fieldContext.legacy = body.max_tokens != null;
-            if (chat) {
-                body = chatRequest(body);
-            }
-            if (messages) {
-                body = messagesRequest(body);
-            }
-            const sampling = samplingPolicy(body, req.headers, route);
-            const omitted = [
-                ...applyPolicy(body, catalog.get(body.model), sampling),
-                ...validate(body, req.headers["x-local-strict"] === "true", compact),
-            ];
-            if (omitted.length) {
-                record.omitted = omitted;
-                res.setHeader("x-local-omitted-params", omitted.join(","));
-            }
-            if (policy?.effort && body.reasoning?.effort == null) {
-                body = { ...body, reasoning: { ...body.reasoning, effort: policy.effort } };
-            }
-            const previous = body.previous_response_id;
-            const resumed = histories.resume(body, stateOwner);
-            if (
-                record.client === "local" &&
-                Array.isArray(body.input) &&
-                body.input.some((i) => i?.type === "additional_tools")
-            ) {
-                record.client = "codex";
-            }
-            const key = resumed ?? affinity(body, req.headers, record.client, member ? identity : null, token);
-            const request = normalize(body, catalog, key.automatic ? undefined : key.id);
-            fieldContext.prefixed = !!request.syntheticPrefix;
-            applyCachePartition(request, key);
-            res.setHeader("x-local-cache-source", resumed ? "previous_response_id" : key.source);
-            record.autoCache = !!key.automatic;
-            record.noSessionHint = !resumed && (!!key.automatic || key.source === "independent");
-            if (expectedAccount) {
-                request.expectedAccount = expectedAccount;
-            }
-            const effort = request.body.reasoning?.effort;
-            if (
-                effort &&
-                (catalog.get(model)?.levels?.includes(effort) ||
-                    ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(effort))
-            ) {
-                record.effort = effort;
-            }
-            if (compact) {
-                request.body.input.push({ type: "compaction_trigger" });
-            }
-            record.model = request.body.model;
-            record.affinity = resumed ? "previous_response_id" : key.source;
-            record.session = key.id.slice(0, 8);
+                fieldContext,
+                catalog,
+                policy,
+                stateOwner,
+                token,
+                identity,
+                expectedAccount,
+                allowMedia,
+                signal,
+                protocol,
+            });
+            const { body, request } = prepared;
             if (expectedAccount && Date.now() < authRetryAt) {
                 throw failure("upstream_authentication_failed", 503);
             }
             await confirmAccess();
-            finishHealth = health.start(scope(identity, record.model));
+            finishHealth = health.start(scope(identity, request.body.model));
             const estimate = estimateInput(request.body);
             const predicted = estimate.tokens + Math.min(4096, request.body.max_output_tokens ?? 1024);
             settleRate = rate?.reserve(identity, predicted);
@@ -738,7 +375,7 @@ export async function serveGateway({
                     if (identify(header)?.identity !== identity) {
                         throw failure("invalid_api_key", 401);
                     }
-                    const hold = monthly.begin(identity, id, record.model, {
+                    const hold = monthly.begin(identity, id, request.body.model, {
                         image: images.length > 0,
                         budget: budgetFor(request.body, images, estimate.budget),
                         idempotencyKey: req.headers["idempotency-key"]?.toString(),
@@ -780,7 +417,7 @@ export async function serveGateway({
             };
             record.stage = "upstream";
             upstreamStart = Date.now() - started;
-            providerOutcome = "running";
+            delivery.provider = "running";
             const events = await send(request, signal, touch, (h) => {
                 for (const k of ["retry-after", "retry-after-ms"]) {
                     const v = h.get(k);
@@ -810,165 +447,17 @@ export async function serveGateway({
                     await once(res, "drain", { signal });
                 }
             };
-            const finishedItems = [];
-            for await (const event of events) {
-                const e: Draft<ProviderEvent> = event?.response ? { ...event, response: { ...event.response } } : event;
-                if (typeof e?.type !== "string" || !/^[-a-zA-Z0-9_.]+$/.test(e.type)) {
-                    throw failure("invalid_upstream_event");
-                }
-                signal.throwIfAborted();
-                clock?.touch();
-                if (!publicEvent(e.type)) {
-                    continue;
-                }
-                if (
-                    e.type?.endsWith(".delta") ||
-                    e.type === "response.web_search_call.searching" ||
-                    e.type === "response.image_generation_call.generating" ||
-                    (e.type === "response.image_generation_call.partial_image" &&
-                        typeof e.partial_image_b64 === "string" &&
-                        e.partial_image_b64.length > 0) ||
-                    e.type === "response.output_item.done" ||
-                    e.type === "response.completed"
-                ) {
-                    progress.touch();
-                    record.maxProgressGapMs = Math.max(
-                        record.maxProgressGapMs ?? 0,
-                        Date.now() - (record.lastProgressAt ?? started),
-                    );
-                    record.lastProgressAt = Date.now();
-                    record.firstProgressMs ??= record.lastProgressAt - started;
-                }
-                record.stage = "stream";
-                record.events++;
-                record.firstMs ??= Date.now() - started;
-                record.lastAt = Date.now();
-                if (e.type === "response.output_text.delta" && e.delta) {
-                    record.firstTextMs ??= Date.now() - started;
-                }
-                if (e.type === "response.output_item.done" && e.item) {
-                    finishedItems.push(e.item);
-                }
-                const incomplete = e.type === "response.incomplete";
-                const terminal = e.type === "response.completed" || incomplete;
-                if (["response.failed", "error", "response.cancelled"].includes(e.type)) {
-                    throw providerFailure(e);
-                }
-                if (terminal) {
-                    const r = e.response;
-                    if (!r || (r.status && r.status !== (incomplete ? "incomplete" : "completed"))) {
-                        throw failure("invalid_terminal_response");
-                    }
-                    if (!r.output?.length) {
-                        r.output = finishedItems;
-                    }
-                    if (!Array.isArray(r.output)) {
-                        throw failure("invalid_terminal_response");
-                    }
-                    providerOutcome = incomplete ? "incomplete" : "completed";
-                    // A completed image can precede a truncated text response.
-                    // Intermediate snapshots are not settled costs, even when all counts are present.
-                    record.usage = meterTools(r, readUsage(r.usage ?? e.usage));
-                    if (record.usage?.images && !res.headersSent) {
-                        res.setHeader("x-local-generated-images", String(record.usage.images));
-                        if (record.usage.imageTokens) {
-                            res.setHeader("x-local-image-tokens", String(record.usage.imageTokens));
-                        }
-                    }
-                    r.status = incomplete ? "incomplete" : "completed";
-                    if (incomplete) {
-                        r.error = null;
-                        record.incompleteReason = ["max_output_tokens", "content_filter"].includes(
-                            r.incomplete_details?.reason ?? "",
-                        )
-                            ? (r.incomplete_details?.reason ?? "unknown")
-                            : "unknown";
-                    }
-                    calls = r.output.filter((i) => ["function_call", "custom_tool_call"].includes(i.type)).length;
-                    if (compact) {
-                        if (incomplete || !r.output.some((i) => i.type === "compaction" && i.encrypted_content)) {
-                            throw failure("missing_compaction");
-                        }
-                        reply(res, 200, {
-                            id: r.id,
-                            object: "response.compaction",
-                            created_at: r.created_at ?? base.created,
-                            output: r.output,
-                            usage: r.usage,
-                        });
-                        outcome = "completed";
-                        return;
-                    }
-                    if (body.store === true && !incomplete) {
-                        try {
-                            histories.remember(body, key, r, stateOwner);
-                            r.store = true;
-                        } catch (error) {
-                            // Failure to keep a volatile copy must not discard completed output.
-                            r.store = false;
-                            record.storeWarning =
-                                isFailure(error) && error.code === "stored_response_too_large"
-                                    ? error.code
-                                    : "history_unavailable";
-                            if (!res.headersSent) {
-                                res.setHeader("x-local-store-warning", record.storeWarning);
-                            }
-                        }
-                    }
-                }
-                if (!chat && e.response) {
-                    if (previous) {
-                        e.response.previous_response_id = previous;
-                    }
-                    if (body.store === true && !incomplete && !terminal) {
-                        e.response.store = false;
-                    }
-                }
-                if (body.stream) {
-                    if (convertMessages) {
-                        for (const chunk of convertMessages(e)) {
-                            await write("event: " + chunk.type + "\ndata: " + JSON.stringify(chunk) + "\n\n");
-                        }
-                    } else if (convertChat) {
-                        for (const chunk of convertChat(e)) {
-                            await write("data: " + JSON.stringify(chunk) + "\n\n");
-                        }
-                    } else {
-                        await write(
-                            "event: " +
-                                e.type +
-                                "\ndata: " +
-                                JSON.stringify({ ...e, sequence_number: sequence++ }) +
-                                "\n\n",
-                        );
-                    }
-                }
-                if (terminal && e.response) {
-                    if (imageAPI) {
-                        const data = generated(e.response.output).map((i) => ({ b64_json: i.result }));
-                        if (!data.length) {
-                            throw failure("missing_generated_image");
-                        }
-                        const usage = e.response.tool_usage?.image_gen ?? e.response.tool_usage?.image_generation;
-                        reply(res, 200, { created: base.created, data, usage, parent_usage: e.response.usage });
-                    } else if (body.stream) {
-                        finish(messages ? "" : "data: [DONE]\n\n");
-                    } else {
-                        reply(
-                            res,
-                            200,
-                            messages
-                                ? messagesResponse(e.response, base)
-                                : chat
-                                  ? chatResponse(e.response, base)
-                                  : e.response,
-                        );
-                    }
-                    outcome = incomplete ? "incomplete" : "completed";
-                    return;
-                }
-            }
-            throw failure("upstream_stream_closed");
+            outcome = await deliver(events, prepared, {
+                res,
+                record,
+                histories,
+                stateOwner,
+                clock,
+                progress,
+                delivery,
+                write,
+                finish,
+            });
         } catch (err) {
             if (!req.complete && !req.destroyed) {
                 req.resume();
@@ -1002,7 +491,7 @@ export async function serveGateway({
                 code === "upstream_authentication_failed" ||
                 code === "account_changed"
             ) {
-                providerOutcome = "skipped";
+                delivery.provider = "skipped";
                 if (expectedAccount && clock && code === "upstream_authentication_failed" && httpStatus !== 403) {
                     authRetryAt = Date.now() + 15000;
                 }
@@ -1051,7 +540,7 @@ export async function serveGateway({
                 } else {
                     finish(
                         "event: error\ndata: " +
-                            JSON.stringify({ ...result.error, type: "error", sequence_number: sequence }) +
+                            JSON.stringify({ ...result.error, type: "error", sequence_number: delivery.sequence }) +
                             "\n\n",
                     );
                 }
@@ -1060,9 +549,9 @@ export async function serveGateway({
             progress?.stop();
             clock?.stop();
             clearInterval(refresh);
-            finishHealth?.(providerOutcome === "running" ? outcome : (providerOutcome ?? "skipped"));
+            finishHealth?.(delivery.provider === "running" ? outcome : (delivery.provider ?? "skipped"));
             const { completed, overload, free, tokens, usageState } = classifyResult({
-                provider: providerOutcome,
+                provider: delivery.provider,
                 status: outcome,
                 attempted: !!clock,
                 dispatched: upstreamStart != null,
@@ -1097,7 +586,7 @@ export async function serveGateway({
             const row = {
                 ...record,
                 outcome,
-                calls,
+                calls: delivery.calls,
                 toolResults,
                 usageState,
                 ms: Date.now() - started,

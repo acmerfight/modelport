@@ -5,16 +5,16 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "start": "node src/shared.ts",
+        "start": "node src/cli/shared.ts",
         "test": "node --test --test-isolation=none \"tests/**/*.bdd.test.ts\"",
         "format": "biome check --write",
         "check:architecture": "node dependency-cruiser.config.ts",
-        "check:policy": "node ../../scripts/check-policy.ts gateway",
+        "check:policy": "node ../../tools/quality/check-policy.ts gateway",
         "knip": "cd ../.. && knip --workspace apps/gateway",
         "lint": "biome ci --error-on-warnings --diagnostic-level=warn && node --run check:policy && node --run check:architecture && node --run knip",
-        "typecheck": "tsc --project tsconfig.json",
+        "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.test.json && tsc -p tsconfig.tools.json",
         "check:static": "npm run typecheck && npm run lint",
-        "ci:check": "node ../../scripts/ci-check.ts"
+        "ci:check": "node ../../tools/quality/ci-check.ts"
     },
     "dependencies": {
         "@modelport/contracts": "0.0.0-private",
@@ -31,11 +31,12 @@
         "@types/ws": "8.18.2",
         "knip": "6.45.1",
         "openai": "7.59.0",
-        "typescript": "6.0.3"
+        "typescript": "6.0.3",
+        "zod": "4.6.7"
     },
     "description": "ModelPort local model gateway",
     "bin": {
-        "modelport": "src/shared.ts"
+        "modelport": "src/cli/shared.ts"
     },
     "files": [
         "src/",

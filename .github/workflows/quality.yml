@@ -72,7 +72,7 @@ jobs:
           PROTECTED_PUSH: ${{ github.event_name == 'push' && github.ref_protected }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         shell: bash
-        run: bash scripts/ci-scope.sh "$BASE" "$TARGET" | tee -a "$GITHUB_OUTPUT"
+        run: bash tools/ci/ci-scope.sh "$BASE" "$TARGET" | tee -a "$GITHUB_OUTPUT"
       - name: Install and check selected workspaces
         if: steps.scope.outputs.apps != 'none'
         env:
@@ -98,7 +98,7 @@ jobs:
           if [[ "$BUNDLE" == true ]]; then
             (cd apps/web && node --run ci:check)
           elif [[ "$APPS" == web || "$APPS" == both ]]; then
-            (cd apps/web && node ../../scripts/ci-check.ts)
+            (cd apps/web && node ../../tools/quality/ci-check.ts)
           fi
       - name: Verify Worker migrations on an empty local D1 database
         if: steps.scope.outputs.d1 == 'true'
@@ -112,8 +112,9 @@ jobs:
       - name: Check local Go relay
         if: steps.scope.outputs.relay == 'true'
         run: |
-          go vet ./relay
-          go build -o "$RUNNER_TEMP/relay" ./relay
+          cd apps/relay
+          go vet ./...
+          go build -o "$RUNNER_TEMP/relay" .
 
   deploy-gateway:
     needs: gateway

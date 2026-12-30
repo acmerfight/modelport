@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Item } from "../src/contracts/wire.ts";
-import { Session } from "../src/direct.ts";
+import { Session } from "../src/provider/session.ts";
 import { providerPeer } from "./support/provider.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { required, scenario } from "./support/scenario.ts";

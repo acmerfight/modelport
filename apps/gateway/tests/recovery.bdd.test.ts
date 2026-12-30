@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import { startLink } from "../src/client-link.ts";
 import { portOf } from "../src/contracts/network.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import type { Report } from "../src/http/server.ts";
-import { openMonthly } from "../src/monthly.ts";
+import { startLink } from "../src/http/client-link.ts";
+import type { Report } from "../src/http/types.ts";
+import { newToken, startGateway } from "../src/main.ts";
+import { openMonthly } from "../src/service/monthly.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { scenario } from "./support/scenario.ts";
 

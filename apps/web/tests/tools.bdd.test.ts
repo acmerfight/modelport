@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { scenario } from "@modelport/testing";
 import { renderToStaticMarkup } from "react-dom/server";
-import { history } from "../src/contracts/api.ts";
-import { renderAnswer } from "../src/ui/answer.ts";
+import { renderAnswer } from "../src/client/answer.ts";
+import { history } from "../src/shared/contracts/api.ts";
 import { first, second, setup } from "./support/chat.ts";
 
 scenario(

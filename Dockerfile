@@ -18,5 +18,5 @@ RUN ln -s /data/modelport /app/apps/gateway/.local
 COPY --chown=node:node deploy/fly/ ./deploy/fly/
 RUN caddy validate --config deploy/fly/Caddyfile && MODE=bootstrap caddy validate --config deploy/fly/Caddyfile
 WORKDIR /app/apps/gateway
-RUN sh -n /app/deploy/fly/start.sh && node --input-type=module -e 'import "./src/gateway.ts"'
+RUN sh -n /app/deploy/fly/start.sh && node --input-type=module -e 'import "./src/main.ts"'
 ENTRYPOINT ["/sbin/tini", "-s", "-g", "--", "/bin/sh", "/app/deploy/fly/start.sh"]

@@ -9,17 +9,18 @@
         "test": "node --test \"tests/**/*.bdd.test.ts\"",
         "format": "biome check --write",
         "check:architecture": "node dependency-cruiser.config.ts",
-        "check:policy": "node ../../scripts/check-policy.ts web",
+        "check:policy": "node ../../tools/quality/check-policy.ts web",
         "knip": "cd ../.. && knip --workspace apps/web",
         "lint": "biome ci --error-on-warnings --diagnostic-level=warn && node --run check:policy && node --run check:architecture && node --run knip",
-        "typecheck": "tsc --project tsconfig.json",
+        "typecheck": "node --run types:worker && tsc -p tsconfig.client.json && tsc -p tsconfig.speech.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json && tsc -p tsconfig.tools.json",
         "check:static": "npm run typecheck && npm run lint",
-        "ci:check": "node ../../scripts/ci-check.ts build && bash ../../deploy/web/release.sh --dry-run",
+        "ci:check": "node ../../tools/quality/ci-check.ts build && bash ../../deploy/web/release.sh --dry-run",
         "build": "vite build && node scripts/assets.ts",
         "db:local": "wrangler d1 migrations apply DB --local",
         "dev": "npm run build && npm run db:local && X_LOCAL_EXPLORER=false X_LOCAL_OBSERVABILITY=false wrangler dev --ip 127.0.0.1 --port 8787 --local --no-show-interactive-dev-session",
         "setup:local": "node scripts/local.ts && npm run setup:voice",
-        "setup:voice": "node scripts/assets.ts --download"
+        "setup:voice": "node scripts/assets.ts --download",
+        "types:worker": "wrangler types worker-configuration.d.ts --strict-vars=false --include-main-module=false"
     },
     "dependencies": {
         "@huggingface/transformers": "4.4.0",

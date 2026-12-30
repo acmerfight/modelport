@@ -4,11 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
-import { localRequire } from "../src/dependencies.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import { createMonitor } from "../src/monitor.ts";
-import { openMonthly } from "../src/monthly.ts";
+import { localRequire } from "../src/config/dependencies.ts";
+import { createMonitor } from "../src/http/monitor.ts";
+import { newToken, startGateway } from "../src/main.ts";
+import { openMonthly } from "../src/service/monthly.ts";
 import { requestJournal } from "../src/storage/diagnostics.ts";
+import { replies } from "../tools/support/responses.ts";
 import { required, scenario } from "./support/scenario.ts";
 
 scenario(
@@ -58,7 +59,11 @@ scenario(
         const dashboard = new URL("/monitor/data", gw.url);
         const token = required(readFileSync(join(dir, "monitor.html"), "utf8").match(/#([0-9a-f]{64})/)?.[1]);
         const data = async () =>
-            (await fetch(dashboard, { headers: { connection: "close", authorization: "Bearer " + token } })).json();
+            replies.dashboard.parse(
+                await (
+                    await fetch(dashboard, { headers: { connection: "close", authorization: "Bearer " + token } })
+                ).json(),
+            );
         assert.equal((await fetch(dashboard, { headers: { connection: "close" } })).status, 401);
         const denied = await fetch(gw.url + "/" + marker + "?q=" + marker, {
             headers: { connection: "close", authorization: "Bearer " + marker },
