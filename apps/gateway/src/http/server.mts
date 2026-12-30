@@ -15,7 +15,7 @@ import type { Usage } from "../domain/pricing.mts";
 import { budgetFor, estimateInput, meteredModel } from "../domain/pricing.mts";
 import { fairScheduler } from "../fair-scheduler.mts";
 import { providerHealth } from "../health.mts";
-import { generated, meterImages } from "../image-usage.mts";
+import { generated, meterTools } from "../image-usage.mts";
 import { attachSocket } from "../inbound.mts";
 import { mediaStore, uploadLimit } from "../media.mts";
 import { messagesError, messagesRequest, messagesResponse, messagesStream } from "../messages.mts";
@@ -731,17 +731,16 @@ export async function serveGateway({
             settleRate = rate?.reserve(identity, predicted);
             if (member) {
                 try {
-                    const image =
-                        body.tools?.some((t) => t.type === "image_generation") ||
-                        request.body.input.some(
-                            (i) => i.type === "additional_tools" && i.tools?.some((t) => t.type === "image_generation"),
-                        );
+                    const images = [
+                        ...(request.body.tools ?? []),
+                        ...request.body.input.flatMap((i) => (i.type === "additional_tools" ? (i.tools ?? []) : [])),
+                    ].filter((t) => t.type === "image_generation");
                     if (identify(header)?.identity !== identity) {
                         throw failure("invalid_api_key", 401);
                     }
                     const hold = monthly.begin(identity, id, record.model, {
-                        image,
-                        budget: budgetFor(request.body, image, estimate.budget),
+                        image: images.length > 0,
+                        budget: budgetFor(request.body, images, estimate.budget),
                         idempotencyKey: req.headers["idempotency-key"]?.toString(),
                     });
                     ledgerOpen = true;
@@ -824,6 +823,8 @@ export async function serveGateway({
                 }
                 if (
                     e.type?.endsWith(".delta") ||
+                    e.type === "response.web_search_call.searching" ||
+                    e.type === "response.image_generation_call.generating" ||
                     (e.type === "response.image_generation_call.partial_image" &&
                         typeof e.partial_image_b64 === "string" &&
                         e.partial_image_b64.length > 0) ||
@@ -867,7 +868,7 @@ export async function serveGateway({
                     providerOutcome = incomplete ? "incomplete" : "completed";
                     // A completed image can precede a truncated text response.
                     // Intermediate snapshots are not settled costs, even when all counts are present.
-                    record.usage = meterImages(r, readUsage(r.usage ?? e.usage));
+                    record.usage = meterTools(r, readUsage(r.usage ?? e.usage));
                     if (record.usage?.images && !res.headersSent) {
                         res.setHeader("x-local-generated-images", String(record.usage.images));
                         if (record.usage.imageTokens) {

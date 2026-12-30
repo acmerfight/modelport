@@ -130,11 +130,15 @@ function validContent(c: Part, spec: Model) {
     }
     return false;
 }
+const hostedTools = new Set(["image_generation", "web_search", "web_search_preview"]);
 function checkTools(tools: unknown, depth = 0) {
     if (!Array.isArray(tools) || depth > 3) {
         invalid("invalid_tools");
     }
     for (const t of tools) {
+        if (depth && hostedTools.has(t?.type)) {
+            invalid("unsupported_tool");
+        }
         if (t?.type === "namespace") {
             if (!t.name) {
                 invalid("missing_namespace");
@@ -309,17 +313,15 @@ export function normalize(body: Body, catalog: ReadonlyMap<string, Model>, id?: 
         }
     } else if (spec.lite) {
         b.input = [...b.input.slice(0, 2), ...messages];
-        // Hosted image generation belongs in the Responses tools list. The
-        // provider validates typed item IDs on this route. Let it assign IDs
-        // to the synthetic prefix, preserving explicit caller items verbatim.
-        const hosted = tools.filter((t) => t.type === "image_generation");
+        // Hosted tools use the top-level Responses field, separate from client functions.
+        const hosted = tools.filter((t) => hostedTools.has(t.type));
         if (hosted.length) {
             b.tools = hosted;
             const first = b.input[0];
             if (!first) {
                 invalid("empty_input");
             }
-            first.tools = tools.filter((t) => t.type !== "image_generation");
+            first.tools = tools.filter((t) => !hostedTools.has(t.type));
         }
         req.syntheticPrefix = true;
         stabilizePrefix(req);

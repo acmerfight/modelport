@@ -8,6 +8,7 @@ export function capabilities(spec: Model) {
     const levels = spec.levels ?? Object.keys(spec.reasoningEfforts || {});
     return {
         id: spec.id,
+        hosted_tools: spec.oauth ? ["web_search"] : ["web_search", "image_generation"],
         input: spec.input ?? ["text"],
         context_window: spec.contextWindow ?? null,
         reasoning_efforts: levels,

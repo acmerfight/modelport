@@ -87,7 +87,16 @@ export async function openLedger(path: string | URL) {
             .all()
             .map((c) => c["name"]),
     );
-    for (const field of ["written", "write30m", "write12h", "reasoning", "images", "image_tokens", "image_input"]) {
+    for (const field of [
+        "written",
+        "write30m",
+        "write12h",
+        "reasoning",
+        "searches",
+        "images",
+        "image_tokens",
+        "image_input",
+    ]) {
         if (!columns.has(field)) {
             db.exec("ALTER TABLE debits ADD COLUMN " + field + " INTEGER");
         }
@@ -305,6 +314,14 @@ export async function openLedger(path: string | URL) {
                         period,
                     ),
                 ),
+                web_search: {
+                    count: count(
+                        get(
+                            "SELECT COALESCE(SUM(searches),0) AS n FROM debits WHERE period=? AND state='settled'",
+                            period,
+                        ),
+                    ),
+                },
                 image_generation: imageRow(
                     get(
                         `SELECT COALESCE(SUM(images),0) AS count, COALESCE(SUM(image_tokens),0) AS tokens,
@@ -405,7 +422,7 @@ export async function openLedger(path: string | URL) {
         ) {
             run("UPDATE periods SET used=used+? WHERE id=?", charged, period);
             run(
-                "UPDATE debits SET reserved=0,lease_until=0,input=?,cached=?,output=?,written=?,write30m=?,write12h=?,reasoning=?,images=?,image_tokens=?,image_input=?,image_source=?,measured=?,charged=?,state=? WHERE request=?",
+                "UPDATE debits SET reserved=0,lease_until=0,input=?,cached=?,output=?,written=?,write30m=?,write12h=?,reasoning=?,searches=?,images=?,image_tokens=?,image_input=?,image_source=?,measured=?,charged=?,state=? WHERE request=?",
                 usage?.input ?? null,
                 usage?.cached ?? null,
                 usage?.output ?? null,
@@ -413,6 +430,7 @@ export async function openLedger(path: string | URL) {
                 usage?.write30m ?? null,
                 usage?.write12h ?? null,
                 usage?.reasoning ?? null,
+                usage?.searches ?? null,
                 usage?.images ?? null,
                 usage?.imageTokens ?? null,
                 usage?.imageInput ?? null,

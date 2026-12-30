@@ -185,7 +185,11 @@ export type ResponseData = {
     readonly id?: string;
     readonly status?: string;
     readonly output: Item[];
-    readonly tool_usage?: { readonly image_generation?: ImageUsage; readonly image_gen?: ImageUsage };
+    readonly tool_usage?: {
+        readonly web_search?: { readonly num_requests?: number };
+        readonly image_generation?: ImageUsage;
+        readonly image_gen?: ImageUsage;
+    };
     readonly model?: string;
     readonly usage?: RawUsage | null | undefined;
     readonly error?: WireError | null;

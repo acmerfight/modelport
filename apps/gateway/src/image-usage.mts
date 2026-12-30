@@ -25,7 +25,14 @@ export function generated(items: Item[]) {
 
 // Tool usage is separate from Responses usage. Counts explicitly included in
 // the parent output must be subtracted there before applying the image rate.
-export function meterImages(response: ResponseData, usage: Usage | null) {
+export function meterTools(response: ResponseData, parent: Usage | null) {
+    // Track searches separately. The plan bills parent tokens without a per-search surcharge.
+    const requests = response.tool_usage?.web_search?.num_requests;
+    const searches =
+        typeof requests === "number" && Number.isSafeInteger(requests) && requests >= 0
+            ? requests
+            : response.output.filter((item) => item.type === "web_search_call" && item.status === "completed").length;
+    const usage = parent && searches ? { ...parent, searches } : parent;
     const images = generated(response.output);
     if (!images.length) {
         return usage;

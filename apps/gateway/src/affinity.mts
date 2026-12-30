@@ -66,7 +66,8 @@ export function affinity(
 export function stabilizePrefix(request: Draft<Upstream>) {
     const thread = request.body.prompt_cache_key;
     for (const [index, item] of request.body.input.slice(0, 2).entries()) {
-        if (request.body.tools?.some((t) => t.type === "image_generation")) {
+        // Hosted tools require typed IDs. Leave synthetic IDs to the provider.
+        if (request.body.tools?.length) {
             delete item.id;
         } else {
             item.id = scopedId(thread, index, item.type, item.tools ?? item.content);
