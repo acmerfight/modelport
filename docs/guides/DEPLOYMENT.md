@@ -69,9 +69,9 @@ gh pr merge <PR编号> --auto --squash --match-head-commit <已核对的提交SH
 
 ## 发布和验收 Codex 客户端
 
-先完成网关发布并确认 `/healthz` 为 200，无凭据的 `/v1/models` 为 401。新客户端依赖网关同时提供完整 Responses 模型目录和 `/v1/capabilities`。保留旧网关的部署记录，以便通过 PR 回退。
+先完成网关发布并确认 `/healthz` 为 200，无凭据的 `/v1/models` 为 401。确认 Web 的 `/setup` 无需登录，网关提供完整 Responses 模型目录、`/v1/capabilities` 和 `/mcp`。保留旧网关的部署记录，以便通过 PR 回退。
 
-1. 在 `apps/codex/Cargo.toml` 更新版本及锁文件。通过代码 PR 的四个平台构建、测试、Clippy 和 RustSec 审计。仓库按完整 SHA 限制 Actions。版本变更时逐项核对 `client.yml` 引用的 `actions/upload-artifact`、`actions/download-artifact` 和 `actions/attest`，同步更新精确允许列表。
+1. 在 `apps/codex/Cargo.toml` 更新版本及锁文件，同步 `apps/web/src/shared/contracts/setup.ts` 的版本。安装页仅在 GitHub 正式发布指定版本且四个安装包的 SHA-256 信息完整后提供复制按钮。不要将预发布包或旧版交给新用户。通过代码 PR 的四个平台构建、测试、Clippy 和 RustSec 审计。仓库按完整 SHA 限制 Actions。版本变更时逐项核对 `client.yml` 引用的 `actions/upload-artifact`、`actions/download-artifact` 和 `actions/attest`，同步更新精确允许列表。
 2. 在受保护的 `main` 上手动运行 **Codex client**。工作流检查原生目标架构，生成四个文件及 `SHA256SUMS`，签发 GitHub 构建来源证明并创建 `codex-v<版本>` 发布。版本标签不得覆盖。更新[安装指南](CODEX.md)前下载并核验产物。GitHub 构建来源证明和 Apple 公证是不同的验证机制。
 3. 手动运行 **Verify released Codex client**。该任务会消耗推理额度，仅在发布验证时执行。它在独立的 macOS runner 中下载发布包、验证来源，运行固定版本的官方 CLI 及桌面 app-server。通过 Fly SSH 生成只限一个模型、并发 2、有效期 1 天、220 点的试用 Key。网关只输出加密给本次 runner 的密文，私钥只在内存中。临时账户名称可用于查账。
 4. 两端都要取得原生搜索结果和官方链接，完成一次生图及一次改图。验证文件可读且结果不同，账本合计应为四张图、至少两次搜索、无待结算、无预留。脚本卸载配置、移除测试图片并撤销 Key，要求 `GET /v1/usage` 返回 401。工作流有单独的撤销和测试钥匙串清理步骤。
