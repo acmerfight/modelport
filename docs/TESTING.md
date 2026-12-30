@@ -28,11 +28,20 @@ metadata:
 
 ## Codex 客户端
 
-在 `apps/codex` 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` 和 `cargo audit --deny warnings`。原生测试使用 Rust 测试框架和独立临时目录，覆盖模型选择、配置合并与恢复、并发修改、损坏配置和图片文件边界。
+在 `apps/codex` 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` 和 `cargo audit --deny warnings`。原生测试使用 Rust 测试框架和独立临时目录，覆盖模型选择、配置合并与恢复、并发修改、损坏配置和远程 MCP 凭据绑定。
+
+在仓库根目录运行以下离线测试。测试使用虚拟时间、内存账本和受控上游，覆盖工具发现、附件改图、跨 Key 隔离、临时链接失效、断开连接、预留冲突和重复扣费防护。
+
+```sh
+node --test --test-isolation=none apps/gateway/tests/codex-tools.bdd.test.ts
+npm run ci:check
+```
 
 真实推理验收单独运行。使用临时网关、专用测试 Key 和隔离的 Codex 目录。将 `RUNNER_TEMP` 指向新建的私有临时目录，将 `MODELPORT_BIN`、`CLI_BIN`、`DESKTOP_BIN` 分别设为本机客户端、Codex CLI 和桌面应用内置 Codex 引擎的绝对路径。通过受保护的标准输入将本地测试 Key 传给 `node apps/gateway/tools/acceptance/verify-codex.ts --local <端口>`。仅使用本地网关签发的测试凭据。结束后由网关所有者撤销本地 Key 并确认用量接口返回 401。
 
-CLI 用无交互的 `exec` 验证，桌面引擎用 `app-server` 验证。临时测试配置仅授权预期的生图或改图操作。检查搜索事件和来源、两张不同的 JPEG、上传参考文件后的新图、计费和卸载。桌面窗口的显示、按钮和系统弹窗需要另做界面验收。生产发布包按[部署指南](guides/DEPLOYMENT.md#发布和验收-codex-客户端)验收。
+CLI 用无交互的 `exec` 验证，桌面引擎用 `app-server` 验证。临时测试配置仅授权预期的生图或改图操作。每端先核对原生搜索事件和来源，再生图并将下载的原图作为本地附件重新上传改图。比较 MCP 图片、预览和原图的 JPEG 字节，确认修改后图片不同。核对同一账本内至少两次搜索、四张图片、无待结算及预留。卸载后检查临时配置和系统凭据已删除。
+
+测试代理网络时，仅在隔离客户端的进程中设置代理，确认代理确实接收到 `/v1/responses` 和 `/mcp`。检查代理允许 SSE 保活，在浏览器中打开预览和下载原图。不要记录请求头、请求体、图片内容和临时链接。桌面窗口的显示、按钮和系统弹窗需要另做界面验收。生产发布包按[部署指南](guides/DEPLOYMENT.md#发布和验收-codex-客户端)验收。
 
 ## 离线媒体错误
 
