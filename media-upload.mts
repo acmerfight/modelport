@@ -1,1 +1,0 @@
-apps/gateway/src/media-upload.mts

@@ -1,11 +1,11 @@
 import { Download, FileText, Film, MessageCircle, Music2, Pencil, Image as Photo, X } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
-import type { Attachment, Turn } from "../contracts/api.mts";
-import { zh } from "../locale/zh.mts";
-import { renderAnswer } from "./answer.mts";
-import { request } from "./api.mts";
+import type { Attachment, Turn } from "../contracts/api.ts";
+import { zh } from "../locale/zh.ts";
+import { renderAnswer } from "./answer.ts";
+import { request } from "./api.ts";
 import { modelLabel, Warning } from "./common.tsx";
-import { CopyAction } from "./copy.mts";
+import { CopyAction } from "./copy.ts";
 
 export function FileChip({
     file,

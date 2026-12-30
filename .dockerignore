@@ -2,12 +2,12 @@
 !package.json
 !package-lock.json
 !apps/gateway/package.json
-!apps/gateway/src/**/*.mts
+!apps/gateway/src/**/*.ts
 !apps/gateway/src/storage/schema.sql
 !apps/gateway/src/media-worker.py
 !apps/gateway/src/monitor.html
 !packages/contracts/package.json
-!packages/contracts/*.mts
+!packages/contracts/*.ts
 !deploy/fly/Caddyfile
 !deploy/fly/start.sh
 **/.local

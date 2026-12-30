@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
-import type { Effort, ModelDetails } from "../contracts/api.mts";
-import { zh } from "../locale/zh.mts";
+import type { Effort, ModelDetails } from "../contracts/api.ts";
+import { zh } from "../locale/zh.ts";
 
 type Props = {
     readonly model: ModelDetails;

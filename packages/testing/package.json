@@ -4,7 +4,7 @@
     "private": true,
     "license": "MIT",
     "type": "module",
-    "exports": "./scenario.mts",
+    "exports": "./scenario.ts",
     "devDependencies": {
         "@sinonjs/fake-timers": "15.5.0"
     }

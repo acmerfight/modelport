@@ -61,7 +61,7 @@ select_checks() {
                 if ! same_runtime "$path" "$from"; then worker=true; fi ;;
             apps/web/migrations/*|apps/web/wrangler.jsonc|deploy/web/*)
                 web=true; d1=true; worker=true ;;
-            apps/web/src/*|apps/web/public/*|apps/web/index.html|apps/web/scripts/assets.mts)
+            apps/web/src/*|apps/web/public/*|apps/web/index.html|apps/web/scripts/assets.ts)
                 web=true; worker=true ;;
             apps/web/tests/*) web=true ;;
             apps/web/*) web=true; bundle=true ;;
@@ -70,7 +70,7 @@ select_checks() {
                 if ! same_runtime "$path" "$from"; then fly=true; fi ;;
             apps/gateway/src/*|deploy/fly/*|Dockerfile|.dockerignore|fly.toml)
                 gateway=true; fly=true ;;
-            apps/gateway/*|*.command|client-link.mts|codex-local.mts|direct.mts|dsh.mts|gateway.mts|media-upload.mts|monthly.mts|pi-local.mts|shared.mts) gateway=true ;;
+            apps/gateway/*|*.command|client-link.ts|codex-local.ts|direct.ts|dsh.ts|gateway.ts|media-upload.ts|monthly.ts|pi-local.ts|shared.ts) gateway=true ;;
             relay/*|go.mod|go.sum) relay=true ;;
             .github/workflows/*|scripts/ci-*.sh)
                 gateway=true; web=true; bundle=true; d1=true ;;

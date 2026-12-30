@@ -1,8 +1,8 @@
 import { ChevronDown, CircleAlert, KeyRound, LogOut, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { type Usage, usage } from "../contracts/api.mts";
-import { zh } from "../locale/zh.mts";
-import { notice, read, request } from "./api.mts";
+import { type Usage, usage } from "../contracts/api.ts";
+import { zh } from "../locale/zh.ts";
+import { notice, read, request } from "./api.ts";
 export function Brand() {
     return (
         <div className="brand" title={zh.brand}>

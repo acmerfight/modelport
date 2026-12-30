@@ -1,11 +1,11 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { delivery, type Edit, enrollment, keyStatus, members } from "../contracts/api.mts";
-import { errors, zh } from "../locale/zh.mts";
-import { notice, read, request } from "./api.mts";
+import { delivery, type Edit, enrollment, keyStatus, members } from "../contracts/api.ts";
+import { errors, zh } from "../locale/zh.ts";
+import { notice, read, request } from "./api.ts";
 import { Balance, Brand, Logout, useConfirmation, Warning } from "./common.tsx";
-import { CopyAction } from "./copy.mts";
+import { CopyAction } from "./copy.ts";
 
 type Person = z.infer<typeof members>[number];
 type Result = z.infer<typeof delivery>;

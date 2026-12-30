@@ -1,1 +1,0 @@
-apps/gateway/src/dsh.mts
