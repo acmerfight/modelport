@@ -26,6 +26,14 @@ metadata:
 
 调整网关超时或并发时，追加[离线验收](README.md#网关离线验收)。记录成功、限流和结算数量，核对重复扣费、未决账单和遗留预占。不要用生产账号压测。
 
+## Codex 客户端
+
+在 `apps/codex` 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` 和 `cargo audit --deny warnings`。原生测试使用 Rust 测试框架和独立临时目录，覆盖模型选择、配置合并与恢复、并发修改、损坏配置和图片文件边界。
+
+真实推理验收单独运行。使用临时网关、专用测试 Key 和隔离的 Codex 目录。将 `RUNNER_TEMP` 指向新建的私有临时目录，将 `MODELPORT_BIN`、`CLI_BIN`、`DESKTOP_BIN` 分别设为本机客户端、Codex CLI 和桌面应用内置 Codex 引擎的绝对路径。通过受保护的标准输入将本地测试 Key 传给 `node apps/gateway/tools/acceptance/verify-codex.ts --local <端口>`。仅使用本地网关签发的测试凭据。结束后由网关所有者撤销本地 Key 并确认用量接口返回 401。
+
+CLI 用无交互的 `exec` 验证，桌面引擎用 `app-server` 验证。临时测试配置仅授权预期的生图或改图操作。检查搜索事件和来源、两张不同的 JPEG、上传参考文件后的新图、计费和卸载。桌面窗口的显示、按钮和系统弹窗需要另做界面验收。生产发布包按[部署指南](guides/DEPLOYMENT.md#发布和验收-codex-客户端)验收。
+
 ## 离线媒体错误
 
 在临时工作树的 `apps/gateway` 下使用独立环境 `.local/mm/venv`，安装 PyAV 与 NumPy，留空转写模型缓存。可用 `HOME="$(mktemp -d)" node tools/acceptance/verify-media-errors.ts` 走本地 HTTP 上传和真实 Python 解码。不要改动日常使用的转写环境。

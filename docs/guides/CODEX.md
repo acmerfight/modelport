@@ -4,87 +4,98 @@ metadata:
     Keep Markdown changes in a separate documentation-only pull request for review and approval.
 ---
 
-# 用 ModelPort API Key 在 Codex 里搜索、生图和改图
+# 用一把 ModelPort Key 配好 Codex CLI 和桌面端
 
-已有可用的 ModelPort API Key 就可以继续用。Codex CLI 和桌面端通过同一个模型提供商对话，再通过 ModelPort 的本地 [MCP 服务](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)调用三项工具。只填 API 地址和 Key 不能保证 Codex 会发起这些工具调用。无需改动 Codex，也不用在本机登录或启动网关。
+准备好个人 API Key，完全退出本机的 Codex。选下面对应系统的命令，整段复制到终端运行一次。提示输入时粘贴 Key 并回车，输入不会回显。重启 CLI 和桌面应用，在新对话里使用。不要把 Key 发给模型、贴进命令行或写进项目。
 
-## 1. 准备密钥和模型
+安装程序会验证 Key、套餐和可用工具，自动选择支持搜索、生成和编辑图片的模型。已有 Codex 客户端的用户无需安装 Node、克隆仓库、填写 Base URL、编辑 TOML 或另行注册 MCP。图片工具的调用仍由 Codex 按你的权限策略征求同意。
 
-让启动 Codex 的进程能读取环境变量 `MODELPORT_API_KEY`。建议使用本机的密钥管理工具。不要把密钥写进仓库、配置示例、提示词或命令历史。macOS 从 Dock 启动的应用可能读不到终端里的环境变量。完全退出应用，从已获得密钥的环境启动，或为应用单独配置安全的环境变量注入。
+使用其他 Agent 时，请先看[托管网关接入方式](API.md#其他-agent-接入托管网关)。
 
-已经配好 ModelPort 的用户可以保留原有提供商设置，确保工具也能读到同一把 Key，然后直接做第 2 步。新用户在 `~/.codex/config.toml` 中合并以下配置。如已设置 `CODEX_HOME`，编辑该目录下的 `config.toml`。前三行是顶层设置，放在第一个表头之前。已有同名设置时修改原值，避免重复定义。
+## 下载和配置
 
-```toml
-model_provider = "modelport"
-model = "gpt-6.3-astra"
-model_reasoning_effort = "medium"
+以下命令下载 [v1.0.0 发布包](https://github.com/acmerfight/modelport/releases/tag/codex-v1.0.0)，先用固定的 SHA-256 校验，再从用户目录运行。无需管理员权限。只在自己信任的终端执行。若系统或组织策略禁止运行，请联系管理员。
 
-[model_providers.modelport]
-name = "ModelPort"
-base_url = "https://api.strayhum.com/v1"
-wire_api = "responses"
-env_key = "MODELPORT_API_KEY"
-request_max_retries = 0
-stream_max_retries = 0
-stream_idle_timeout_ms = 300000
-```
+### macOS 和 Linux
 
-对话和工具都需要选套餐允许的模型。工具默认使用 `gpt-6.3-astra`。如果只开通了 `gpt-6.2-sol`，将上面的 `model` 和环境变量 `MODELPORT_MODEL` 都设为 `gpt-6.2-sol`。在对话中切换模型不会自动切换工具模型。
-
-## 2. 安装一次工具
-
-下面以 macOS 或 Linux、Git 和 nvm 为例。先核对仓库和版本。这个本地服务会接触你的 Key，并把工具请求发给 `https://api.strayhum.com/v1`。在自己的私人目录安装，保留这个目录和 Node 版本。
+在 macOS 的「终端」或 Linux 的 Bash 中运行。支持 Apple 芯片和 Intel Mac。Linux 版面向 x86-64 桌面，需要 OpenSSL 3、D-Bus 和已解锁的 Secret Service。
 
 ```sh
-git clone https://github.com/acmerfight/modelport.git "$HOME/modelport"
-cd "$HOME/modelport"
-git switch --detach 8259742c12ccb0ebec9f31e3757c14ee84d105f6
-nvm install
-npm ci --workspace apps/gateway --omit=dev --ignore-scripts
-node apps/gateway/src/cli/codex-tools.ts --config
+(
+  set -eu
+  umask 077
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) asset=macos-arm64; sha=e0d349dc1538df06a5210a0446d8c602e7e29c17b0c96fbcd87db1be4506851e ;;
+    Darwin-x86_64) asset=macos-x64; sha=9963a21cdcd8b6ae1e1df94b0eb50c6e70de0b44db07b49fe33e875fc75f0807 ;;
+    Linux-x86_64) asset=linux-x64; sha=899eca1c424f2676def7017461452dd0ae2b892fe15f2aad9e76d75c7fb21ad5 ;;
+    *) echo "Unsupported platform"; exit 1 ;;
+  esac
+  dir="$HOME/.local/share/modelport-codex"
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/download.XXXXXXXX")
+  trap 'if [ -f "$tmp" ]; then unlink "$tmp"; fi' EXIT
+  curl -fsSL --proto '=https' --max-time 180 "https://github.com/acmerfight/modelport/releases/download/codex-v1.0.0/modelport-$asset" -o "$tmp"
+  if [ "$(uname -s)" = Darwin ]; then
+    printf '%s  %s\n' "$sha" "$tmp" | shasum -a 256 -c -
+  else
+    printf '%s  %s\n' "$sha" "$tmp" | sha256sum -c -
+  fi
+  chmod 700 "$tmp"
+  mv -f "$tmp" "$dir/modelport"
+  "$dir/modelport" setup
+)
 ```
 
-最后一条命令只打印包含本机绝对路径的 `[mcp_servers.modelport]` 配置。将输出完整放在同一份 `config.toml` 末尾，已有同名区块时替换它。更换安装目录或 Node 版本后重新生成。升级时先核对新提交，再重新安装锁定的依赖并生成配置。
+### Windows x64
 
-执行 `codex mcp list` 确认 `modelport` 已启用。重启桌面应用并新建对话。两个客户端使用同一个 `CODEX_HOME` 时只需配置一次。如果希望仅在 ModelPort 对话使用这些工具，可使用专用的 `CODEX_HOME`。同一配置内的其他提供商也可能看到 MCP 工具。按需批准具体调用，尤其要核对上传的文件和搜索内容。
+在 PowerShell 中运行。
 
-## 3. 验证三项任务
-
-以下操作会消耗套餐点数。先确认工具调用记录里出现了 `modelport`，再看结果。
-
-| 在同一对话中发送 | 应看到的结果 |
-| --- | --- |
-| 请通过 ModelPort 的 `web_search` 查询 Node.js v24.0.0 的发布日期，附上官网链接。 | 答案附有可打开的 nodejs.org 来源。 |
-| 请通过 ModelPort 的 `generate_image` 生成一张蓝色背景的橙色球图片，给出本地路径。 | 返回新 JPEG 的绝对路径，可以在本机打开。 |
-| 请通过 ModelPort 的 `edit_image` 编辑刚才那张图，把球改成绿色，保留蓝色背景。 | 返回另一个 JPEG 路径，原图保留。 |
-
-图片写入当前用户的 `~/.modelport-images/`。编辑已有图片时，把允许上传的 PNG 或 JPEG 文件复制到这个私人目录，只传文件名，例如 `ball.jpg`。文件不超过 5 MiB，主文件名限 1 到 96 个英文字母、数字、下划线或连字符，扩展名为 `.png`、`.jpg` 或 `.jpeg`。不接受路径、符号链接或多重硬链接。对话附件不会自动复制到这个目录。清理本地图片时只删除自己不再需要的文件。
-
-## 无人值守的 CLI 任务
-
-交互式 `codex` 会展示待执行的工具和参数。核对后选择本次允许即可。`codex exec` 没有交互确认窗口。工具被取消时，模型仍可能返回文字或链接，进程也可能正常退出。自动化应核对 `--json` 事件中 `mcp_tool_call` 的服务名、工具名、完成状态和实际结果。
-
-以 Codex CLI 0.177.4 为例，仅在可信的自动化任务中，使用[独立配置和单工具授权](https://learn.chatgpt.com/docs/config-file/config-reference)。在 `config.toml` 同目录新建 `mp-search.config.toml`，先放入第 2 步打印的完整 `[mcp_servers.modelport]` 区块，紧接着追加以下内容。不要把这段持久授权写入日常使用的配置。
-
-```toml
-enabled_tools = ["web_search"]
-
-[mcp_servers.modelport.tools.web_search]
-approval_mode = "approve"
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $dir = Join-Path $env:LOCALAPPDATA 'ModelPort-Codex'
+    New-Item -Path $dir -ItemType Directory -Force | Out-Null
+    $tmp = Join-Path $dir ([guid]::NewGuid().ToString())
+    $exe = Join-Path $dir 'modelport.exe'
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/acmerfight/modelport/releases/download/codex-v1.0.0/modelport-windows-x64.exe' -OutFile $tmp -TimeoutSec 180
+        if ((Get-FileHash -Path $tmp -Algorithm SHA256).Hash -ne 'ac8c4b69fc24f2796f80371ab3ba1bf243635bf2bddf860c0230492ebbcc5758') {
+            throw 'Checksum mismatch'
+        }
+        Move-Item -LiteralPath $tmp -Destination $exe -Force
+        & $exe setup
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
+    }
+}
 ```
 
-在可信的项目目录运行以下命令。仅在选用该配置时，ModelPort 工具中只有搜索可用且无需交互确认。其他 MCP 服务和客户端内置工具保留各自的权限设置。
+## 试一次
+
+1. 在 CLI 或桌面端输入「请联网查 Node.js 24.0.0 的发布日期，附上 nodejs.org 的官方链接」。检查原生搜索记录和来源。
+2. 输入「请用 ModelPort 生成一张蓝底橙色球体的图片，给出保存路径」。确认工具名为 `generate_image`。
+3. 继续输入「用 ModelPort 把刚才的橙球改成绿色，保留蓝色背景」。确认工具名为 `edit_image`，并核对新文件与原图。也可以在另一个客户端提供第一张图的文件名。
+
+每次调用会消耗同一套餐的点数。图片另存为本机 `~/.modelport-images/` 中的 JPEG。要编辑已有图片，请将要上传的文件复制到该目录，再指定文件名。支持单张不超过 5 MiB 的 JPEG 或 PNG，扩展名前可用 1 到 96 个英文字母、数字、下划线或短横线。不能传绝对路径、子目录、符号链接或硬链接。改图会上传所选图片，请先确认有权处理。
+
+## 配置范围和排查
+
+- 两端读取同一个 `CODEX_HOME` 时只需要配置一次，通常是 `~/.codex`。从 Dock 启动的应用可能不继承终端里的自定义目录。远程主机和独立用户账户各有自己的凭据存储。
+- 客户端的 [provider auth 命令](https://developers.openai.com/codex/config-reference/)读取 macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service。配置文件只引用客户端的绝对路径和本地标识。请保留安装目录和 Codex 目录里的 `.modelport-*.json` 恢复记录。
+- 新配置默认启用实时搜索。已有的 `web_search` 偏好会保留。如果搜索不可用，请检查它是否为 `disabled`、项目策略和当前模型授权。图片通过 [Codex 支持的 MCP](https://developers.openai.com/codex/mcp/) 调用，可用 `codex mcp list` 检查 `modelport`。同一配置中切换提供商后图片工具仍可能可见。
+- 收到 `invalid_api_key` 时先确认 Key 有效。`no_compatible_model` 表示套餐没有同时满足三项要求的模型。遇到凭据存储未解锁、配置冲突或受管策略限制时，先检查本机配置。不在命令中传密钥。
+- 只有网关明确拒绝预留且尚未发起推理的 `quota_reserved` 请求会以原幂等键有限重试。超时、断线或结果不确定时，请先核对图片目录和 [用量](API.md)，避免重复消费。
+
+## 换 Key 或移除
+
+重新运行安装命令可更换 Key。移除时完全退出 Codex，然后运行对应命令。
 
 ```sh
-codex exec -p mp-search --sandbox read-only --json '只用 ModelPort 的 web_search 查询 Node.js v24.0.0 发布日期，附官网链接。'
+"$HOME/.local/share/modelport-codex/modelport" uninstall
 ```
 
-需要自动生图或改图时，分别创建 `mp-image.config.toml` 或 `mp-edit.config.toml`，使用同样的完整服务区块，把上例两处 `web_search` 都换成 `generate_image` 或 `edit_image`，启动时选 `-p mp-image` 或 `-p mp-edit`。自动改图允许读取并上传私人图片目录中符合条件的图片。仅在该目录只含获准上传的文件、输入可信且有消费上限时使用。任务结束后删除不再需要的专用配置。
+```powershell
+& "$env:LOCALAPPDATA\ModelPort-Codex\modelport.exe" uninstall
+```
 
-## 常见问题
-
-- **能聊天但没有工具**。检查当前使用的配置文件、MCP 区块、Node 和脚本路径，以及启动进程能否读取非空的 `MODELPORT_API_KEY`。`codex mcp list` 能确认注册情况，实际调用才能验证额度和权限。
-- **模型拒绝或额度不足**。确认 Key 仍有效、模型已开通，并查看[套餐用量](MONTHLY.md)。对话和工具各自发出请求并按实际用量结算，图片工具也会计入用量。
-- **改图失败**。确认图片归当前用户所有，目录只有当前用户可访问，文件符合上面的格式和大小要求。工具不读取其他目录。
-- **取消或超时**。先检查输出目录和 `GET /v1/usage` 的待结算情况。上游可能已经开始推理，避免立即重发造成重复消费。
-- **停止使用**。从配置移除 `[mcp_servers.modelport]` 并重启客户端，再按需清理安装目录。保留提供商配置即可继续对话。
+移除操作恢复安装前受影响的设置并删除本机凭据，保留图片和其他配置。确认成功后可删除安装目录。服务端撤销 Key 需要单独操作。

@@ -6,6 +6,21 @@ metadata:
 
 # ModelPort 接入说明
 
+## 其他 Agent 接入托管网关
+
+持有 ModelPort 个人 Key 的用户可在支持自定义提供商的 Agent 中填写 `https://api.strayhum.com/v1` 和个人 Key。客户端自动追加 `/v1` 时填 `https://api.strayhum.com`。如果要求模型 ID，用这把 Key 请求 `GET /v1/models` 并选择已授权模型。把 Key 存入客户端提供的安全凭据存储。托管用户无需运行本机网关。
+
+| 客户端支持什么 | 如何接入 | 如何确认工具生效 |
+| --- | --- | --- |
+| Codex CLI 或桌面端 | [用一条命令完成配置](CODEX.md) | 查看原生搜索记录和 ModelPort 的两项图片工具 |
+| Responses 和托管工具 | 直接使用 `POST /v1/responses`，按需声明 `web_search` 或 `image_generation` | 检查搜索来源、图片结果及实际传入的参考图，详见[请求示例](#responses-托管工具) |
+| 仅聊天或函数调用 | 按支持的协议接入对话，用 Agent 提供的工具执行接口调用网关 | 普通对话成功不能证明支持搜索和图片。客户端需要执行工具并展示结果 |
+| 提供 MCP 或插件扩展 | 在该 Agent 的官方扩展接口注册它需要的工具 | Codex 配置程序只管理 Codex，其他 Agent 需单独接入和验收 |
+
+`GET /v1/capabilities` 可确认网关提供的能力。客户端还需要实现对应的请求、结果解码和展示。比如支持上传图片只说明能读图。改图需要在同一条 Responses 输入里同时提交参考图、修改描述和图片工具声明。共用 Key 时共用额度、并发和撤销状态，建议给不同使用者分别发放个人 Key。
+
+## 本机开发网关
+
 在支持自定义 OpenAI 端点的本机客户端中填写这两项。客户端如果要求指定模型，请从模型列表中选取。某些客户端默认会添加 `/v1`，这种情况下只填主机和端口。
 
 | 项目 | 值 |
@@ -154,7 +169,7 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 生成图片时移除上例的 `include`，将工具列表换成 `[{"type":"image_generation","quality":"low","size":"1024x1024","output_format":"jpeg"}]`，将输入换成描述。改图时在同一条用户消息的 `content` 数组中提供 `input_text` 编辑要求和 `input_image` 参考图片，使用 `image_url` 传递图片数据 URL。读取已完成的 `image_generation_call.result` 并解码为图片。超时后先核对用量，不自动重发。
 
-客户端需要主动声明工具并处理结果。使用 [Codex CLI 或桌面端](CODEX.md)时，可通过本地 MCP 服务显式调用这三项能力。
+客户端需要主动声明工具并处理结果。[Codex CLI 和桌面端](CODEX.md)使用原生联网搜索，通过安装程序注册的本地 MCP 工具 `generate_image` 和 `edit_image` 处理图片。个人 Key 的 `GET /v1/models` 仅返回套餐可用的模型，并在 Codex 目录中声明 `use_responses_lite: false`。安装程序将目录与 `GET /v1/capabilities` 交叉核对，要求支持图片输入、搜索和图片生成。所有者目录保留上游的协议偏好。
 
 ## 多模态实测
 

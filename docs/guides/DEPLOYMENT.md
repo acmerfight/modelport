@@ -67,6 +67,16 @@ gh pr merge <PR编号> --auto --squash --match-head-commit <已核对的提交SH
 
 核对迁移日志、未登录响应、登录页脚本与内容摘要。旧页面应刷新后再继续。用测试账号验证发送和停止。若停止时已写入答案，客户端应读取历史，不能重发。若迁移已完成而发布中断，保留 D1，重新发布配套版本或向前修复。不得仅将 Worker 退回到 0010 之前。
 
+## 发布和验收 Codex 客户端
+
+先完成网关发布并确认 `/healthz` 为 200，无凭据的 `/v1/models` 为 401。新客户端依赖网关同时提供完整 Responses 模型目录和 `/v1/capabilities`。保留旧网关的部署记录，以便通过 PR 回退。
+
+1. 在 `apps/codex/Cargo.toml` 更新版本及锁文件。通过代码 PR 的四个平台构建、测试、Clippy 和 RustSec 审计。仓库按完整 SHA 限制 Actions。版本变更时逐项核对 `client.yml` 引用的 `actions/upload-artifact`、`actions/download-artifact` 和 `actions/attest`，同步更新精确允许列表。
+2. 在受保护的 `main` 上手动运行 **Codex client**。工作流检查原生目标架构，生成四个文件及 `SHA256SUMS`，签发 GitHub 构建来源证明并创建 `codex-v<版本>` 发布。版本标签不得覆盖。更新[安装指南](CODEX.md)前下载并核验产物。GitHub 构建来源证明和 Apple 公证是不同的验证机制。
+3. 手动运行 **Verify released Codex client**。该任务会消耗推理额度，仅在发布验证时执行。它在独立的 macOS runner 中下载发布包、验证来源，运行固定版本的官方 CLI 及桌面 app-server。通过 Fly SSH 生成只限一个模型、并发 2、有效期 1 天、220 点的试用 Key。网关只输出加密给本次 runner 的密文，私钥只在内存中。临时账户名称可用于查账。
+4. 两端都要取得原生搜索结果和官方链接，完成一次生图及一次改图。验证文件可读且结果不同，账本合计应为四张图、至少两次搜索、无待结算、无预留。脚本卸载配置、移除测试图片并撤销 Key，要求 `GET /v1/usage` 返回 401。工作流有单独的撤销和测试钥匙串清理步骤。
+5. 任务中断时先按日志里的 `qa-codex-<UUID>` 查账。在网关主机的 `/app/apps/gateway` 以 `node` 用户执行 `node src/cli/verify-tools.ts --revoke-client <UUID>` 可重复撤销。保留已撤销的账本记录。先核查待结算和生成结果，再决定是否重新验收。
+
 ## 故障恢复
 
 暂停后续合并，记录出错的提交、Fly 镜像和 Worker 版本。先检查已应用的迁移及暂存的 Fly Secrets。数据库迁移与应用版本不会一起回滚。确认旧程序能读取现有数据后，在 GitHub 发起回退 PR，检查通过后按上述流程发布。若旧版本无法兼容，保留数据并提交向前修复。切勿以重建卷或清空 D1 代替回滚。
