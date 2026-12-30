@@ -11,6 +11,7 @@ try {
     const count = Number(process.argv[2] ?? 2200);
     assert.ok(Number.isInteger(count) && count >= 1 && count <= 5000);
     const response = await fetch(gateway.url + "/responses", {
+        signal: AbortSignal.timeout(600000),
         method: "POST",
         headers: { authorization: "Bearer " + token, "content-type": "application/json" },
         body: JSON.stringify({

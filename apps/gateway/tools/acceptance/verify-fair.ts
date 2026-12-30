@@ -70,11 +70,18 @@ const gw = await startGateway({
 const link = await startLink({ base: gw.url });
 const status = async () =>
     replies.status.parse(
-        await (await fetch(gw.url + "/status", { headers: { authorization: "Bearer " + owner } })).json(),
+        await (
+            await fetch(gw.url + "/status", {
+                signal: AbortSignal.timeout(10000),
+                headers: { authorization: "Bearer " + owner },
+            })
+        ).json(),
     );
 const header = (u: Member) => ({ authorization: "Bearer " + u.key, "content-type": "application/json" });
 const usage = async (u: Member) =>
-    replies.plan.parse(await (await fetch(link.url + "/usage", { headers: header(u) })).json());
+    replies.plan.parse(
+        await (await fetch(link.url + "/usage", { signal: AbortSignal.timeout(10000), headers: header(u) })).json(),
+    );
 async function run(
     u: Member,
     round: string,

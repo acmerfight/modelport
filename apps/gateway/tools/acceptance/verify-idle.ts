@@ -41,6 +41,7 @@ try {
     for (const input of ["silent", "heartbeat"]) {
         const t = clock.now;
         const r = await fetch(gateway.url + "/responses", {
+            signal: AbortSignal.timeout(180000),
             method: "POST",
             headers: { authorization: "Bearer " + token, "content-type": "application/json" },
             body: JSON.stringify({ model, input, stream: false }),

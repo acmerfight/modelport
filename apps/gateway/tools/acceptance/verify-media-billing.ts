@@ -58,7 +58,7 @@ try {
         model,
         prompt: "Generate a square studio product photograph of a single yellow origami sailboat on a dark blue table, warm side light, no lettering.",
     });
-    const send = () => fetch(url, { method: "POST", body, headers });
+    const send = () => fetch(url, { signal: AbortSignal.timeout(180000), method: "POST", body, headers });
     const r = await send();
     const bodyData = await r.json();
     if (!r.ok) {

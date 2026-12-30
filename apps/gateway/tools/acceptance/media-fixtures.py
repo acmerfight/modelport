@@ -14,7 +14,7 @@ ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def ff(*args):
-    subprocess.run([ffmpeg, "-loglevel", "error", "-y", *args], check=True, cwd=base)
+    subprocess.run([ffmpeg, "-loglevel", "error", "-y", *args], check=True, timeout=120, cwd=base)
 
 
 def card(code, shape, color):
@@ -57,6 +57,7 @@ subprocess.run(
     ],
     cwd=base,
     check=True,
+    timeout=120,
 )
 ff("-i", "voice.aiff", "-ar", "16000", "-ac", "1", "voice.wav")
 (base / "voice.aiff").unlink()
@@ -93,6 +94,7 @@ subprocess.run(
     input=b"".join(f.tobytes() for f in frames),
     cwd=base,
     check=True,
+    timeout=120,
 )
 for n in [1, 3, 5]:
     ff("-ss", str(n), "-i", "clip.mp4", "-frames:v", "1", f"frame-{n}.png")
