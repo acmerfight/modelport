@@ -913,10 +913,10 @@ export function Chat({ name, label }: { name: string; label: string }) {
                         </div>
                     </form>
                     {!pending && tool === "search" && <small className="fileHint">{zh.searchWarning}</small>}
-                    {!pending && hasFiles && autoTools && <small className="fileHint">{zh.privateHint}</small>}
-                    {files.length > 0 && !pending && (
+                    {hasFiles && !pending && (
                         <small className="fileHint">
-                            {files.length} {zh.draftFiles} · {zh.fileHint}
+                            {files.length ? `${files.length} ${zh.draftFiles} · ${zh.fileHint}` : zh.fileFollowUp}
+                            {autoTools && zh.privateHint}
                         </small>
                     )}
                     {empty && (
