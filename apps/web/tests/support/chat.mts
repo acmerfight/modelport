@@ -253,6 +253,15 @@ class Gateway {
         this.totals.set(key, this.used(key) + 1);
         const message = data.input[0]?.content;
         const latest = data.input.at(-1)?.content;
+        if (latest === "read the original file again") {
+            assert.equal(data.tools.length, 0);
+            assert.deepEqual(
+                data.input.map((item) => item.content),
+                ["describe", "vision:orchid:1", latest],
+            );
+            assert.match(data.instructions, /earlier attachments are unavailable/i);
+            assert.match(data.instructions, /reattach/i);
+        }
         const prompt = Array.isArray(latest) ? latest.at(-1) : undefined;
         const describe = prompt?.type === "input_text" && prompt.text === "describe drawing";
         const edit = prompt?.type === "input_text" && prompt.text === "recolor";

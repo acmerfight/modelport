@@ -408,7 +408,7 @@ scenario(
     },
 );
 scenario(
-    "Given documents and frames, When sending a mixed turn, Then only validated data reaches the selected model and history contains labels",
+    "Given documents and frames, When asking about them again, Then the model gets only the conversation and knows the originals are unavailable",
     async (t) => {
         const { admin, create, call, peer } = setup(t);
         const a = await create(await admin(), "alice", first);
@@ -438,6 +438,8 @@ scenario(
         assert.match(saved, /sample.jpg/);
         assert.match(saved, /vision/);
         assert.doesNotMatch(saved, /base64|image_url/);
+        const followUp = await call(a, "/chats", { ...req, revision: 1, text: "read the original file again" });
+        assert.match(await followUp.text(), /"type":"done"/);
     },
 );
 scenario(
