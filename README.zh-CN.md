@@ -60,7 +60,7 @@ JS
 | Codex CLI 或桌面版 | 运行 `npm run codex-local -- install`，将提供商添加到 `~/.codex/config.toml`。随后运行 `codex -p local-dsh`，或在桌面版新建对话时选择 **ModelPort**。 |
 | Pi | 按 [Pi 接入说明](docs/guides/GUIDE.zh-CN.md#pi) 启动只读配置。 |
 
-收到托管版 ModelPort API Key 的用户可以直接按 [Codex CLI 和桌面端接入指南](docs/guides/CODEX.md)配置对话、联网搜索、生图和改图。无需运行本地网关。
+已有个人 ModelPort API Key？[复制对应系统的配置命令](docs/guides/CODEX.md)，按提示输入一次 Key，重启 Codex。CLI 和桌面端共用配置，支持对话、联网搜索、生图和改图。无需手填地址、配置 MCP 或安装本地网关。
 
 ## 登录方式
 
