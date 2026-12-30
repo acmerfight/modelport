@@ -70,6 +70,30 @@ scenario(
     },
 );
 scenario(
+    "Given reserved points and interrupted requests, When viewing the plan, Then the member and administrator see the same available points and reviews",
+    async (t) => {
+        const { admin, create, call, peer } = setup(t);
+        const owner = await admin();
+        const a = await create(owner, "alice", first);
+        const b = await create(owner, "bob", second);
+        const held = { reserved_points: 2.75, available_points: 7.25, pending_review: 2 };
+        peer.holds.set(first, held);
+        const summary = z.object({
+            remaining_points: z.number(),
+            reserved_points: z.number(),
+            available_points: z.number().optional(),
+            pending_review: z.number().optional(),
+        });
+        for (const response of [await call(a, "/usage"), await call(owner, "/members/" + a.name + "/usage")]) {
+            assert.deepEqual(summary.parse(await response.json()), { remaining_points: 10, ...held });
+        }
+        assert.deepEqual(summary.parse(await (await call(b, "/usage")).json()), {
+            remaining_points: 10,
+            reserved_points: 0,
+        });
+    },
+);
+scenario(
     "Given two customers using one chat identifier, When both send and delete, Then answers and charges stay separate",
     async (t) => {
         const { admin, create, call, peer } = setup(t);

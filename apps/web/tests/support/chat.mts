@@ -50,6 +50,7 @@ function database(t: TestContext): Database {
 }
 class Gateway {
     private totals = new Map<string, number>();
+    readonly holds = new Map<string, { reserved_points: number; available_points: number; pending_review: number }>();
     private empty = new Set<string>();
     grants: string[] | undefined;
     efforts = ["low", "medium", "high"];
@@ -188,6 +189,7 @@ class Gateway {
                 remaining_points: 10 - this.used(key),
                 used_points: this.used(key),
                 reserved_points: 0,
+                ...this.holds.get(key),
                 expires_at: "2026-02-28T00:00:00.000Z",
                 default_model: "test-model",
                 default_effort: "low",

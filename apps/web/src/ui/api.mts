@@ -3,8 +3,11 @@ import { event, type Mode } from "../contracts/api.mts";
 import { errors, zh } from "../locale/zh.mts";
 
 class Problem extends Error {}
+export function hasCode(error: unknown, code: string) {
+    return error instanceof Problem && error.message === code;
+}
 export function notice(e: unknown, mode?: Mode) {
-    if (mode === "image" && e instanceof Problem && e.message === "request_exceeds_balance") {
+    if (mode === "image" && hasCode(e, "request_exceeds_balance")) {
         return zh.imageBalance;
     }
     return e instanceof Problem ? (errors[e.message] ?? zh.failure) : zh.failure;
@@ -52,7 +55,10 @@ export async function receive(
     append: (v: string) => void,
     progress: (value: "searching" | "drawing") => void,
 ) {
-    const response = await request(name, "/chats", body, signal, { requestId });
+    // 响应头返回前断网也可能已经完成生成，不能按普通请求失败提示重发。
+    const response = await request(name, "/chats", body, signal, { requestId }).catch((error: unknown) => {
+        throw error instanceof Problem ? error : new Problem("interrupted");
+    });
     if (!response.body) {
         throw new Problem("interrupted");
     }

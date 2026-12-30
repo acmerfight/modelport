@@ -65,6 +65,8 @@ export const usage = z.object({
     used_points: z.number().nonnegative(),
     remaining_points: z.number().nonnegative(),
     reserved_points: z.number().nonnegative(),
+    available_points: z.number().nonnegative().optional(),
+    pending_review: z.int().nonnegative().optional(),
     expires_at: z.iso.datetime(),
     default_model: z.string().optional(),
     default_effort: z.string().optional(),

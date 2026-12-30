@@ -31,7 +31,7 @@ function Password({ name, dirty }: { name: string; dirty: boolean }) {
         spin(true);
         try {
             await request(name, "/password", { password: data.get("password"), newPassword: data.get("newPassword") });
-            window.dispatchEvent(new Event("signed-out"));
+            window.dispatchEvent(new Event("password-changed"));
         } catch (e) {
             fail(notice(e));
         } finally {
@@ -63,6 +63,7 @@ function Password({ name, dirty }: { name: string; dirty: boolean }) {
                     {zh.changeHint} {dirty ? zh.exitDraft : ""}
                 </p>
                 <form
+                    onInput={() => fail("")}
                     onSubmit={(e) => {
                         e.preventDefault();
                         void submit(e.currentTarget);
@@ -187,9 +188,11 @@ export function useBalance(name: string, path: string, version = 0) {
     const member = path === "/usage";
     const reload = () => bump((x) => x + 1);
     const inactive = info && info.status !== "active" ? zh[info.status] : "";
+    const available = info?.status === "active" && info.reserved_points > 0 ? info.available_points : undefined;
+    const label = available === undefined ? zh.balance : zh.available;
     const details = info && (
         <div className="breakdown">
-            <progress aria-label={zh.balance} max={info.included_points || 1} value={info.remaining_points} />
+            <progress aria-label={label} max={info.included_points || 1} value={available ?? info.remaining_points} />
             <span>
                 {zh.used} {fmt.format(info.used_points)} / {fmt.format(info.included_points)} {zh.points}
             </span>
@@ -198,6 +201,7 @@ export function useBalance(name: string, path: string, version = 0) {
                     {zh.reserved} {fmt.format(info.reserved_points)} {zh.points}
                 </span>
             )}
+            {info.pending_review ? <span>{zh.review(info.pending_review)}</span> : null}
             <span>
                 {new Date(info.expires_at).toLocaleDateString("zh-CN")} {zh.expiry}
             </span>
@@ -213,9 +217,13 @@ export function useBalance(name: string, path: string, version = 0) {
             <div className="row">
                 <details open={!member}>
                     <summary>
-                        {zh.balance}
+                        {label}
                         <strong>
-                            {info ? fmt.format(info.remaining_points) + " " + zh.points : busy ? zh.wait : ""}
+                            {info
+                                ? fmt.format(available ?? info.remaining_points) + " " + zh.points
+                                : busy
+                                  ? zh.wait
+                                  : ""}
                         </strong>
                         <ChevronDown />
                     </summary>
