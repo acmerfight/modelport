@@ -2,6 +2,7 @@ name: ModelPort quality
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
   merge_group:
   push:
     branches: [main]
@@ -22,8 +23,12 @@ concurrency:
   queue: max
 
 jobs:
+  security:
+    uses: ./.github/workflows/security.yml
   # The repository ruleset requires this exact check on every pull request.
   gateway:
+    needs: security
+    if: '!cancelled()'
     permissions:
       contents: read
       deployments: read
@@ -36,6 +41,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require a successful security scan for every proposed change
+        if: needs.security.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -45,6 +53,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - name: Check PR title, documentation scope and migration history
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node tools/ci/check-review.ts
       - name: Find last successful production revisions
         if: github.event_name == 'push' && github.ref_protected
         env:
@@ -87,9 +101,9 @@ jobs:
           esac
           npm ci "${targets[@]}" --ignore-scripts --prefer-offline --no-audit --no-fund
           if [[ "$APPS" == both ]]; then
-            npm audit --package-lock-only --audit-level=high
+            npm audit --package-lock-only --audit-level=low
           else
-            npm audit "${targets[@]}" --package-lock-only --audit-level=high
+            npm audit "${targets[@]}" --package-lock-only --audit-level=low
           fi
           node --run check:shared
           if [[ "$APPS" != web ]]; then
@@ -119,6 +133,7 @@ jobs:
   deploy-gateway:
     needs: gateway
     if: >-
+      !cancelled() && needs.gateway.result == 'success' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       needs.gateway.outputs.fly == 'true'

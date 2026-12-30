@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      development:
+        dependency-type: development
+        update-types: [patch, minor]
+      runtime:
+        dependency-type: production
+        update-types: [patch, minor]
+    commit-message:
+      prefix: chore
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+  - package-ecosystem: gomod
+    directory: /apps/relay
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore

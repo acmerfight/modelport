@@ -36,3 +36,8 @@ export const monitorLabels = {
     stream: "流传输",
     provider: "请求上游",
 };
+
+export const reportHeader =
+    "轮次,类型,完成,内容精确匹配,模型请求数,工具调用,输入token,缓存token,未缓存输入token,缓存占比,输出token,全轮耗时ms,最长单请求ms,最大上游间隔ms,其他请求状态";
+
+export const mediaPrompt = "回答会议的城市、时间、文件夹颜色，只用中文，三个答案用空格隔开。";

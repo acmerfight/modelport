@@ -1,0 +1,9 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+or {
+    TsTypeAssertionExpression() as $cast,
+    TsAsExpression(ty=$annotation) as $cast where { not $annotation <: r"^const$" }
+} where {
+    register_diagnostic(span=$cast, message="Validate the input or use a type guard. Only const assertions are permitted.", severity="error")
+}

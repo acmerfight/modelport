@@ -1,22 +1,28 @@
 import { z } from "zod";
-import { event, type Mode } from "../shared/contracts/api.ts";
-import { errors, zh } from "../shared/locale/zh.ts";
+import { event, type Mode } from "../../shared/contracts/api.ts";
+import { errors, zh } from "../../shared/locale/zh.ts";
 
-class Problem extends Error {}
+class Problem extends Error {
+    readonly code: string;
+    constructor(code: string, cause?: unknown) {
+        super(code, { cause });
+        this.code = code;
+    }
+}
 export function hasCode(error: unknown, code: string) {
-    return error instanceof Problem && error.message === code;
+    return error instanceof Problem && error.code === code;
 }
 export function notice(e: unknown, mode?: Mode) {
     if (mode === "image" && hasCode(e, "request_exceeds_balance")) {
         return zh.imageBalance;
     }
-    return e instanceof Problem ? (errors[e.message] ?? zh.failure) : zh.failure;
+    return e instanceof Problem ? (errors[e.code] ?? zh.failure) : zh.failure;
 }
 export async function request(
     name: string,
     path: string,
-    body?: object,
-    signal?: AbortSignal,
+    body: object | undefined,
+    signal: AbortSignal,
     options: { remove?: boolean; requestId?: string } = {},
 ) {
     const res = await fetch("/api" + path, {
@@ -32,11 +38,13 @@ export async function request(
             "Content-Type": "application/json",
         },
         body: body ? JSON.stringify(body) : null,
-        signal: signal ?? null,
+        // 流式请求给服务端十分钟截止时间留出收尾余量。
+        signal: AbortSignal.any([signal, AbortSignal.timeout(options.requestId ? 630000 : 30000)]),
     });
     if (!res.ok) {
         const raw = z.object({ error: z.string() }).safeParse(await res.json().catch(() => null));
         const code = raw.success ? raw.data.error : "unavailable";
+        signal.throwIfAborted();
         if (name && (res.status === 401 || code === "account_changed")) {
             window.dispatchEvent(new Event("session-ended"));
         }
@@ -44,7 +52,7 @@ export async function request(
     }
     return res;
 }
-export async function read<T>(name: string, path: string, schema: z.ZodType<T>, signal?: AbortSignal, body?: object) {
+export async function read<T>(name: string, path: string, schema: z.ZodType<T>, signal: AbortSignal, body?: object) {
     return schema.parse(await (await request(name, path, body, signal)).json());
 }
 export async function receive(
@@ -57,7 +65,7 @@ export async function receive(
 ) {
     // 响应头返回前断网也可能已经完成生成，不能按普通请求失败提示重发。
     const response = await request(name, "/chats", body, signal, { requestId }).catch((error: unknown) => {
-        throw error instanceof Problem ? error : new Problem("interrupted");
+        throw error instanceof Problem ? error : new Problem("interrupted", error);
     });
     if (!response.body) {
         throw new Problem("interrupted");
@@ -91,7 +99,7 @@ export async function receive(
             }
         }
     } catch (error) {
-        throw error instanceof Problem ? error : new Problem("interrupted");
+        throw error instanceof Problem ? error : new Problem("interrupted", error);
     } finally {
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();

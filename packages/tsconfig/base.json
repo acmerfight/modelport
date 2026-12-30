@@ -18,6 +18,7 @@
         "noUnusedLocals": true,
         "noUnusedParameters": true,
         "types": [],
-        "lib": ["ES2024"]
+        "lib": ["ES2024"],
+        "noEmitOnError": true
     }
 }

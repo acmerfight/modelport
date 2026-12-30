@@ -1,16 +1,19 @@
 import { Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import type { z } from "zod";
-import { delivery, type Edit, enrollment, keyStatus, members } from "../shared/contracts/api.ts";
-import { errors, zh } from "../shared/locale/zh.ts";
-import { notice, read, request } from "./api.ts";
-import { Balance, Brand, Logout, useConfirmation, Warning } from "./common.tsx";
+import { zh } from "../../shared/locale/zh.ts";
+import type {
+    Admin as AdminModel,
+    AdminViewData,
+    MemberAction,
+    MemberData,
+    Receipt as Result,
+} from "../view-models/admin.ts";
+import type { Profile } from "../view-models/session.ts";
+import { Brand, Logout, useConfirmation, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
 
-type Person = z.infer<typeof members>[number];
-type Result = z.infer<typeof delivery>;
-type Change = Edit;
-function Receipt({ data, close }: { data: Result; close: () => void }) {
+function Receipt({ data, close }: { readonly data: Result; readonly close: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [closing, warn] = useState(false);
     useEffect(() => {
@@ -65,34 +68,17 @@ function Receipt({ data, close }: { data: Result; close: () => void }) {
         </dialog>
     );
 }
+
 function KeyActions({
-    admin,
-    name,
+    state,
     busy,
     change,
 }: {
-    admin: string;
-    name: string;
-    busy: boolean;
-    change: (patch: Change) => void;
+    readonly state: NonNullable<MemberData["keys"]>;
+    readonly busy: boolean;
+    readonly change: (operation: MemberAction) => void;
 }) {
-    const [issued, setIssued] = useState<boolean>(),
-        [error, fail] = useState("");
-    useEffect(() => {
-        const controller = new AbortController();
-        void read(admin, "/members/" + name + "/key", keyStatus, controller.signal)
-            .then((state) => {
-                if (!controller.signal.aborted) {
-                    setIssued(state.api);
-                }
-            })
-            .catch((e) => {
-                if (!controller.signal.aborted) {
-                    fail(notice(e));
-                }
-            });
-        return () => controller.abort();
-    }, [admin, name]);
+    const { issued, error } = state;
     if (error) {
         return <Warning message={error} />;
     }
@@ -102,30 +88,28 @@ function KeyActions({
     return (
         <div className="actions keyAccess">
             <span className="keyState">{issued ? zh.hasKey : zh.webOnly}</span>
-            <button type="button" disabled={busy} onClick={() => change({ api: issued ? "rotate" : "issue" })}>
+            <button type="button" disabled={busy} onClick={() => change("issueKey")}>
                 {issued ? zh.apiNew : zh.apiIssue}
             </button>
             {issued && (
-                <button type="button" className="danger" disabled={busy} onClick={() => change({ api: "revoke" })}>
+                <button type="button" className="danger" disabled={busy} onClick={() => change("revokeKey")}>
                     {zh.apiOff}
                 </button>
             )}
         </div>
     );
 }
-function Member({
-    user,
-    busy,
-    admin,
-    update,
-}: {
-    user: Person;
-    busy: boolean;
-    admin: string;
-    update: (u: Person, c: Change) => void;
-}) {
-    const [details, show] = useState(false),
-        [keys, showKeys] = useState(false);
+
+type MemberProps = {
+    readonly user: MemberData;
+    readonly busy: boolean;
+    readonly details: ReactNode;
+    readonly update: (user: MemberData, operation: MemberAction) => void;
+    readonly toggleKey: (name: string) => void;
+    readonly toggleBalance: (name: string) => void;
+};
+function Member({ user, busy, details, update, toggleBalance, toggleKey }: MemberProps) {
+    const { keys } = user;
     const label = user.email ?? user.name;
     return (
         <article className="member">
@@ -139,11 +123,7 @@ function Member({
                 </span>
             </div>
             {user.pending &&
-                (user.retries !== null && user.retries >= 3 ? (
-                    <Warning message={zh.delayedDisable} />
-                ) : (
-                    <p role="status">{user.retries === null ? zh.manualDisable : zh.autoDisable}</p>
-                ))}
+                (user.delayed ? <Warning message={zh.delayedDisable} /> : <p role="status">{user.progress}</p>)}
             {user.email ? (
                 <div className="actions">
                     {user.active && (
@@ -151,15 +131,20 @@ function Member({
                             <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => show(!details)}
-                                aria-expanded={details}
+                                onClick={() => toggleBalance(user.name)}
+                                aria-expanded={Boolean(details)}
                             >
                                 {zh.choose}
                             </button>
-                            <button type="button" disabled={busy} onClick={() => update(user, { reset: true })}>
+                            <button type="button" disabled={busy} onClick={() => update(user, "resetPassword")}>
                                 {zh.reset}
                             </button>
-                            <button type="button" disabled={busy} aria-expanded={keys} onClick={() => showKeys(!keys)}>
+                            <button
+                                type="button"
+                                disabled={busy}
+                                aria-expanded={Boolean(keys)}
+                                onClick={() => toggleKey(user.name)}
+                            >
                                 {zh.apiKey}
                             </button>
                         </>
@@ -167,145 +152,50 @@ function Member({
                     <button
                         type="button"
                         disabled={busy}
-                        className={user.active || user.pending ? "danger" : ""}
-                        onClick={() => update(user, { active: !user.active && !user.pending })}
+                        className={user.disabling ? "danger" : ""}
+                        onClick={() => update(user, "toggleAccess")}
                     >
-                        {user.pending ? zh.retryDisable : user.active ? zh.disable : zh.enable}
+                        {user.accessLabel}
                     </button>
                 </div>
             ) : (
                 <p>{zh.staged}</p>
             )}
             {keys && user.active && (
-                <KeyActions admin={admin} name={user.name} busy={busy} change={(patch) => update(user, patch)} />
+                <KeyActions state={keys} busy={busy} change={(operation) => update(user, operation)} />
             )}
-            {details && user.active && <Balance name={admin} path={"/members/" + user.name + "/usage"} />}
+            {details && user.active && details}
         </article>
     );
 }
-export function Admin({ name, suspended }: { name: string; suspended: boolean }) {
-    const [users, save] = useState<Person[]>(),
-        [listError, failList] = useState(""),
-        [error, fail] = useState(""),
-        [info, show] = useState(""),
-        [receipt, give] = useState<Result>(),
-        [busy, spin] = useState(false),
-        [link, attach] = useState(false),
-        [verifiedEmail, verify] = useState<string>(),
-        [version, refresh] = useState(0);
+
+type Props = {
+    readonly name: string;
+    readonly profile: Profile;
+    readonly data: AdminViewData;
+    readonly suspended: boolean;
+    readonly actions: Omit<AdminModel, "state" | "stop">;
+    readonly balance: (name: string) => ReactNode;
+};
+export function Admin({ name, profile, data, suspended, actions, balance }: Props) {
+    const { users, feedback: result, receipt, busy, link, verifiedEmail, listError } = data;
+    const error = result?.kind === "error" ? result.message : "";
+    const info = result?.kind === "success" ? result.message : "";
+    const { verify } = actions;
     const address = useRef<HTMLInputElement>(null);
     const { confirm, dialog } = useConfirmation();
     const feedback = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        const c = new AbortController();
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        async function load() {
-            failList("");
-            try {
-                const rows = await read(name, "/members?revision=" + version, members, c.signal);
-                if (c.signal.aborted) {
-                    return;
-                }
-                save(rows);
-                if (!rows.some((row) => row.pending)) {
-                    fail((message) => (message === errors["access_pending"] ? "" : message));
-                }
-                if (rows.some((row) => row.pending && row.retries !== null)) {
-                    timer = setTimeout(load, 60000);
-                }
-            } catch (e) {
-                if (!c.signal.aborted) {
-                    save(undefined);
-                    failList(notice(e));
-                }
-            }
-        }
-        void load();
-        return () => {
-            c.abort();
-            clearTimeout(timer);
-        };
-    }, [name, version]);
     useEffect(() => {
         if (error || info) {
             feedback.current?.scrollIntoView({ block: "nearest" });
         }
     }, [error, info]);
-    async function submit(path: string, change: object, email: string, success: string, form?: HTMLFormElement) {
-        spin(true);
-        fail("");
-        show("");
-        try {
-            const r = await request(name, path, change);
-            if (r.status !== 204) {
-                const data = delivery.parse(await r.json());
-                if (data.key || data.password) {
-                    give({ ...data, email });
-                }
-            }
-            show(email + " " + success);
-            if (form) {
-                form.reset();
-                verify(undefined);
-                attach(false);
-            }
-            refresh((n) => n + 1);
-        } catch (e) {
-            fail(notice(e));
-            if ("active" in change || "api" in change) {
-                refresh((n) => n + 1);
-            }
-        } finally {
-            spin(false);
-        }
-    }
-    function update(user: Person, patch: Change) {
-        const email = user.email;
-        if (!email) {
-            return;
-        }
-        const [action, description, result] =
-            "active" in patch
-                ? patch.active
-                    ? [zh.enable, zh.confirmEnable, zh.accountEnabled]
-                    : [zh.disable, zh.confirmDisable, zh.accountDisabled]
-                : "reset" in patch
-                  ? [zh.reset, zh.confirmChange, zh.passwordUpdated]
-                  : patch.api === "issue"
-                    ? [zh.apiIssue, zh.apiIssueHint, zh.keyIssued]
-                    : patch.api === "rotate"
-                      ? [zh.apiNew, zh.apiNewHint, zh.keyUpdated]
-                      : [zh.apiOff, zh.apiRevokeHint, zh.revoked];
-        confirm({
-            title: action + " · " + email,
-            detail: description,
-            action,
-            destructive: !("active" in patch && patch.active) && !("api" in patch && patch.api === "issue"),
-            apply: () => void submit("/members/" + user.name, patch, email, result),
-        });
-    }
-    function create(form: HTMLFormElement) {
-        const data = new FormData(form);
-        const input = enrollment.safeParse({
-            email: data.get("email"),
-            verified: data.has("verified") && data.get("email") === verifiedEmail,
-            api: data.has("api"),
-            link,
-            ...(link ? {} : { points: Number(data.get("points")) }),
-        });
-        if (!input.success) {
-            show("");
-            fail(zh.invalidInvite);
-            return;
-        }
-        void submit("/members", input.data, input.data.email, zh.handoff, form);
-    }
     return (
         <div className="admin">
             <header className="row">
                 <Brand />
                 <span className="sectionName">{zh.console}</span>
-                <Logout name={name} />
+                <Logout label={name} profile={profile} />
             </header>
             <main>
                 <section className="pageTitle">
@@ -325,7 +215,8 @@ export function Admin({ name, suspended }: { name: string; suspended: boolean })
                         className="card"
                         onSubmit={(e) => {
                             e.preventDefault();
-                            create(e.currentTarget);
+                            const form = e.currentTarget;
+                            actions.create(new FormData(form), () => form.reset());
                         }}
                     >
                         <h2>{zh.newUser}</h2>
@@ -350,7 +241,7 @@ export function Admin({ name, suspended }: { name: string; suspended: boolean })
                                 disabled={busy}
                                 onChange={(e) => {
                                     verify(undefined);
-                                    attach(e.target.checked);
+                                    actions.link(e.target.checked);
                                 }}
                             />
                             {zh.linkExisting}
@@ -400,7 +291,7 @@ export function Admin({ name, suspended }: { name: string; suspended: boolean })
                         {listError ? (
                             <>
                                 <Warning message={listError} />
-                                <button type="button" onClick={() => refresh((n) => n + 1)}>
+                                <button type="button" onClick={() => actions.load()}>
                                     {zh.reloadMembers}
                                 </button>
                             </>
@@ -410,11 +301,18 @@ export function Admin({ name, suspended }: { name: string; suspended: boolean })
                             ) : (
                                 users.map((u) => (
                                     <Member
-                                        key={u.name + ":" + version}
+                                        key={u.name}
                                         user={u}
-                                        admin={name}
+                                        details={balance(u.name)}
+                                        toggleBalance={actions.toggleBalance}
+                                        toggleKey={actions.toggleKey}
                                         busy={busy}
-                                        update={update}
+                                        update={(user, operation) => {
+                                            const decision = actions.update(user, operation);
+                                            if (decision) {
+                                                confirm(decision);
+                                            }
+                                        }}
                                     />
                                 ))
                             )
@@ -425,7 +323,7 @@ export function Admin({ name, suspended }: { name: string; suspended: boolean })
                 </div>
             </main>
             {dialog}
-            {receipt && !suspended && <Receipt data={receipt} close={() => give(undefined)} />}
+            {receipt && !suspended && <Receipt data={receipt} close={actions.close} />}
         </div>
     );
 }

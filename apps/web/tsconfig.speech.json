@@ -4,5 +4,5 @@
         "module": "preserve",
         "lib": ["ES2024", "WebWorker"]
     },
-    "include": ["src/client/speech.ts"]
+    "include": ["src/client/services/speech.ts"]
 }

@@ -1,24 +1,33 @@
 import { globSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import ts from "typescript";
+import { clientPolicy } from "./web-boundaries.ts";
 
 const errors: string[] = [];
-const gateway = process.argv[2] === "gateway";
-const localeExceptions = new Set([
-    "tools/benchmarks/report-50.ts",
-    "tools/acceptance/verify-media-edge.ts",
-    "tests/recovery.bdd.test.ts",
-]);
-
+const target = process.argv[2];
+if (target !== "gateway" && target !== "web" && target !== "shared") {
+    throw Error("Expected gateway, web or shared");
+}
+const gateway = target === "gateway";
+const shared = target === "shared";
 const scenarioModule = resolve("tests/support/scenario.ts");
 const tests = globSync("tests/**/*.bdd.test.ts");
-if (!tests.length) {
+if (!shared && !tests.length) {
     throw Error("No BDD scenarios found");
 }
-const files = globSync("{tests,src,scripts,tools}/**/*.{mts,mjs,cjs,js,ts,tsx,jsx,cts}");
+const roots = shared ? ["packages/**/*", "tools/**/*"] : ["{tests,src,scripts,tools}/**/*", "*"];
+const files = globSync(
+    roots.map((root) => root + ".{mts,mjs,cjs,js,ts,tsx,jsx,cts}"),
+    { exclude: ["**/node_modules/**", "worker-configuration.d.ts"] },
+);
+if (!files.length) {
+    throw Error("No source files found");
+}
 for (const path of files) {
     const text = readFileSync(path, "utf8");
-    const exception = gateway ? path === "tools/acceptance/vscode-acceptance/extension.cts" : path.endsWith(".tsx");
+    const exception = gateway
+        ? path === "tools/acceptance/vscode-acceptance/extension.cts"
+        : target === "web" && path.startsWith("src/client/") && path.endsWith(".tsx");
     if (!path.endsWith(".ts") && !exception) {
         errors.push(path + ": Use .ts for modules, .tsx for Web components and .cts only for the VS Code extension");
     }
@@ -31,15 +40,42 @@ for (const path of files) {
     if (test && !suite && !path.startsWith("tests/support/")) {
         issue(source, "Use a *.bdd.test.ts scenario or a fixture in tests/support");
     }
-    if (gateway && !path.startsWith("src/locale/") && !localeExceptions.has(path) && /\p{Script=Han}/u.test(text)) {
+    if (
+        gateway &&
+        !path.startsWith("src/locale/") &&
+        path !== "tests/recovery.bdd.test.ts" &&
+        /\p{Script=Han}/u.test(text)
+    ) {
         issue(source, "Move localized text to src/locale");
     }
+    const browser = target === "web" && path.startsWith("src/client/") ? clientPolicy(source, issue) : undefined;
+    const contract =
+        path.startsWith("src/client/components/") ||
+        path.startsWith("src/client/views/") ||
+        path.startsWith("src/worker/contracts/") ||
+        path.startsWith("src/shared/contracts/") ||
+        path.startsWith("packages/contracts/");
     let scenarios = 0,
         entry = false;
     function visit(node: ts.Node) {
+        browser?.(node);
+        if (
+            contract &&
+            (ts.isMethodSignature(node) ||
+                (ts.isPropertySignature(node) &&
+                    !node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ReadonlyKeyword)))
+        ) {
+            issue(node, "Use readonly properties and function-valued ports");
+        }
         if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateLiteralToken(node)) {
-            if (!gateway && !path.startsWith("src/shared/locale/") && /\p{Script=Han}/u.test(node.text)) {
-                issue(node, "Move localized text to src/locale");
+            if (
+                !(gateway
+                    ? path.startsWith("src/locale/") ||
+                      (path === "tests/recovery.bdd.test.ts" && /^\p{Script=Han}🙂\p{Script=Han}$/u.test(node.text))
+                    : path.startsWith("src/shared/locale/")) &&
+                /\p{Script=Han}/u.test(node.text)
+            ) {
+                issue(node, "Move localized text to the locale module");
             }
             if (
                 path.startsWith("src/") &&

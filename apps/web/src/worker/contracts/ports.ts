@@ -30,72 +30,81 @@ type Attempt = {
     readonly requestId: string;
 };
 export type Result = { readonly sources: Source[]; readonly jpeg?: string };
-export type Progress = Extract<EventData, { type: "text" | "status" }>;
+export type Progress = Extract<EventData, { readonly type: "text" | "status" }>;
 export type Store = {
-    limit(scope: string, max: number): Promise<boolean>;
-    allowsAccess(name: string, digest: string): Promise<boolean>;
-    login(email: string): Promise<Login | null>;
-    replacePassword(user: Login, password: string, actor?: Actor): Promise<boolean>;
-    open(login: Login, token: string, stamp: string): Promise<boolean>;
-    auth(token: string, stamp: string): Promise<Actor | null>;
-    close(token: string): Promise<void>;
-    members(actor: Actor): Promise<
+    readonly limit: (scope: string, max: number) => Promise<boolean>;
+    readonly allowsAccess: (name: string, digest: string) => Promise<boolean>;
+    readonly login: (email: string) => Promise<Login | null>;
+    readonly replacePassword: (user: Login, password: string, actor?: Actor) => Promise<boolean>;
+    readonly open: (login: Login, token: string, stamp: string) => Promise<boolean>;
+    readonly auth: (token: string, stamp: string) => Promise<Actor | null>;
+    readonly close: (token: string) => Promise<void>;
+    readonly members: (actor: Actor) => Promise<
         {
-            name: string;
-            email: string | null;
-            active: boolean;
-            pending: boolean;
-            retries: number | null;
-            created: number;
+            readonly name: string;
+            readonly email: string | null;
+            readonly active: boolean;
+            readonly pending: boolean;
+            readonly retries: number | null;
+            readonly created: number;
         }[]
     >;
-    add(actor: Actor, name: string, email: string, password: string, secret: Secret): Promise<boolean>;
-    reset(actor: Actor, name: string, password: string): Promise<boolean>;
-    beginAccess(
+    readonly add: (actor: Actor, name: string, email: string, password: string, secret: Secret) => Promise<boolean>;
+    readonly reset: (actor: Actor, name: string, password: string) => Promise<boolean>;
+    readonly beginAccess: (
         actor: Actor,
         name: string,
         enable: boolean,
-    ): Promise<{ readonly version: number; readonly cipher: string } | null>;
-    finishAccess(actor: Actor, name: string, version: number, enable: boolean): Promise<boolean>;
-    claimSuspensions(
+    ) => Promise<{ readonly version: number; readonly cipher: string } | null>;
+    readonly finishAccess: (actor: Actor, name: string, version: number, enable: boolean) => Promise<boolean>;
+    readonly claimSuspensions: (
         at: number,
-    ): Promise<readonly { readonly name: string; readonly version: number; readonly cipher: string }[]>;
-    confirmSuspension(name: string, version: number): Promise<void>;
-    binding(actor: Actor, name: string): Promise<string | null>;
-    preferences(actor: Actor): Promise<Preferences>;
-    prefer(actor: Actor, change: Preference): Promise<boolean>;
-    threads(actor: Actor, keyword?: string): Promise<{ id: string; title: string; updated: number }[]>;
-    turns(actor: Actor, id: string): Promise<Turn[]>;
-    remove(actor: Actor, id: string): Promise<boolean>;
-    claim(actor: Actor, input: Attempt): Promise<boolean>;
-    pending(actor: Actor, input: Attempt): Promise<boolean>;
-    image(actor: Actor, id: string): Promise<string | null>;
-    commit(
+    ) => Promise<readonly { readonly name: string; readonly version: number; readonly cipher: string }[]>;
+    readonly confirmSuspension: (name: string, version: number) => Promise<void>;
+    readonly binding: (actor: Actor, name: string) => Promise<string | null>;
+    readonly preferences: (actor: Actor) => Promise<Preferences>;
+    readonly prefer: (actor: Actor, change: Preference) => Promise<boolean>;
+    readonly threads: (
+        actor: Actor,
+        keyword?: string,
+    ) => Promise<{ readonly id: string; readonly title: string; readonly updated: number }[]>;
+    readonly turns: (actor: Actor, id: string) => Promise<Turn[]>;
+    readonly remove: (actor: Actor, id: string) => Promise<boolean>;
+    readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
+    readonly pending: (actor: Actor, input: Attempt) => Promise<boolean>;
+    readonly image: (actor: Actor, id: string) => Promise<string | null>;
+    readonly commit: (
         actor: Actor,
         input: Attempt,
         answer: string,
         model: string,
         files: Attachment[],
         result: Result,
-    ): Promise<boolean>;
-    release(input: Attempt): Promise<void>;
-    cancel(actor: Actor, id: string, revision: number, requestId: string): Promise<void>;
-    clean(): Promise<void>;
+    ) => Promise<boolean>;
+    readonly release: (input: Attempt) => Promise<void>;
+    readonly cancel: (actor: Actor, id: string, revision: number, requestId: string) => Promise<void>;
+    readonly clean: () => Promise<void>;
 };
 export type Provider = {
     readonly base: string;
-    manage(command: MemberCommand, signal: AbortSignal): Promise<MemberGrant>;
-    usage(key: string, signal: AbortSignal): Promise<Usage>;
-    models(key: string, signal: AbortSignal): Promise<string[]>;
-    capabilities(key: string, signal: AbortSignal): Promise<ModelDetails[]>;
-    send(
+    readonly manage: (command: MemberCommand, signal: AbortSignal) => Promise<MemberGrant>;
+    readonly usage: (key: string, signal: AbortSignal) => Promise<Usage>;
+    readonly models: (key: string, signal: AbortSignal) => Promise<string[]>;
+    readonly capabilities: (key: string, signal: AbortSignal) => Promise<ModelDetails[]>;
+    readonly send: (
         key: string,
         model: string,
         files: Attachment[],
         turns: Turn[],
         question: string,
         signal: AbortSignal,
-        options: { requestId: string; mode: Mode; search: boolean; image: boolean; effort: Effort | undefined },
-    ): Promise<AsyncGenerator<Progress, Result>>;
+        options: {
+            readonly requestId: string;
+            readonly mode: Mode;
+            readonly search: boolean;
+            readonly image: boolean;
+            readonly effort: Effort | undefined;
+        },
+    ) => Promise<AsyncGenerator<Progress, Result>>;
 };
 export type Settings = { readonly admin: string; readonly secret: string; readonly management?: string | undefined };

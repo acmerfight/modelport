@@ -12,7 +12,7 @@ import { openMonthly } from "./service/monthly.ts";
 import { requestJournal } from "./storage/diagnostics.ts";
 import { restartState } from "./storage/restart-state.ts";
 
-export const portNumber = 18741;
+const portNumber = 18741;
 export const sharedUrl = "http://127.0.0.1:" + portNumber + "/v1";
 
 export const newToken = () => "local-" + randomBytes(32).toString("hex");

@@ -2,8 +2,8 @@ import { createElement, type ReactNode, useRef } from "react";
 import Markdown from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkGfm from "remark-gfm";
-import type { Source } from "../shared/contracts/api.ts";
-import { zh } from "../shared/locale/zh.ts";
+import type { Source } from "../../shared/contracts/api.ts";
+import { zh } from "../../shared/locale/zh.ts";
 import { CopyAction } from "./copy.ts";
 
 function cellText(cell: HTMLTableCellElement) {
@@ -15,7 +15,7 @@ function cellText(cell: HTMLTableCellElement) {
     return text;
 }
 
-function Table({ children }: { children?: ReactNode }) {
+function Table({ children }: { readonly children?: ReactNode }) {
     const ref = useRef<HTMLTableElement>(null);
     function read() {
         return Array.from(ref.current?.rows ?? [], (row) => Array.from(row.cells, cellText).join("\t")).join("\n");
@@ -28,7 +28,7 @@ function Table({ children }: { children?: ReactNode }) {
     );
 }
 
-function Code({ children }: { children?: ReactNode }) {
+function Code({ children }: { readonly children?: ReactNode }) {
     const ref = useRef<HTMLPreElement>(null);
     return createElement(
         "div",

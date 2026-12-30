@@ -1,5 +1,10 @@
 {
     "root": false,
+    "linter": {
+        "domains": {
+            "react": "recommended"
+        }
+    },
     "extends": "//",
     "files": {
         "includes": [
@@ -17,5 +22,61 @@
             "!!**/.local",
             "!!audit-results"
         ]
-    }
+    },
+    "overrides": [
+        {
+            "includes": ["src/**", "!!src/client/components/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedImports": {
+                            "level": "error",
+                            "options": {
+                                "paths": {
+                                    "react": {
+                                        "importNames": [
+                                            "use",
+                                            "useState",
+                                            "useEffect",
+                                            "useRef",
+                                            "useReducer",
+                                            "useMemo",
+                                            "useCallback",
+                                            "useLayoutEffect",
+                                            "useInsertionEffect",
+                                            "useSyncExternalStore",
+                                            "useActionState",
+                                            "useContext",
+                                            "useTransition"
+                                        ],
+                                        "message": "Subscribe with useStore in views. Keep visual hooks inside components."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["src/client/components/**", "!!src/client/components/utils/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedImports": {
+                            "level": "error",
+                            "options": {
+                                "paths": {
+                                    "react": {
+                                        "importNames": ["useLayoutEffect"],
+                                        "message": "Put layout effects in components/utils."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ]
 }

@@ -23,14 +23,14 @@
         "setup:local": "npm run setup:local --workspace apps/web",
         "build": "npm run build --workspace apps/web",
         "test": "npm run test --workspaces --if-present",
-        "typecheck": "npm run typecheck --workspaces --if-present",
+        "typecheck": "tsc -p tools && npm run typecheck --workspaces --if-present",
         "lint": "node --run check:shared && npm run lint --workspaces --if-present",
         "format": "biome check --write biome.json knip.json package.json tools packages && npm run format --workspaces --if-present",
         "check:static": "node --run check:shared && npm run check:static --workspaces --if-present",
         "ci:check": "node --run check:shared && npm run ci:check --workspaces --if-present",
-        "check:shared": "biome ci --error-on-warnings --diagnostic-level=warn biome.json knip.json package.json tools packages && knip --workspace tools/quality --workspace packages/testing --workspace packages/contracts",
+        "check:shared": "tsc -p tools && node tools/quality/check-policy.ts shared && biome ci --error-on-warnings --diagnostic-level=warn biome.json knip.json package.json tools packages && knip --workspace tools/quality --workspace packages/testing --workspace packages/contracts",
         "check:architecture": "npm run check:architecture --workspaces --if-present",
-        "check:policy": "npm run check:policy --workspaces --if-present",
+        "check:policy": "node tools/quality/check-policy.ts shared && npm run check:policy --workspaces --if-present",
         "knip": "knip --workspace tools/quality --workspace packages/testing --workspace packages/contracts && npm run knip --workspaces --if-present"
     },
     "devDependencies": {

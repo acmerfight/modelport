@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { type RefObject, useLayoutEffect, useState } from "react";
-import { zh } from "../shared/locale/zh.ts";
+import { zh } from "../../../shared/locale/zh.ts";
 
 // 与历史搜索的 SQLite lower() 一致，避免改变文本节点的字符偏移。
 function fold(text: string) {
@@ -42,9 +42,9 @@ export function Matches({
     selection,
     select,
 }: {
-    log: RefObject<HTMLDivElement | null>;
-    selection: ReadingMatch;
-    select: (value?: ReadingMatch) => void;
+    readonly log: RefObject<HTMLDivElement | null>;
+    readonly selection: ReadingMatch;
+    readonly select: (value?: ReadingMatch) => void;
 }) {
     const [total, setTotal] = useState(0);
     const { term, index } = selection;

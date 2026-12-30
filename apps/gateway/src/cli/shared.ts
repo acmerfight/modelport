@@ -10,10 +10,20 @@ import { openStartupLog } from "../storage/diagnostics.ts";
 
 const profileFor = (mode: string | undefined) =>
     mode === "codex-oauth" ? codexProfile : mode === "oauth" ? oauthProfile : undefined;
+class SetupError extends Error {
+    readonly code: "login_required" | "start_failed" | "mode_conflict";
+    constructor(code: SetupError["code"], message: string) {
+        super(message);
+        this.code = code;
+    }
+}
 function ensureLogin(mode: string | undefined) {
     const profile = profileFor(mode);
     if (profile && !["connected", "refresh_due"].includes(profile.status().state)) {
-        throw Error("Run modelport login" + (mode === "codex-oauth" ? " --codex-oauth" : "") + " first");
+        throw new SetupError(
+            "login_required",
+            "Run modelport login" + (mode === "codex-oauth" ? " --codex-oauth" : "") + " first",
+        );
     }
 }
 type Status = {
@@ -116,14 +126,20 @@ export async function sharedGateway(mode?: string) {
             }
         }
         if (!status) {
-            throw Error("Gateway failed to start. Run modelport login or check .local/gateway.log");
+            throw new SetupError(
+                "start_failed",
+                "Gateway failed to start. Run modelport login or check .local/gateway.log",
+            );
         }
     }
     if (mode === "status") {
         return { status };
     }
     if (mode && mode !== (status.auth_mode ?? "codex")) {
-        throw Error("Another authentication mode is active. Stop the current gateway before switching.");
+        throw new SetupError(
+            "mode_conflict",
+            "Another authentication mode is active. Stop the current gateway before switching.",
+        );
     }
     ensureLogin(status.auth_mode);
     return { token, models: selectableModels(await get("/models")), url: sharedUrl, status };
@@ -224,8 +240,7 @@ if (import.meta.main) {
         const message =
             code.startsWith("oauth_") || ["account_changed", "upstream_authentication_failed"].includes(code)
                 ? code
-                : e instanceof Error &&
-                    /^(Another authentication mode|Run modelport login|Gateway failed to start)/.test(e.message)
+                : e instanceof SetupError
                   ? e.message
                   : "Command failed. Run modelport --help.";
         console.error(message);

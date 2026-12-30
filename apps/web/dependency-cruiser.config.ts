@@ -1,5 +1,6 @@
 import { checkArchitecture } from "@modelport/quality/architecture";
 
+const browser = "^src/client/";
 const layers = {
     composition: "^src/worker/main\\.ts$",
     http: "^src/worker/http/",
@@ -7,10 +8,16 @@ const layers = {
     storage: "^src/worker/storage/",
     provider: "^src/worker/provider/",
     domain: "^src/(shared/|worker/(domain|contracts)/)",
-    ui: "^src/client/",
+    entry: "^src/client/main\\.tsx$",
+    views: "^src/client/views/",
+    components: "^src/client/components/",
+    models: "^src/client/view-models/",
+    services: "^src/client/services/",
 };
 const boundaries: [keyof typeof layers, (keyof typeof layers)[], boolean][] = [
-    ["ui", ["service", "storage", "provider", "http", "composition"], true],
+    ["services", ["entry", "views", "models", "components"], true],
+    ["models", ["entry", "views", "components"], true],
+    ["views", ["entry", "services"], false],
     ["storage", ["service", "composition", "http", "provider"], true],
     ["service", ["composition", "http", "provider"], true],
     ["http", ["storage", "provider", "composition"], false],
@@ -20,6 +27,33 @@ const boundaries: [keyof typeof layers, (keyof typeof layers)[], boolean][] = [
 const rules = {
     layers,
     forbidden: [
+        {
+            name: "components-render-inputs",
+            severity: "error" as const,
+            from: { path: layers.components },
+            to: {
+                path: [layers.entry, layers.views, layers.models, layers.services].join("|"),
+                dependencyTypesNot: ["type-only" as const],
+            },
+        },
+        {
+            name: "rendering-does-not-validate-business-input",
+            severity: "error" as const,
+            from: { path: "^src/client/(views|components)/" },
+            to: { path: "^src/shared/contracts/api\\.ts$|(^|/)zod(/|$)", dependencyTypesNot: ["type-only" as const] },
+        },
+        {
+            name: "dom-utilities-are-independent",
+            severity: "error" as const,
+            from: { path: "^src/client/components/utils/" },
+            to: { path: browser, pathNot: "^src/client/components/utils/" },
+        },
+        {
+            name: "business-logic-is-react-free",
+            severity: "error" as const,
+            from: { path: "^src/(client/(services|view-models)|worker|shared)/" },
+            to: { path: "(^|/)(react|react-dom)(/|$)" },
+        },
         {
             name: "shared-contracts-are-independent",
             severity: "error" as const,
@@ -52,8 +86,8 @@ const rules = {
         {
             name: "server-never-imports-browser",
             severity: "error" as const,
-            from: { path: "^src/", pathNot: layers.ui },
-            to: { path: layers.ui },
+            from: { path: "^src/", pathNot: browser },
+            to: { path: browser },
         },
         {
             name: "contracts-are-independent",
@@ -70,7 +104,7 @@ const rules = {
         {
             name: "browser-uses-only-public-contracts",
             severity: "error" as const,
-            from: { path: layers.ui },
+            from: { path: browser },
             to: { path: "^src/worker/", reachable: true },
         },
         {

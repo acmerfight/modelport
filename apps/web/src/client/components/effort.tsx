@@ -1,12 +1,12 @@
 import { ChevronDown } from "lucide-react";
-import type { Effort, ModelDetails } from "../shared/contracts/api.ts";
-import { zh } from "../shared/locale/zh.ts";
+import type { Effort, ModelDetails } from "../../shared/contracts/api.ts";
+import { zh } from "../../shared/locale/zh.ts";
 
 type Props = {
     readonly model: ModelDetails;
     readonly level: Effort | undefined;
     readonly locked: boolean;
-    readonly onChange: (value: Effort | undefined) => void;
+    readonly onChange: (value: string) => void;
 };
 
 export function EffortPicker({ model, level, locked, onChange }: Props) {
@@ -32,7 +32,7 @@ export function EffortPicker({ model, level, locked, onChange }: Props) {
                 value={current ?? ""}
                 aria-label={zh.effortTitle}
                 disabled={locked}
-                onChange={(event) => onChange(levels.find((v) => v === event.target.value))}
+                onChange={(event) => onChange(event.target.value)}
             >
                 {!model.default_effort && <option value="">{zh.defaultEffort}</option>}
                 {levels.map((v) => (

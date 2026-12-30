@@ -1,8 +1,16 @@
 import { Check, Copy } from "lucide-react";
 import { createElement, useState } from "react";
-import { zh } from "../shared/locale/zh.ts";
+import { zh } from "../../shared/locale/zh.ts";
 
-export function CopyAction({ label, read, compact }: { label: string; read: () => string; compact?: boolean }) {
+export function CopyAction({
+    label,
+    read,
+    compact,
+}: {
+    readonly label: string;
+    readonly read: () => string;
+    readonly compact?: boolean;
+}) {
     const [state, setState] = useState<"ready" | "copied" | "failed">("ready");
     async function copy() {
         try {
