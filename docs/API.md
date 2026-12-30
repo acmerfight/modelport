@@ -13,7 +13,7 @@ metadata:
 | Base URL | `http://127.0.0.1:18741/v1` |
 | API Key | 套餐使用独立 Key。本机所有者可继续用 `apps/gateway/.local/dsh.token` |
 
-先运行 `node shared.mts`。SDK 使用 Bearer 认证，凭证不要放在 URL 或代码仓库。服务只接受回环地址，拒绝浏览器 Origin，未开放公网。原本机所有者 Key 不计点，不能作为套餐凭证分发。参见[月套餐](MONTHLY.md)。
+先运行 `node shared.ts`。SDK 使用 Bearer 认证，凭证不要放在 URL 或代码仓库。服务只接受回环地址，拒绝浏览器 Origin，未开放公网。原本机所有者 Key 不计点，不能作为套餐凭证分发。参见[月套餐](MONTHLY.md)。
 
 ## 选择协议
 
@@ -86,11 +86,11 @@ console.log(result.output_text)
 
 当前上游不接受温度和 top_p。Copilot Chat 的 Chat Completions 默认参数（GitHubCopilotChat 版本标识，temperature 缺省或 0.1，top_p 缺省或 1）会自动省略并记录。显式设置 `X-Local-Strict: true` 可关闭该例外。若客户端无法关闭它们，可以主动设置 `X-Local-Param-Policy: compatible`，仅允许略去合法范围内的这两个采样参数，查看 `x-local-omitted-params`。严格模式优先。输出预算和工具定义仍须通过校验。
 
-Anthropic SDK 的 baseURL 填 `http://127.0.0.1:18741`，由 SDK 追加 /v1/messages。模型 ID 仍取自本机列表。支持 system、文本、内嵌图片、tool_use、tool_result、max_tokens 和 output_config.effort。只适配通用 Messages 子集，不提供 Claude 模型、扩展思考或供应商的显式缓存断点保证。见[真实 SDK 工具调用示例](../apps/gateway/scripts/verify-messages.mts)。
+Anthropic SDK 的 baseURL 填 `http://127.0.0.1:18741`，由 SDK 追加 /v1/messages。模型 ID 仍取自本机列表。支持 system、文本、内嵌图片、tool_use、tool_result、max_tokens 和 output_config.effort。只适配通用 Messages 子集，不提供 Claude 模型、扩展思考或供应商的显式缓存断点保证。见[真实 SDK 工具调用示例](../apps/gateway/scripts/verify-messages.ts)。
 
 ## 可选的 HTTP 流续传
 
-在客户端所在机器运行 `node client-link.mts`，Base URL 改为 `http://127.0.0.1:18742/v1`，密钥沿用主代理的密钥。默认连接本机 18741。可通过 `LOCAL_GATEWAY_BASE` 指定可信的 HTTPS 网关地址，路径必须为 `/v1`。本地服务仅监听 IPv4 回环地址，使用 HTTP/SSE，不代理 WebSocket。直接使用原入口仍然可以在断开时取消生成。
+在客户端所在机器运行 `node client-link.ts`，Base URL 改为 `http://127.0.0.1:18742/v1`，密钥沿用主代理的密钥。默认连接本机 18741。可通过 `LOCAL_GATEWAY_BASE` 指定可信的 HTTPS 网关地址，路径必须为 `/v1`。本地服务仅监听 IPv4 回环地址，使用 HTTP/SSE，不代理 WebSocket。直接使用原入口仍然可以在断开时取消生成。
 
 本地服务维持客户端连接。收到响应头后，若本地服务与网关间的传输中断，它最多尝试三次读取同一条流，按写入本地连接的原始字节数继续，不重发生成请求。关闭客户端时尽力删除远端流。首包前断线、客户端退出、网关重启、上游生成失败、超出缓存范围均不能依赖该机制恢复。仅在收到完整工具参数和结束标记后才执行工具。
 
@@ -121,7 +121,7 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 ## 验证与参考
 
-运行 `npm test` 做离线检查。运行 `node apps/gateway/scripts/verify-api.mts` 使用官方 Node SDK 对当前网关真实推理，`--temporary` 使用独立临时端口。可通过 `CASES=stream,tool` 选择用例。使用 `npm ci --ignore-scripts` 安装锁定的 SDK 版本。
+运行 `npm test` 做离线检查。运行 `node apps/gateway/scripts/verify-api.ts` 使用官方 Node SDK 对当前网关真实推理，`--temporary` 使用独立临时端口。可通过 `CASES=stream,tool` 选择用例。使用 `npm ci --ignore-scripts` 安装锁定的 SDK 版本。
 
 对照 OpenAI 的 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)、[函数调用](https://developers.openai.com/api/docs/guides/function-calling/)、[流式事件](https://developers.openai.com/api/docs/guides/streaming-responses/)和[上下文压缩](https://developers.openai.com/api/reference/resources/responses/methods/compact/)。本页列出的是网关已适配的子集。
 
@@ -139,7 +139,7 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 图片输入可通过 Responses 的 `input_image` 或 Chat 的 `image_url` 发送。生图可使用 `POST /v1/responses` 的 `image_generation` 工具，读取 `image_generation_call.result`，或使用上表的单图端点。套餐按实际用量计点。单图端点的 `usage` 返回上游图片工具用量，未报告时省略。`parent_usage` 另列父模型用量。查套餐实际扣点请使用 `GET /v1/usage`。
 
-音视频可在用户消息中传入字节或引用已上传附件。发送音视频路径字符串不会自动读取本机文件。仅发送文本的客户端可先运行 `node media-upload.mts ./video.mp4`，把返回的引用贴入同一账号的对话。附件默认 15 分钟过期，普通重启后失效。上传时可用 multipart 字段 `expires_after[seconds]` 或命令行变量 `MEDIA_TTL_SECONDS` 设置 60 至 7,200 秒有效期。详见[接入示例、限制和 DSH 等客户端验收](MEDIA-V2.md)。
+音视频可在用户消息中传入字节或引用已上传附件。发送音视频路径字符串不会自动读取本机文件。仅发送文本的客户端可先运行 `node media-upload.ts ./video.mp4`，把返回的引用贴入同一账号的对话。附件默认 15 分钟过期，普通重启后失效。上传时可用 multipart 字段 `expires_after[seconds]` 或命令行变量 `MEDIA_TTL_SECONDS` 设置 60 至 7,200 秒有效期。详见[接入示例、限制和 DSH 等客户端验收](MEDIA-V2.md)。
 
 ## 多用户调度与重启
 

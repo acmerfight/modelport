@@ -59,7 +59,9 @@ Copilot 首次把图片放在 tool 消息中时触发 400 和重试。已修复�
 
 ## 复测
 
-- 使用现有样本可直接运行 `node scripts/verify-multimodal.mts`。它会向真实上游发起请求，并检查不支持的端点和内容类型是否被拒绝。
-- 生图使用 `node scripts/verify-image-generation.mts`，可加 `--stream` 测试 18742，或加 `--native` 测试原生工具块。会消耗额度并覆盖对应的测试输出。
+以下脚本从 `apps/gateway` 目录运行。
+
+- 使用现有样本可直接运行 `node scripts/verify-multimodal.ts`。它会向真实上游发起请求，并检查不支持的端点和内容类型是否被拒绝。
+- 生图使用 `node scripts/verify-image-generation.ts`，可加 `--stream` 测试 18742，或加 `--native` 测试原生工具块。会消耗额度并覆盖对应的测试输出。
 - 在 macOS 重新生成素材可用 `.local/mm/venv/bin/python scripts/media-fixtures.py`。依赖 Pillow、imageio-ffmpeg、faster-whisper、NumPy、系统语音和已缓存的 small 模型。
-- 运行 `node scripts/agent-acceptance.mts opencode media`，另两款替换为 vscode 和 openclaw。将三次打印的目录按 opencode、vscode、openclaw 的顺序传给 `.local/mm/venv/bin/python scripts/check-multimodal.py`。检查器会核对代理响应、实际输出、图片解码和账本。
+- 运行 `node scripts/agent-acceptance.ts opencode media`，另两款替换为 vscode 和 openclaw。将三次打印的目录按 opencode、vscode、openclaw 的顺序传给 `.local/mm/venv/bin/python scripts/check-multimodal.py`。检查器会核对代理响应、实际输出、图片解码和账本。
