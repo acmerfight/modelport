@@ -6,7 +6,7 @@ metadata:
 
 # ModelPort 开发指南
 
-[中文入门](../README.zh-CN.md) · [English](../README.md) · [客户端与排障](guides/GUIDE.zh-CN.md) · [网关 API](guides/API.md) · [月套餐](guides/MONTHLY.md) · [Web 本地开发](../apps/web/README.md) · [部署与回滚](guides/DEPLOYMENT.md)
+[中文入门](../README.zh-CN.md) · [English](../README.md) · [客户端与排障](guides/GUIDE.zh-CN.md) · [Codex 搜索与图片](guides/CODEX.md) · [网关 API](guides/API.md) · [月套餐](guides/MONTHLY.md) · [Web 本地开发](../apps/web/README.md) · [部署与回滚](guides/DEPLOYMENT.md)
 
 ## 开发约定
 
