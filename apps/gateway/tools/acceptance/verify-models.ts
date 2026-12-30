@@ -9,13 +9,16 @@ const token = live?.token ?? newToken();
 const gateway = live ?? (await startGateway({ token }));
 const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
 try {
-    const { data } = replies.models.parse(await (await fetch(gateway.url + "/models", { headers })).json());
+    const { data } = replies.models.parse(
+        await (await fetch(gateway.url + "/models", { signal: AbortSignal.timeout(10000), headers })).json(),
+    );
     if (!data.length || new Set(data.map((x: { id: string }) => x.id)).size !== data.length) {
         throw Error("Invalid model catalog");
     }
     for (const { id } of data) {
         const expected = "ok-" + randomBytes(3).toString("hex");
         const res = await fetch(gateway.url + "/responses", {
+            signal: AbortSignal.timeout(180000),
             method: "POST",
             headers,
             body: JSON.stringify({

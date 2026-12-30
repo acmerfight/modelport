@@ -23,6 +23,7 @@ try {
         for (const group of round % 2 ? [1, 0] : [0, 1]) {
             const expected = randomUUID().slice(0, 8);
             const r = await fetch(gateway.url + "/responses", {
+                signal: AbortSignal.timeout(180000),
                 method: "POST",
                 headers: { authorization: "Bearer " + token, "content-type": "application/json" },
                 body: JSON.stringify({

@@ -147,7 +147,12 @@ try {
         }),
     );
     const status = replies.status.parse(
-        await (await fetch(gw.url + "/status", { headers: { authorization: "Bearer " + owner } })).json(),
+        await (
+            await fetch(gw.url + "/status", {
+                signal: AbortSignal.timeout(10000),
+                headers: { authorization: "Bearer " + owner },
+            })
+        ).json(),
     );
     const summary = {
         model,

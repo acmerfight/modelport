@@ -229,6 +229,7 @@ if retest:
 subprocess.run(
     [sys.executable, "tools/benchmarks/report-clients.py", *[str(folder(c, "full")) for c in clients]],
     check=True,
+    timeout=120,
     env={**os.environ, "ACCEPTANCE_DEST": dest.name},
 )
 

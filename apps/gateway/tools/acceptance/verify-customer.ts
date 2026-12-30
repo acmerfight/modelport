@@ -31,7 +31,12 @@ const model = "gpt-6.3-astra",
     params = { model, reasoning: { effort: "low" } };
 const usage = async () =>
     replies.plan.parse(
-        await (await fetch(link.url + "/usage", { headers: { authorization: "Bearer " + a.key } })).json(),
+        await (
+            await fetch(link.url + "/usage", {
+                signal: AbortSignal.timeout(10000),
+                headers: { authorization: "Bearer " + a.key },
+            })
+        ).json(),
     );
 try {
     const models = (await sdk.models.list()).data.map((m: { id: string }) => m.id);

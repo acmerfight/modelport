@@ -69,7 +69,7 @@ const spec = (await loadModels()).find((x: { id: string }) => x.id === model);
 if (!spec) {
     throw Error("Requested model is unavailable");
 }
-execFileSync("git", ["init", "-q"], { cwd: work, env });
+execFileSync("git", ["init", "-q"], { cwd: work, env, timeout: 30000 });
 const json = (p: string, o: unknown) => writeFileSync(p, JSON.stringify(o, null, 2));
 const log = (n: string, v: unknown) => appendFileSync(join(dir, n + ".jsonl"), JSON.stringify(v) + "\n");
 const safe = (x: unknown) =>
@@ -77,7 +77,7 @@ const safe = (x: unknown) =>
         .replaceAll(key, "***")
         .replace(/sk-[a-zA-Z0-9-]{20,}/g, "***")
         .replaceAll(home, "~");
-const peer = mode === "peer" ? (await once(process, "message"))[0] : null;
+const peer = mode === "peer" ? (await once(process, "message", { signal: AbortSignal.timeout(120000) }))[0] : null;
 if (peer && !/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(peer.url)) {
     throw Error("loopback only");
 }
@@ -214,31 +214,35 @@ const server = createServer(async (req, res) => {
             res.end();
             return;
         }
-        const call = proxyRequest(target, { headers, method: req.method }, (up) => {
-            res.writeHead(up.statusCode ?? 502, up.headers);
-            up.on("data", (buf) => {
-                if ((up.statusCode ?? 502) >= 400) {
-                    console.log("error", safe(buf).slice(0, 220));
-                }
-                res.write(buf);
-                if (cut && up.statusCode === 200 && /output_text.delta|"content":"[^"]/.test(buf.toString())) {
-                    firstTextAt ??= Date.now();
-                    const elapsed = Date.now() - firstTextAt;
-                    if (mode === "long-fault" && elapsed < 122000) {
-                        return;
+        const call = proxyRequest(
+            target,
+            { headers, method: req.method, signal: AbortSignal.timeout(500000) },
+            (up) => {
+                res.writeHead(up.statusCode ?? 502, up.headers);
+                up.on("data", (buf) => {
+                    if ((up.statusCode ?? 502) >= 400) {
+                        console.log("error", safe(buf).slice(0, 220));
                     }
-                    cut = false;
-                    log("disconnect", { turn, elapsed });
-                    console.log("DROP", turn, elapsed);
-                    setTimeout(() => {
-                        res.destroy();
-                        up.destroy();
-                    }, 25);
-                }
-            });
-            up.on("end", () => res.end());
-            up.on("error", () => res.destroy());
-        });
+                    res.write(buf);
+                    if (cut && up.statusCode === 200 && /output_text.delta|"content":"[^"]/.test(buf.toString())) {
+                        firstTextAt ??= Date.now();
+                        const elapsed = Date.now() - firstTextAt;
+                        if (mode === "long-fault" && elapsed < 122000) {
+                            return;
+                        }
+                        cut = false;
+                        log("disconnect", { turn, elapsed });
+                        console.log("DROP", turn, elapsed);
+                        setTimeout(() => {
+                            res.destroy();
+                            up.destroy();
+                        }, 25);
+                    }
+                });
+                up.on("end", () => res.end());
+                up.on("error", () => res.destroy());
+            },
+        );
         res.on("close", () => {
             if (!res.writableEnded) {
                 call.destroy();
@@ -499,16 +503,21 @@ async function setup() {
             agents: { main: { security: "allowlist", ask: "off", allowlist: [{ pattern: "/usr/bin/wc" }] } },
         });
         const p = launch("node", [claw, "gateway", "run"], true);
-        for (let i = 0; i < 200; i++) {
+        const startup = AbortSignal.timeout(50000);
+        for (;;) {
+            startup.throwIfAborted();
             try {
-                if ((await fetch(local + "/healthz")).ok) {
+                if (
+                    (await fetch(local + "/healthz", { signal: AbortSignal.any([startup, AbortSignal.timeout(1000)]) }))
+                        .ok
+                ) {
                     break;
                 }
             } catch {}
             if (p.exitCode != null) {
                 throw Error("openclaw startup");
             }
-            await sleep(250);
+            await sleep(250, undefined, { signal: startup });
         }
         sid = "agent:main:bench";
         send = async (text) => {
@@ -873,7 +882,10 @@ async function faults() {
         log("faults", state);
         console.log("fault", JSON.stringify(state).slice(0, 280));
     };
-    const catalog = await fetch(url + "/models", { headers: { authorization: "Bearer " + key } });
+    const catalog = await fetch(url + "/models", {
+        signal: AbortSignal.timeout(10000),
+        headers: { authorization: "Bearer " + key },
+    });
     console.log(
         "catalog",
         catalog.status,
@@ -911,7 +923,7 @@ try {
     await setup();
     if (peer) {
         process.send?.({ ready: true });
-        await once(process, "message");
+        await once(process, "message", { signal: AbortSignal.timeout(120000) });
         kind = "parallel";
         turn = 1;
         const saved =
