@@ -17,6 +17,11 @@ These rules adapt [Morty's engineering guidance](https://github.com/portalcrew/m
 - Propagate cancellation, bound retries and release timers, connections, reservations and slots on every exit. Never replay an ambiguous generation. Use stable error codes and retain internal causes without returning secrets.
 - Prefer readonly values and discriminated outcomes in typed code. Narrow unknown input. Avoid type assertions, non-null assertions and Partial. Explain only non-obvious constraints in comments.
 
+## Pull requests and production
+
+- Keep `main` protected. Open a pull request for every change. When authorized to merge a ready code PR, use GitHub native auto-merge with `gh pr merge <number> --auto --squash --match-head-commit <verified-head-sha>` while the required `gateway` check is pending. Never bypass checks or automatically approve reviews. Keep documentation-only PRs separate for review and approval.
+- Merging production inputs into `main` automatically releases the affected services. Confirm release scope before requesting a merge. If deployment is outside the user's authorization, keep the PR unmerged. Verify the main workflow and the affected service health after merge. Dispatch a specific production target only for an authorized bootstrap or recovery.
+
 ## Acceptance
 
 - For a behavior change, first write one failing Given, When, Then scenario at the nearest user-visible boundary. Keep scenarios only for consequential and distinct behavior. Refactors without behavior changes can rely on existing scenarios.
