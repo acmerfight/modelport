@@ -1,11 +1,11 @@
 import { createStore } from "zustand/vanilla";
-import { keyStatus, type Member, members } from "../../shared/contracts/api.ts";
+import { type KeyStatus, keyStatus, type Member, members } from "../../shared/contracts/api.ts";
 import { notice, read } from "../services/api.ts";
 import { createBalance } from "./balance.ts";
 import { type Query, snapshot } from "./state.ts";
 
 type KeyQuery =
-    | Exclude<Query<boolean>, { readonly kind: "loading" }>
+    | Exclude<Query<KeyStatus>, { readonly kind: "loading" }>
     | { readonly kind: "loading"; readonly controller: AbortController };
 export type Directory = {
     readonly list: Query<readonly Member[]>;
@@ -109,8 +109,8 @@ export function createDirectory(name: string, onRefresh: (users: readonly Member
             }
         }
         try {
-            const result = await read(name, "/members/" + member + "/key", keyStatus, c.signal);
-            publish({ kind: "ready", value: result.api });
+            const result = await read(name, "/members/" + member + "/key?versioned=1", keyStatus, c.signal);
+            publish({ kind: "ready", value: result });
         } catch (error) {
             if (!c.signal.aborted) {
                 publish({ kind: "failed", message: notice(error) });

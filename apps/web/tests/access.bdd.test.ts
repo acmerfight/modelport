@@ -114,7 +114,11 @@ scenario(
         assert.match(await (await call(b, "/chats", { ...body, text: "green" })).text(), /done/);
         assert.match(await (await call(a, "/chats", { ...body, revision: 1, text: "repeat" })).text(), /violet/);
         assert.doesNotMatch(await (await call(b, "/chats/" + id)).text(), /violet/);
-        assert.equal((await call(a, "/chats/" + id, undefined, {}, "DELETE")).status, 204);
+        const remove = (revision: string) => call(a, "/chats/" + id + "?revision=" + revision, undefined, {}, "DELETE");
+        assert.equal((await remove("1")).status, 409);
+        assert.equal((await remove("2.0")).status, 400);
+        assert.match(await (await call(a, "/chats/" + id)).text(), /repeat/);
+        assert.equal((await remove("2")).status, 204);
         assert.match(await (await call(b, "/chats/" + id)).text(), /green/);
         assert.equal(peer.used(first), 2);
         assert.equal(peer.used(second), 1);
@@ -262,6 +266,7 @@ scenario(
         peer.pause = { hit: hit.resolve, resume: resume.promise };
         const pending = call(a, "/chats", { id, revision: 1, text: "follow-up" });
         await hit.promise;
+        assert.equal((await call(a, "/chats/" + id + "?revision=1", undefined, {}, "DELETE")).status, 409);
         assert.equal((await call(a, "/chats/" + id, undefined, {}, "DELETE")).status, 204);
         resume.resolve();
         assert.equal((await pending).status, 403);
@@ -649,18 +654,39 @@ scenario(
         const receipt = z.object({ password: z.string(), api: z.literal(false) }).parse(await invite.json());
         const member = await signIn(call, email, receipt.password);
         const path = "/members/" + member.name;
-        const status = async () => (await call(owner, path + "/key")).json();
-        assert.deepEqual(await status(), { api: false });
+        const status = async () => (await call(owner, path + "/key?versioned=1")).json();
+        assert.deepEqual(await (await call(owner, path + "/key")).json(), { api: false });
+        assert.deepEqual(await status(), { api: false, keyVersion: 0 });
         assert.equal((await call(member, path + "/key")).status, 403);
         assert.equal((await call(owner, path, { api: "issue" })).status, 200);
-        assert.deepEqual(await status(), { api: true });
+        assert.deepEqual(await status(), { api: true, keyVersion: 1 });
         assert.equal((await call(owner, path, { api: "issue" })).status, 409);
-        assert.equal((await call(owner, path, { api: "revoke" })).status, 200);
-        assert.deepEqual(await status(), { api: false });
+        assert.equal((await call(owner, path, { api: "rotate", keyVersion: 1 })).status, 200);
+        const stale = await call(owner, path, { api: "revoke", keyVersion: 1 });
+        assert.equal(stale.status, 409);
+        assert.deepEqual(await stale.json(), { error: "key_changed" });
+        assert.deepEqual(await status(), { api: true, keyVersion: 2 });
+        assert.equal((await call(owner, path, { api: "revoke", keyVersion: 2 })).status, 200);
+        assert.deepEqual(await status(), { api: false, keyVersion: 3 });
         assert.equal((await call(member, "/usage")).status, 200);
     },
 );
 
+scenario(
+    "Given a lost reply after key rotation, When the administrator checks the result, Then the change is unconfirmed and the key rotated only once",
+    async (t) => {
+        const { call, admin, peer, create } = setup(t);
+        const owner = await admin();
+        const user = await create(owner, "alice", first);
+        const path = "/members/" + user.name;
+        peer.loseKeyReply = true;
+        const response = await call(owner, path, { api: "rotate" });
+        assert.equal(response.status, 502);
+        assert.deepEqual(await response.json(), { error: "management_unconfirmed" });
+        assert.deepEqual(await (await call(owner, path + "/key?versioned=1")).json(), { api: true, keyVersion: 1 });
+        assert.equal((await call(user, "/usage")).status, 200);
+    },
+);
 scenario(
     "Given a single account across networks, When its sign-in window is full, Then only that account waits until the next window",
     async (t, clock) => {

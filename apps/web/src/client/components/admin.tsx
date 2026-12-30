@@ -69,7 +69,7 @@ function KeyActions({
     if (state.kind === "loading") {
         return <p role="status">{zh.wait}</p>;
     }
-    const issued = state.value;
+    const issued = state.value.api;
     return (
         <div className="actions keyAccess">
             <span className="keyState">{issued ? zh.hasKey : zh.webOnly}</span>

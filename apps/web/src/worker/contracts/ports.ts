@@ -60,7 +60,7 @@ export type Store = {
         keyword?: string,
     ) => Promise<readonly { readonly id: string; readonly title: string; readonly updated: number }[]>;
     readonly turns: (actor: Actor, id: string) => Promise<readonly Turn[]>;
-    readonly remove: (actor: Actor, id: string) => Promise<boolean>;
+    readonly remove: (actor: Actor, id: string, revision?: number) => Promise<"deleted" | "changed" | "missing">;
     readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
     readonly pending: (actor: Actor, input: Attempt) => Promise<boolean>;
     readonly image: (actor: Actor, id: string) => Promise<string | null>;

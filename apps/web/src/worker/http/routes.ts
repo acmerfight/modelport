@@ -97,7 +97,7 @@ async function route(r: Request, api: Service) {
     const member = /^\/members\/([^/]+)(\/usage|\/key)?$/.exec(path);
     if (member?.[1]) {
         if (get && member[2] === "/key") {
-            return Response.json(await api.keyStatus(a, member[1], signal));
+            return Response.json(await api.keyStatus(a, member[1], signal, url.searchParams.get("versioned") === "1"));
         }
         if (get && member[2]) {
             return Response.json(await api.usage(a, signal, member[1]));
@@ -151,7 +151,7 @@ async function route(r: Request, api: Service) {
             return Response.json(await api.history(a, id));
         }
         if (r.method === "DELETE") {
-            await api.remove(a, id);
+            await api.remove(a, id, url.searchParams.getAll("revision"));
             return noContent();
         }
     }

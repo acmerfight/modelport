@@ -28,16 +28,16 @@ export function members(store: Store, port: Provider, config: Settings, { stamp,
             }
             return { email, password, key: result.key, api: result.api, base: port.base };
         },
-        async keyStatus(a: Actor, raw: string, signal: AbortSignal) {
+        async keyStatus(a: Actor, raw: string, signal: AbortSignal, versioned: boolean) {
             role(a, true);
             const name = parse(nameSchema, raw);
             const id = Number(name.slice(2));
             return readPlan(a, name, async (web) => {
-                const result = await port.manage({ web, id, action: "status" }, signal);
+                const result = await port.manage({ web, id, action: "status", versioned }, signal);
                 if (result.id !== id) {
                     throw new Fault(409, "bound");
                 }
-                return { api: result.api };
+                return { api: result.api, keyVersion: result.keyVersion };
             });
         },
         async update(a: Actor, raw: string, body: unknown, signal: AbortSignal) {
@@ -57,7 +57,10 @@ export function members(store: Store, port: Provider, config: Settings, { stamp,
             const id = Number(name.slice(2));
             if ("api" in action) {
                 const web = await secret(a, name);
-                const result = await port.manage({ id, web, action: action.api }, signal);
+                const result = await port.manage(
+                    { id, web, action: action.api, keyVersion: action.keyVersion },
+                    signal,
+                );
                 if (result.id !== id || !(await store.binding(a, name))) {
                     throw new Fault(409, "bound");
                 }

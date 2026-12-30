@@ -149,6 +149,9 @@ export async function openLedger(path: string | URL) {
         if (!get("SELECT 1 FROM pragma_table_info('web_access') WHERE name='access_version'")) {
             db.exec("ALTER TABLE web_access ADD COLUMN access_version INTEGER NOT NULL DEFAULT 0");
         }
+        if (!get("SELECT 1 FROM pragma_table_info('members') WHERE name='key_version'")) {
+            db.exec("ALTER TABLE members ADD COLUMN key_version INTEGER NOT NULL DEFAULT 0");
+        }
         if (!get("SELECT 1 FROM pragma_table_info('members') WHERE name='max_concurrency'")) {
             db.exec(
                 "ALTER TABLE members ADD COLUMN max_concurrency INTEGER CHECK(max_concurrency IS NULL OR (typeof(max_concurrency)='integer' AND max_concurrency BETWEEN 1 AND 6))",
@@ -231,9 +234,10 @@ export async function openLedger(path: string | URL) {
                 id,
             );
         },
+        keyVersion: (id: number) => amount(get("SELECT key_version FROM members WHERE id=?", id), "key_version"),
         personal: (id: number, keyHash: string) =>
             run(
-                "UPDATE members SET key_hash=CASE WHEN key_hash LIKE 'scoped:%' THEN 'scoped:' ELSE '' END || ? WHERE id=?",
+                "UPDATE members SET key_version=key_version+1,key_hash=CASE WHEN key_hash LIKE 'scoped:%' THEN 'scoped:' ELSE '' END || ? WHERE id=?",
                 keyHash,
                 id,
             ),

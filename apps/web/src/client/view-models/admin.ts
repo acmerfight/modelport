@@ -1,8 +1,8 @@
 import type { z } from "zod";
 import { createStore } from "zustand/vanilla";
-import { delivery, enrollment, type Member } from "../../shared/contracts/api.ts";
+import { delivery, type Edit, enrollment, type Member } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
-import { hasCode, notice, request } from "../services/api.ts";
+import { hasCode, notice, request, unconfirmed } from "../services/api.ts";
 import { createDirectory, type Directory } from "./directory.ts";
 import { accessView, confirmation, type MemberAction, memberChange } from "./member-actions.ts";
 import { snapshot } from "./state.ts";
@@ -40,6 +40,16 @@ type Invite = { readonly mode: "open" | "link"; readonly verifiedEmail: string |
 type AdminState = { readonly submission: Submission; readonly invite: Invite };
 const empty: Invite = { mode: "open", verifiedEmail: undefined };
 
+type Command = Edit | z.infer<typeof enrollment>;
+function checkResult(change: Command) {
+    if ("email" in change) {
+        return zh.checkDelivery;
+    }
+    if ("api" in change) {
+        return zh.checkKey;
+    }
+    return "reset" in change ? zh.checkPassword : zh.checkAccess;
+}
 function invitation(data: FormData, invite: Invite) {
     const email = data.get("email");
     const link = invite.mode === "link";
@@ -68,7 +78,7 @@ export function createAdmin(name: string) {
     });
     async function submit(
         path: string,
-        change: object,
+        change: Command,
         email: string,
         success: string,
         created?: () => void,
@@ -99,14 +109,15 @@ export function createAdmin(name: string) {
             if (signal.aborted) {
                 return;
             }
+            const uncertain = unconfirmed(error);
             set({
                 submission: {
                     kind: "error",
-                    message: notice(error),
+                    message: uncertain ? email + " " + checkResult(change) : notice(error),
                     pendingMember: hasCode(error, "access_pending") ? email : undefined,
                 },
             });
-            if ("active" in change || "api" in change) {
+            if (uncertain || "active" in change || "api" in change) {
                 if (member) {
                     directory.refreshMember(member);
                 } else {

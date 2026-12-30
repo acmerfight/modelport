@@ -1,4 +1,4 @@
-import type { Edit, Member } from "../../shared/contracts/api.ts";
+import type { Edit, KeyStatus, Member } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 
 export type MemberAction = "toggleAccess" | "resetPassword" | "issueKey" | "revokeKey";
@@ -17,7 +17,7 @@ export function accessView(user: Member) {
         progress: access === "enabling" ? zh.manualDisable : access === "disabling" ? zh.autoDisable : "",
     };
 }
-export function memberChange(user: Member, operation: MemberAction, issued: boolean | undefined): Edit | undefined {
+export function memberChange(user: Member, operation: MemberAction, status: KeyStatus | undefined): Edit | undefined {
     if (operation === "toggleAccess") {
         return { active: user.access === "disabled" };
     }
@@ -27,13 +27,14 @@ export function memberChange(user: Member, operation: MemberAction, issued: bool
     if (operation === "resetPassword") {
         return { reset: true };
     }
-    if (issued === undefined) {
+    if (!status) {
         return undefined;
     }
+    const { api: issued, keyVersion } = status;
     if (operation === "revokeKey") {
-        return issued ? { api: "revoke" } : undefined;
+        return issued ? { api: "revoke", keyVersion } : undefined;
     }
-    return { api: issued ? "rotate" : "issue" };
+    return { api: issued ? "rotate" : "issue", keyVersion };
 }
 export function confirmation(email: string, patch: Edit) {
     const [action, description, result] =

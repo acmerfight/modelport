@@ -10,6 +10,7 @@ export const failureCode = z.enum([
     "unsupported",
     "too_large",
     "management",
+    "management_unconfirmed",
     "management_setup",
     "access_pending",
     "access_changed",
