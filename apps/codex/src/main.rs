@@ -1,9 +1,7 @@
 mod api;
 mod config;
 mod files;
-mod images;
 mod locale;
-mod tools;
 mod vault;
 
 use std::{
@@ -41,6 +39,9 @@ fn read_key() -> Result<Key> {
     };
     let input = Zeroizing::new(input);
     let key = input.trim();
+    if key.is_empty() && io::stdin().is_terminal() {
+        return Err("cancelled");
+    }
     if !key
         .strip_prefix("sk-month-")
         .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -53,13 +54,10 @@ fn read_key() -> Result<Key> {
 fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let cmd = args.first().map(String::as_str).unwrap_or("setup");
-    let home = home()?;
-    let runtime = || {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .map_err(|_| "runtime_unavailable")
+    let home = match (cmd, args.get(2)) {
+        ("mcp-headers", Some(dir)) if std::path::Path::new(dir).is_absolute() => PathBuf::from(dir),
+        ("mcp-headers", _) => return Err("invalid_codex_home"),
+        _ => home()?,
     };
     match (cmd, args.get(1..).unwrap_or_default()) {
         ("setup", rest) => {
@@ -70,26 +68,56 @@ fn run() -> Result<()> {
                 }
                 _ => return Err("bad_arguments"),
             };
-            let key = read_key()?;
             let client = api::Client::new(endpoint)?;
-            let model = runtime()?.block_on(client.model(&key))?;
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|_| "runtime_unavailable")?;
+            let interactive = io::stdin().is_terminal();
+            let verify = || {
+                let key = read_key()?;
+                if interactive {
+                    eprintln!("{}", locale::CHECKING);
+                }
+                let (model, plan) = runtime.block_on(async {
+                    tokio::time::timeout(std::time::Duration::from_secs(45), client.verify(&key))
+                        .await
+                        .map_err(|_| "timeout")?
+                })?;
+                Ok((key, model, plan))
+            };
+            let mut attempts = 0;
+            let (key, model, plan) = loop {
+                attempts += 1;
+                match verify() {
+                    Err("invalid_api_key" | "access_denied") if interactive && attempts < 3 => {
+                        eprintln!("{}", locale::RETRY);
+                    }
+                    result => break result?,
+                }
+            };
             let exe = env::current_exe().map_err(|_| "executable_unavailable")?;
-            config::setup(&home, &exe, endpoint, &model, &key)?;
-            println!("{} {model}\n{}", locale::READY, locale::RESTART);
+            let search = config::setup(&home, &exe, endpoint, &model, &key)?;
+            locale::ready(&model, &search, &plan);
         }
         ("uninstall", []) => {
             config::uninstall(&home)?;
             println!("{}", locale::REMOVED);
         }
-        ("credential", [id]) if !io::stdout().is_terminal() => {
+        ("credential", [id]) | ("mcp-headers", [id, _]) if !io::stdout().is_terminal() => {
+            let remote = cmd == "mcp-headers";
             let binding = config::binding(&home, id)?;
             let key = vault::get(&binding)?;
-            writeln!(io::stdout().lock(), "{}", key.as_str())
-                .map_err(|_| "credential_output_failed")?;
-        }
-        ("images", [id]) => {
-            let binding = config::binding(&home, id)?;
-            runtime()?.block_on(tools::serve(binding))?;
+            if remote {
+                writeln!(
+                    io::stdout().lock(),
+                    "{{\"Authorization\":\"Bearer {}\"}}",
+                    key.as_str()
+                )
+            } else {
+                writeln!(io::stdout().lock(), "{}", key.as_str())
+            }
+            .map_err(|_| "credential_output_failed")?;
         }
         ("--version", []) => println!("modelport {}", env!("CARGO_PKG_VERSION")),
         ("--help", []) => println!("{}", locale::HELP),

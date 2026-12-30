@@ -1,7 +1,7 @@
-import { spawn, spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { GatewayError } from "../../src/contracts/error.ts";
@@ -25,14 +25,14 @@ export function clientOptions(dir: string) {
 
 const tasks = ["search", "generate_image", "edit_image"] as const;
 type Task = (typeof tasks)[number];
-function prompt(task: Task, filename: string) {
+function prompt(task: Task) {
     switch (task) {
         case "search":
             return "Use native web search to find the release date of Node.js v24.0.0 on the official nodejs.org site. Include the official source URL. Do not use other tools.";
         case "generate_image":
-            return "Use only ModelPort generate_image once to draw one centered orange ball on a plain blue background without text. Return the exact path. No shell.";
+            return "Use only ModelPort generate_image once to draw one centered orange ball on a plain blue background without text. Show the image and include both preview and original download links. No shell.";
         case "edit_image":
-            return `Use only ModelPort edit_image once on the file ${filename}. Change the ball to bright green and preserve the blue background. Return the new path. No shell.`;
+            return "Use only ModelPort edit_image once on the attached local image, using the edit_image reference next to the attachment. Turn the orange ball green and preserve the blue background. Include both preview and original download links. No shell.";
     }
 }
 
@@ -42,10 +42,19 @@ const itemSchema = z.object({
     server: z.string().optional(),
     tool: z.string().optional(),
     status: z.string().optional(),
-    result: z.object({ content: z.array(z.object({ text: z.string().optional() })) }).nullish(),
+    result: z
+        .object({
+            content: z.array(
+                z.object({ text: z.string().optional(), data: z.string().optional(), mimeType: z.string().optional() }),
+            ),
+        })
+        .nullish(),
 });
 type Item = z.infer<typeof itemSchema>;
-function evidence() {
+function evidence(dir: string, origin: string) {
+    const file = join(dir, "reference.jpg");
+    let preview = "",
+        answer = "";
     const images = new Map<string, Buffer>();
     let source = false,
         searched = false;
@@ -57,19 +66,28 @@ function evidence() {
             if (task === "search" && item.text?.includes("https://nodejs.org/") && item.text.includes("2025")) {
                 source = true;
             }
+            if (item.text && task !== "search") {
+                answer += item.text;
+            }
             if (item.type !== "mcp_tool_call" && item.type !== "mcpToolCall") {
                 return;
             }
             check(item.server === "modelport" && item.tool === task && item.status === "completed", "tool_failed");
-            const file = item.result?.content[0]?.text;
+            const id = item.result?.content[0]?.text;
+            const image = item.result?.content[1];
+            const links = item.result?.content[2]?.text ?? "";
+            const path = links.match(/\((https?:\/\/[^)]+\/mcp\/images\/[a-f0-9]{48}\.jpg)\)/)?.[1];
             check(
-                file &&
-                    dirname(file) === join(homedir(), ".modelport-images") &&
-                    /^[a-f0-9-]{36}\.jpg$/.test(basename(file)),
-                "unexpected_path",
+                id && /^img_[a-f0-9]{40}$/.test(id) && image?.mimeType === "image/jpeg" && image.data,
+                "missing_remote_image",
             );
-            const bytes = readFileSync(file);
-            images.set(file, bytes);
+            check(
+                path && new URL(path).origin === origin && links.includes(path + "?download=1"),
+                "invalid_image_link",
+            );
+            preview = path;
+            const bytes = Buffer.from(image.data, "base64");
+            images.set(id, bytes);
             check(
                 bytes.length > 1024 &&
                     bytes.readUInt16BE() === 0xffd8 &&
@@ -77,7 +95,7 @@ function evidence() {
                 "invalid_jpeg",
             );
         },
-        finish(task: Task) {
+        async finish(task: Task) {
             const [first, second] = images.values();
             if (task === "search") {
                 check(searched && source, "missing_source");
@@ -88,26 +106,47 @@ function evidence() {
             if (task === "edit_image") {
                 check(images.size === 2 && first && second && !first.equals(second), "missing_edit");
             }
+            if (task !== "search") {
+                const expected = task === "generate_image" ? first : second;
+                check(expected && preview && answer.includes(preview + "?download=1"), "missing_download");
+                for (const suffix of ["", "?download=1"]) {
+                    const res = await fetch(preview + suffix, {
+                        redirect: "error",
+                        signal: AbortSignal.timeout(15000),
+                    });
+                    check(
+                        res.ok &&
+                            res.headers.get("content-type") === "image/jpeg" &&
+                            res.headers.get("content-disposition")?.startsWith(suffix ? "attachment" : "inline"),
+                        "invalid_delivery",
+                    );
+                    const bytes = Buffer.from(await res.arrayBuffer());
+                    check(expected.equals(bytes), "image_mismatch");
+                    if (suffix && task === "generate_image") {
+                        writeFileSync(file, bytes, { flag: "wx", mode: 0o600 });
+                    }
+                }
+                answer = "";
+                preview = "";
+            }
             console.log("Verified", task, images.size, "JPEGs");
-            return basename(images.keys().next().value ?? "");
+            return file;
         },
         clear() {
-            for (const path of images.keys()) {
-                rmSync(path, { force: true });
-            }
+            rmSync(file, { force: true });
         },
     };
 }
 
-export function cli(dir: string) {
+export async function cli(dir: string, origin: string) {
     console.log("Codex CLI");
-    const proof = evidence();
+    const proof = evidence(dir, origin);
     let file = "";
     try {
         for (const task of tasks) {
             const approval =
                 task === "search" ? [] : ["-c", `mcp_servers.modelport.tools.${task}.approval_mode="approve"`];
-            const run = spawnSync(
+            const run = spawn(
                 required("CLI_BIN"),
                 [
                     "--strict-config",
@@ -118,19 +157,34 @@ export function cli(dir: string) {
                     "--ephemeral",
                     "--json",
                     ...approval,
-                    prompt(task, file),
+                    ...(task === "edit_image" ? ["--image", file, "--"] : []),
+                    prompt(task),
                 ],
-                { ...clientOptions(dir), encoding: "utf8", timeout: 330000, stdio: ["ignore", "pipe", "ignore"] },
+                {
+                    ...clientOptions(dir),
+                    timeout: 330000,
+                    stdio: ["ignore", "pipe", "ignore"],
+                },
             );
             const event = z.object({ type: z.string(), item: z.unknown().optional() });
-            for (const line of (run.stdout ?? "").trim().split("\n").filter(Boolean)) {
-                const v = event.parse(JSON.parse(line));
-                if (v.type === "item.completed") {
-                    proof.record(task, itemSchema.parse(v.item));
+            const exit = new Promise<boolean>((resolve) => {
+                run.once("error", () => resolve(false));
+                run.once("close", (code) => resolve(code === 0));
+            });
+            try {
+                for await (const line of createInterface({ input: run.stdout })) {
+                    const v = event.parse(JSON.parse(line));
+                    if (v.type === "item.completed") {
+                        proof.record(task, itemSchema.parse(v.item));
+                    }
+                }
+                check(await exit, "cli_failed");
+            } finally {
+                if (run.exitCode === null) {
+                    run.kill();
                 }
             }
-            check(run.status === 0, "cli_failed");
-            file = proof.finish(task);
+            file = await proof.finish(task);
         }
     } finally {
         proof.clear();
@@ -152,9 +206,9 @@ const eventSchema = z.object({
         .nullish(),
 });
 
-export async function desktop(dir: string) {
+export async function desktop(dir: string, origin: string) {
     console.log("Codex desktop app-server");
-    const proof = evidence();
+    const proof = evidence(dir, origin);
     const proc = spawn(required("DESKTOP_BIN"), ["app-server"], {
         ...clientOptions(dir),
         stdio: ["pipe", "pipe", "ignore"],
@@ -167,7 +221,13 @@ export async function desktop(dir: string) {
         write({
             id: 100 + index,
             method: "turn/start",
-            params: { threadId, input: [{ type: "text", text: prompt(task, file), text_elements: [] }] },
+            params: {
+                threadId,
+                input: [
+                    ...(task === "edit_image" ? [{ type: "localImage", path: file }] : []),
+                    { type: "text", text: prompt(task), text_elements: [] },
+                ],
+            },
         });
     const ready = z.object({ modelProvider: z.literal("modelport"), thread: z.object({ id: z.string() }) });
     const status = z.object({
@@ -216,7 +276,7 @@ export async function desktop(dir: string) {
                 proof.record(task, itemSchema.parse(v.params?.item));
             } else if (v.method === "turn/completed") {
                 z.object({ status: z.literal("completed") }).parse(v.params?.turn);
-                const file = proof.finish(task);
+                const file = await proof.finish(task);
                 const upcoming = tasks[++index];
                 if (!upcoming) {
                     return;

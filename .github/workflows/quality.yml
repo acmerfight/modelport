@@ -152,14 +152,15 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           FLY_APP: ${{ vars.FLY_APP }}
+          MODELPORT_URL: ${{ vars.MODELPORT_URL }}
           WEB_HOST: ${{ vars.WEB_HOST }}
           MODELPORT_MANAGEMENT_KEY: ${{ secrets.MODELPORT_MANAGEMENT_KEY }}
         run: |
           set -euo pipefail
-          : "${FLY_APP:?}" "${FLY_API_TOKEN:?}" "${WEB_HOST:?}" "${MODELPORT_MANAGEMENT_KEY:?}"
+          : "${FLY_APP:?}" "${FLY_API_TOKEN:?}" "${WEB_HOST:?}" "${MODELPORT_URL:?}" "${MODELPORT_MANAGEMENT_KEY:?}"
           printf 'MODELPORT_MANAGEMENT_KEY=%s\n' "$MODELPORT_MANAGEMENT_KEY" | flyctl secrets import --stage -a "$FLY_APP"
           flyctl deploy -a "$FLY_APP" --local-only --ha=false --strategy rolling --wait-timeout 5m \
-            --env "MODELPORT_WEB_ORIGIN=https://$WEB_HOST"
+            --env "MODELPORT_WEB_ORIGIN=https://$WEB_HOST" --env "MODELPORT_PUBLIC_ORIGIN=${MODELPORT_URL%/v1}"
       - name: Verify public readiness and access control
         env:
           MODELPORT_URL: ${{ vars.MODELPORT_URL }}

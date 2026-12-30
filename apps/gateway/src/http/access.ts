@@ -16,8 +16,8 @@ export function accessControl({
         return monthly?.resolveKey(header) ?? null;
     };
     // A lost disable request leaves the local ledger valid until the next retry.
-    const checkMember = async (
-        header: string | undefined,
+    const checkGrant = async (
+        current: () => boolean,
         identity: number | string,
         signal: AbortSignal,
     ): Promise<401 | 503 | undefined> => {
@@ -32,7 +32,7 @@ export function accessControl({
             if (!checkAccess) {
                 return 503;
             }
-            if (!(await checkAccess(identity, digest, signal)) || identify(header)?.identity !== identity) {
+            if (!(await checkAccess(identity, digest, signal)) || !current()) {
                 return 401;
             }
             return undefined;
@@ -40,5 +40,9 @@ export function accessControl({
             return 503;
         }
     };
-    return { identify, checkMember };
+    const checkMember = (header: string | undefined, identity: number | string, signal: AbortSignal) =>
+        checkGrant(() => identify(header)?.identity === identity, identity, signal);
+    const imageAccess = (identity: number, current: () => boolean) => async (signal: AbortSignal) =>
+        current() && !(await checkGrant(current, identity, signal)) && !signal.aborted && current();
+    return { identify, checkMember, imageAccess };
 }

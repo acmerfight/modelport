@@ -1,8 +1,10 @@
 use crate::Result;
-use reqwest::{Method, StatusCode, redirect};
+use reqwest::{StatusCode, redirect};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{num::NonZeroU16, time::Duration};
+
+const MCP_VERSION: &str = "2025-11-25";
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 pub enum Endpoint {
@@ -11,6 +13,10 @@ pub enum Endpoint {
 }
 
 impl Endpoint {
+    pub fn mcp(self) -> String {
+        format!("{}/mcp", self.base().trim_end_matches("/v1"))
+    }
+
     pub fn base(self) -> String {
         match self {
             Self::Hosted => "https://api.strayhum.com/v1".to_owned(),
@@ -19,10 +25,19 @@ impl Endpoint {
     }
 }
 
-#[derive(Clone)]
 pub struct Client {
     endpoint: Endpoint,
     http: reqwest::Client,
+}
+
+#[derive(Deserialize)]
+pub struct Plan {
+    status: String,
+    default_model: Option<String>,
+    pub available_points: f64,
+    pub included_points: f64,
+    pub expires_at: String,
+    pub key_expires_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -79,61 +94,32 @@ impl Client {
             .redirect(redirect::Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(270))
+            .timeout(Duration::from_secs(15))
             .build()
             .map_err(|_| "http_unavailable")?;
         Ok(Self { endpoint, http })
     }
 
-    async fn request(&self, key: &str, route: &str, body: Option<Value>) -> Result<Value> {
-        let mut req = self
+    async fn request(&self, key: &str, route: &str) -> Result<Value> {
+        let res = self
             .http
-            .request(
-                if body.is_some() {
-                    Method::POST
-                } else {
-                    Method::GET
-                },
-                format!("{}/{}", self.endpoint.base(), route),
-            )
-            .bearer_auth(key);
-        if let Some(payload) = body {
-            req = req
-                .header("idempotency-key", uuid::Uuid::new_v4().to_string())
-                .json(&payload);
-        } else {
-            req = req.timeout(Duration::from_secs(15));
-        }
-        // An agent may dispatch its tool while the preceding turn still holds a reservation.
-        // A quota_reserved refusal occurs before admission. Never retry any uncertain outcome.
-        let mut backoff = [250, 500, 1000, 2000, 4000].into_iter();
-        loop {
-            let res = req
-                .try_clone()
-                .ok_or("request_failed")?
-                .send()
-                .await
-                .map_err(transport_error)?;
-            match res.status() {
-                StatusCode::OK => return Self::decode(res, 16 * 1024 * 1024).await,
-                StatusCode::UNAUTHORIZED => return Err("invalid_api_key"),
-                StatusCode::FORBIDDEN => return Err("access_denied"),
-                StatusCode::PAYMENT_REQUIRED => return Err("insufficient_quota"),
-                StatusCode::TOO_MANY_REQUESTS if route == "responses" => {
-                    let error = Self::decode(res, 8192).await?;
-                    if error["error"]["code"] != "quota_reserved" {
-                        return Err("rate_limited");
-                    }
-                    let delay = backoff.next().ok_or("quota_reserved")?;
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
-                }
-                StatusCode::TOO_MANY_REQUESTS => return Err("rate_limited"),
-                _ => return Err("request_failed"),
-            }
+            .get(format!("{}/{}", self.endpoint.base(), route))
+            .bearer_auth(key)
+            .send()
+            .await
+            .map_err(transport_error)?;
+        match res.status() {
+            StatusCode::OK => serde_json::from_slice(&Self::read(res, 16 * 1024 * 1024).await?)
+                .map_err(|_| "unexpected_response"),
+            StatusCode::UNAUTHORIZED => Err("invalid_api_key"),
+            StatusCode::FORBIDDEN => Err("access_denied"),
+            StatusCode::PAYMENT_REQUIRED => Err("insufficient_quota"),
+            StatusCode::TOO_MANY_REQUESTS => Err("rate_limited"),
+            _ => Err("request_failed"),
         }
     }
 
-    async fn decode(mut res: reqwest::Response, limit: usize) -> Result<Value> {
+    async fn read(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
         let mut data = Vec::new();
         while let Some(chunk) = res.chunk().await.map_err(transport_error)? {
             if data.len() + chunk.len() > limit {
@@ -141,55 +127,110 @@ impl Client {
             }
             data.extend_from_slice(&chunk);
         }
-        serde_json::from_slice(&data).map_err(|_| "unexpected_response")
+        Ok(data)
     }
 
-    pub async fn model(&self, key: &str) -> Result<String> {
-        let plan = self.request(key, "usage", None).await?;
-        let catalog: Catalog = serde_json::from_value(self.request(key, "models", None).await?)
-            .map_err(|_| "catalog_unavailable")?;
-        let preferred = plan
-            .get("default_model")
-            .and_then(Value::as_str)
-            .unwrap_or("gpt-6.3-astra");
-        let capabilities = serde_json::from_value(self.request(key, "capabilities", None).await?)
-            .map_err(|_| "catalog_unavailable")?;
-        select(catalog, capabilities, preferred)
+    async fn rpc(&self, key: &str, message: Value) -> Result<Value> {
+        let res = self
+            .http
+            .post(self.endpoint.mcp())
+            .bearer_auth(key)
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", MCP_VERSION)
+            .json(&message)
+            .send()
+            .await
+            .map_err(transport_error)?;
+        if res.status() == StatusCode::ACCEPTED && message.get("id").is_none() {
+            return Ok(Value::Null);
+        }
+        if res.status() != StatusCode::OK {
+            return Err("mcp_unavailable");
+        }
+        let mime = res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next());
+        let sse = match mime.map(str::trim) {
+            Some("text/event-stream") => true,
+            Some("application/json") => false,
+            _ => return Err("mcp_unavailable"),
+        };
+        let data = Self::read(res, 64 * 1024).await?;
+        // The stateless gateway sends a single response, optionally
+        // preceded by SSE keepalive comments. A JSON-RPC error can also be HTTP 200.
+        let payload = if sse {
+            std::str::from_utf8(&data)
+                .map_err(|_| "mcp_unavailable")?
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:"))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into_bytes()
+        } else {
+            data
+        };
+        let reply: Value = serde_json::from_slice(&payload).map_err(|_| "mcp_unavailable")?;
+        if reply["jsonrpc"] != "2.0" || reply["id"] != message["id"] || reply.get("error").is_some()
+        {
+            return Err("mcp_unavailable");
+        }
+        Ok(reply)
     }
 
-    pub async fn image(
-        &self,
-        key: &str,
-        model: &str,
-        prompt: &str,
-        source: Option<String>,
-    ) -> Result<String> {
-        let mut content = vec![json!({"type":"input_text","text":prompt})];
-        if let Some(url) = source {
-            content.push(json!({"type":"input_image","image_url":url}));
+    async fn check_mcp(&self, key: &str) -> Result<()> {
+        let reply = self
+            .rpc(
+                key,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "protocolVersion":MCP_VERSION,"capabilities":{},
+                    "clientInfo":{"name":"modelport","version":env!("CARGO_PKG_VERSION")}
+                }}),
+            )
+            .await?;
+        if reply["result"]["protocolVersion"] != MCP_VERSION
+            || !reply["result"]["capabilities"]["tools"].is_object()
+        {
+            return Err("mcp_unavailable");
         }
-        let body = json!({
-            "model":model,"store":false,"parallel_tool_calls":false,"tool_choice":"required",
-            "instructions":"Generate one image. When given a reference, edit it and preserve all unrelated details.",
-            "input":[{"role":"user","content":content}],
-            "tools":[{"type":"image_generation","quality":"low","size":"1024x1024","output_format":"jpeg"}]
-        });
-        let mut reply = self.request(key, "responses", Some(body)).await?;
-        if reply["status"] != "completed" {
-            return Err("unexpected_response");
+        self.rpc(
+            key,
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        )
+        .await?;
+        let list = self
+            .rpc(key, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}))
+            .await?;
+        let tools = list["result"]["tools"]
+            .as_array()
+            .ok_or("mcp_unavailable")?;
+        if !["generate_image", "edit_image"]
+            .iter()
+            .all(|name| tools.iter().any(|tool| tool["name"] == *name))
+        {
+            return Err("mcp_unavailable");
         }
-        let file = reply["output"]
-            .as_array_mut()
-            .and_then(|items| {
-                items.iter_mut().find(|item| {
-                    item["type"] == "image_generation_call" && item["status"] == "completed"
-                })
-            })
-            .ok_or("missing_generated_image")?;
-        match file["result"].take() {
-            Value::String(s) => Ok(s),
-            _ => Err("missing_generated_image"),
+        Ok(())
+    }
+
+    pub async fn verify(&self, key: &str) -> Result<(String, Plan)> {
+        let plan: Plan = serde_json::from_value(self.request(key, "usage").await?)
+            .map_err(|_| "unexpected_response")?;
+        match plan.status.as_str() {
+            "active" => {}
+            "expired" => return Err("subscription_expired"),
+            "exhausted" => return Err("insufficient_quota"),
+            _ => return Err("unexpected_response"),
         }
+        let catalog: Catalog = serde_json::from_value(self.request(key, "models").await?)
+            .map_err(|_| "catalog_unavailable")?;
+        let preferred = plan.default_model.as_deref().unwrap_or("gpt-6.3-astra");
+        let capabilities = serde_json::from_value(self.request(key, "capabilities").await?)
+            .map_err(|_| "catalog_unavailable")?;
+        let model = select(catalog, capabilities, preferred)?;
+        self.check_mcp(key).await?;
+        Ok((model, plan))
     }
 }
 

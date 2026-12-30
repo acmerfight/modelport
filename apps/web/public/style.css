@@ -2126,3 +2126,123 @@ input[hidden] {
         padding-inline: 6px;
     }
 }
+.setup {
+    display: grid;
+    grid-template-columns: minmax(510px, 56fr) 44fr;
+    gap: 28px;
+    padding: clamp(14px, 1.5vw, 24px);
+    min-height: 100svh;
+}
+.setup .print {
+    grid-row: 1;
+    position: sticky;
+    top: clamp(14px, 1.5vw, 24px);
+    height: calc(100svh - 2 * clamp(14px, 1.5vw, 24px));
+}
+.setupGuide {
+    width: min(510px, 100% - 40px);
+    min-width: 0;
+    margin: auto;
+    padding: 15px 0;
+}
+.setup h1 {
+    margin: 30px 0 6px;
+}
+.setupPlatforms {
+    min-width: 0;
+    border: 0;
+    margin: 20px 0 24px;
+    display: flex;
+    background: var(--rail);
+    padding: 4px;
+    border-radius: 11px;
+}
+.setupPlatforms button {
+    flex: 1;
+    padding: 8px;
+}
+.setupPlatforms [aria-pressed="true"] {
+    background: white;
+    box-shadow: 0 1px 4px #192e3c21;
+    font-weight: 650;
+}
+.setup ol {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    counter-reset: step;
+}
+.setup ol > li {
+    position: relative;
+    padding: 0 0 22px 40px;
+    counter-increment: step;
+}
+.setup li::before {
+    content: counter(step);
+    background: var(--tint);
+    color: var(--rust);
+    width: 27px;
+    line-height: 27px;
+    border-radius: 50%;
+    text-align: center;
+    font-weight: 600;
+    position: absolute;
+    left: 0;
+}
+.setup p {
+    margin-top: 6px;
+    text-wrap: pretty;
+}
+.setup .copyAction,
+.setup .solid {
+    margin: 14px 0 8px;
+    background-color: var(--ink);
+    color: white;
+    font-size: 15px;
+    min-height: 44px;
+    padding-inline: 20px;
+    gap: 9px;
+}
+.setup .copyAction:enabled:hover {
+    background: var(--secondary);
+}
+.setup summary,
+.setupLink,
+.setup a {
+    color: var(--secondary);
+    font-size: 14px;
+    line-height: 2;
+    text-underline-offset: 4px;
+}
+.setupLink {
+    margin: 18px auto 0;
+}
+.setup pre {
+    background: var(--rail);
+    padding: 14px;
+    max-height: 230px;
+    overflow: auto;
+    font: 13px / 1.6 monospace;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.setupManage {
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+}
+@media (max-width: 820px) {
+    .setup {
+        display: block;
+    }
+    .setup .print {
+        display: none;
+    }
+    .setupGuide {
+        width: min(520px, 100% - 14px);
+    }
+    .setup h1 {
+        font-size: 32px;
+        margin-top: 24px;
+    }
+}

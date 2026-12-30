@@ -1,3 +1,4 @@
+import type { ToolClient } from "../contracts/tools.ts";
 import type { Models, Send } from "../contracts/wire.ts";
 import type { Usage } from "../domain/pricing.ts";
 import type { fairScheduler } from "../service/fair-scheduler.ts";
@@ -60,6 +61,7 @@ export type GatewayOptions = {
     readonly managementKey?: string | undefined;
     readonly models?: Models;
     readonly port?: number;
+    readonly publicOrigin?: string | undefined;
     readonly send?: Send;
     readonly report?: (record: Report) => void;
     readonly idleMs?: number;
@@ -76,6 +78,7 @@ export type GatewayOptions = {
     readonly monthly?: Awaited<ReturnType<typeof openMonthly>> | null | undefined;
 };
 export type ServerOptions = GatewayOptions & {
+    readonly toolClient: ToolClient;
     readonly checkAccess: ((id: number, digest: string, signal: AbortSignal) => Promise<boolean>) | undefined;
     readonly models: Models;
     readonly send: Send;
