@@ -13,6 +13,7 @@ export type Usage = {
     readonly write30m?: number | null;
     readonly write12h?: number | null;
     readonly reasoning?: number;
+    readonly searches?: number;
     readonly images?: number;
     readonly imageTokens?: number;
     readonly imageInput?: number;
@@ -92,10 +93,17 @@ export function estimateInput(body: object) {
     const bytes = Buffer.byteLength(approx);
     return { budget: bytes + 1024 + pictures * 4096, tokens: Math.ceil(bytes / 3) + pictures * 4096 };
 }
-export function budgetFor(body: ModelRequest, image = false, input = estimateInput(body).budget) {
+// Reserve 2,000 output tokens for a low-quality square. Only reported usage is settled.
+export function budgetFor(body: ModelRequest, images: readonly Readonly<Record<string, unknown>>[], input: number) {
+    const low =
+        images.length === 1 &&
+        images[0]?.["quality"] === "low" &&
+        images[0]?.["size"] === "1024x1024" &&
+        images[0]?.["model"] === undefined;
+    const reserve = images.length ? imageMicroPoints(low ? 2000 : 8000, 0) : 0;
     const [i, , o] = prices(body.model);
     return {
-        base: input * i * (input > 272000 ? 2 : 1) + (image ? 32 * unit : 0),
+        base: input * i * (input > 272000 ? 2 : 1) + reserve,
         perOutput: o * (input > 272000 ? 1.5 : 1),
         requested: body.max_output_tokens,
     };

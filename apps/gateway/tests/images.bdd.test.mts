@@ -29,6 +29,21 @@ async function server(t: TestContext) {
         report: (r) => rows.push(r),
         async *send(q) {
             calls++;
+            if (lastText(q.body) === "lookup") {
+                const first = q.body.input[0];
+                if (
+                    !q.body.tools?.some((t) => t.type === "web_search") ||
+                    first?.id ||
+                    first?.tools?.some((t) => t.type === "web_search")
+                ) {
+                    throw failure("invalid_value", 400);
+                }
+                const search = { type: "web_search_call", id: "ws_1", status: "completed", action: { type: "search" } };
+                yield { type: "response.web_search_call.searching", item_id: "ws_1" };
+                yield { type: "response.output_item.done", item: search };
+                yield { type: "response.completed", response: { status: "completed", output: [search], usage } };
+                return;
+            }
             if (lastText(q.body) === "reject") {
                 throw failure("invalid_value", 400);
             }
@@ -86,5 +101,32 @@ scenario(
         const bill = db.info(a.id);
         assert.equal(bill.image_generation.count, 1);
         assert.equal(bill.used_points, 4.5984);
+    },
+);
+
+scenario(
+    "Given a small plan, When an agent searches and requests a low-quality square image, Then only completed work is charged once and larger images still require a reserve",
+    async (t) => {
+        const { db, a, call, calls } = await server(t);
+        db.setLimits("Amber", { points: 20 });
+        const lookup = await call("/responses", {
+            model,
+            stream: true,
+            input: "lookup",
+            tools: [{ type: "web_search", external_web_access: true }],
+        });
+        assert.equal(lookup.status, 200);
+        assert.match(await lookup.text(), /response.web_search_call.searching/);
+        const bill = await (await call("/usage")).json();
+        assert.equal(bill.web_search.count, 1);
+        assert.equal(bill.used_points, 2.4448);
+        const prompt = "square";
+        assert.equal((await call("/images/generations", { model, prompt }, a, "large")).status, 402);
+        const low = { model, prompt, size: "1024x1024", quality: "low", output_format: "jpeg" };
+        assert.equal((await call("/images/generations", low, a, "small")).status, 200);
+        assert.equal((await call("/images/generations", low, a, "small")).status, 409);
+        assert.equal(calls(), 2);
+        assert.equal(db.info(a.id).used_points, 7.0432);
+        assert.equal(db.info(a.id).reserved_points, 0);
     },
 );
