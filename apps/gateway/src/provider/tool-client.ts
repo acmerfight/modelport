@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import timers from "node:timers/promises";
 import { z } from "zod";
 import { GatewayError } from "../contracts/error.ts";
+import type { Action } from "../contracts/tools.ts";
 
 export const productionBase = "https://api.strayhum.com/v1";
 const citation = z.object({ url: z.string().optional() });
@@ -24,9 +26,6 @@ const responseSchema = z.object({
         }),
     ),
 });
-type Action =
-    | { readonly type: "web_search"; readonly query: string }
-    | { readonly type: "image_generation"; readonly prompt: string; readonly image?: string };
 function body(model: string, action: Action) {
     const search = action.type === "web_search";
     const input = search
@@ -95,6 +94,34 @@ function result(action: Action, raw: unknown) {
     return [text, ...[...sources].slice(0, 16)].join("\n");
 }
 
+const held = z.object({ error: z.object({ code: z.literal("quota_reserved") }) });
+
+async function decode(res: Response, limit: number): Promise<unknown> {
+    const reader = res.body?.getReader();
+    if (!reader) {
+        throw new GatewayError("empty_response", "Missing response body");
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+                break;
+            }
+            total += value.byteLength;
+            if (total > limit) {
+                await reader.cancel();
+                throw new GatewayError("response_too_large", "Response exceeds limit");
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
 export function toolClient(base: string, key: string, model: string) {
     if (base !== productionBase && !/^http:\/\/127\.0\.0\.1:\d{1,5}\/v1$/.test(base)) {
         throw new GatewayError("invalid_base_url", "Unknown endpoint");
@@ -102,48 +129,47 @@ export function toolClient(base: string, key: string, model: string) {
     if (!key) {
         throw new GatewayError("invalid_api_key", "Missing key");
     }
-    return async (action: Action, signal: AbortSignal) => {
-        const res = await fetch(`${base}/responses`, {
-            method: "POST",
-            signal,
-            redirect: "error",
-            headers: {
-                authorization: `Bearer ${key}`,
-                "content-type": "application/json",
-                "idempotency-key": randomUUID(),
-            },
-            body: JSON.stringify(body(model, action)),
-        });
-        if (!res.ok) {
-            await res.body?.cancel();
-            const code =
-                { 401: "invalid_api_key", 402: "insufficient_quota", 403: "access_denied", 429: "rate_limited" }[
-                    res.status
-                ] ?? "request_failed";
-            throw new GatewayError(code, "Tool request failed");
-        }
-        const reader = res.body?.getReader();
-        if (!reader) {
-            throw new GatewayError("empty_response", "Missing response body");
-        }
-        const chunks: Uint8Array[] = [];
-        let total = 0;
-        try {
-            for (;;) {
-                const { done, value } = await reader.read();
-                if (done) {
-                    break;
+    return async (action: Action, signal: AbortSignal, requestId?: string) => {
+        // Only an explicit pre-admission refusal is safe to retry. A tool can
+        // start while the preceding assistant turn still holds its reservation.
+        const keyId = requestId ?? randomUUID();
+        const delays = [250, 500, 1000, 2000, 4000].values();
+        const payload = JSON.stringify(body(model, action));
+        for (;;) {
+            const res = await fetch(`${base}/responses`, {
+                method: "POST",
+                signal,
+                redirect: "error",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                    "idempotency-key": keyId,
+                },
+                body: payload,
+            });
+            if (res.status === 429 && held.safeParse(await decode(res, 8192)).success) {
+                const next = delays.next();
+                if (next.done) {
+                    throw new GatewayError("quota_reserved", "Tool request failed");
                 }
-                total += value.byteLength;
-                if (total > 16 * 1024 * 1024) {
-                    await reader.cancel();
-                    throw new GatewayError("response_too_large", "Response exceeds limit");
-                }
-                chunks.push(value);
+                await timers.setTimeout(next.value, undefined, { signal });
+                continue;
             }
-        } finally {
-            reader.releaseLock();
+            if (!res.ok) {
+                if (!res.bodyUsed) {
+                    await res.body?.cancel();
+                }
+                const code =
+                    {
+                        401: "invalid_api_key",
+                        402: "insufficient_quota",
+                        403: "access_denied",
+                        409: "duplicate_request",
+                        429: "rate_limited",
+                    }[res.status] ?? "request_failed";
+                throw new GatewayError(code, "Tool request failed");
+            }
+            return result(action, await decode(res, 16 * 1024 * 1024));
         }
-        return result(action, JSON.parse(Buffer.concat(chunks).toString("utf8")));
     };
 }

@@ -9,6 +9,10 @@ import { capabilities } from "./capabilities.ts";
 import { reply } from "./reply.ts";
 import type { Reject, ServerOptions } from "./types.ts";
 
+export function allowedModel(id: string, policy: ReturnType<typeof readPolicy> | undefined) {
+    return meteredModel(id) && (!policy?.models || policy.models.includes(id));
+}
+
 const modelInfo = (m: Model) => ({ id: m.id, object: "model", created: m.created ?? 0, owned_by: "local" });
 type Catalog = Pick<ServerOptions, "monthly" | "models" | "scheduling"> & {
     readonly catalog: ReadonlyMap<string, Model>;
@@ -38,8 +42,7 @@ export function catalogRoutes({
         authRetryAt: number,
     ) {
         const member = typeof identity === "number" && monthly != null;
-        const visible = (id: string) =>
-            !member || (meteredModel(id) && (!policy?.models || policy.models.includes(id)));
+        const visible = (id: string) => !member || allowedModel(id, policy);
         if (route === "/v1/capabilities") {
             return reply(res, 200, {
                 object: "list",

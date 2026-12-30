@@ -49,8 +49,8 @@ async function exercise(dir: string, key: string) {
     try {
         const config = join(dir, "config.toml");
         ensure(!readFileSync(config, "utf8").includes(key), "unexpected_secret");
-        cli(dir);
-        await desktop(dir);
+        await cli(dir, new URL(base).origin);
+        await desktop(dir, new URL(base).origin);
         const res = await usage(key);
         ensure(res.ok, "usage_failed");
         const bill = z

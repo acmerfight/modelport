@@ -22,12 +22,15 @@ import { catalogRoutes } from "./catalog.ts";
 import { type Delivery, deliver } from "./delivery.ts";
 import { attachSocket } from "./inbound.ts";
 import { manage } from "./management.ts";
+import { remoteMcp } from "./mcp.ts";
 import { messagesError } from "./messages.ts";
 import { prepare } from "./prepare.ts";
 import { isFailure, reply } from "./reply.ts";
 import type { Progress, ServerOptions } from "./types.ts";
 export async function serveGateway({
     token,
+    toolClient,
+    publicOrigin,
     models,
     port = 0,
     send,
@@ -48,8 +51,9 @@ export async function serveGateway({
         throw new GatewayError("weak_gateway_token", "Expected a strong gateway token");
     }
     const catalog = new Map(models.map((m) => [m.id, m]));
-    const { identify, checkMember } = accessControl({ token, monthly, checkAccess });
+    const { identify, checkMember, imageAccess } = accessControl({ token, monthly, checkAccess });
     const media = mediaStore();
+    const mcp = remoteMcp(models, toolClient);
     const histories = responseState();
     const streams = streamWindows();
     const exhausted = new Map<number, number>();
@@ -119,8 +123,41 @@ export async function serveGateway({
         };
         let principal: ReturnType<typeof identify> | undefined;
         const local = !req.headers.origin && req.headers.host === "127.0.0.1:" + portOf(server);
+        const abort = new AbortController();
+        let window: ReturnType<typeof streams.open> | undefined;
+        res.once("close", () => {
+            if (!window) {
+                abort.abort();
+            }
+        });
+        const imageLink = /^\/mcp\/images\/([a-f0-9]{48})\.jpg$/.exec(route);
+        if (imageLink && local && (req.method === "GET" || req.method === "HEAD")) {
+            try {
+                const data = await mcp.download(imageLink[1] ?? "", abort.signal);
+                if (data) {
+                    const disposition = req.url?.endsWith("?download=1") ? "attachment" : "inline";
+                    res.writeHead(200, {
+                        "content-type": "image/jpeg",
+                        "content-disposition": disposition + '; filename="modelport.jpg"',
+                        "content-length": data.length,
+                        "cache-control": "private, no-store",
+                        "referrer-policy": "no-referrer",
+                        "x-content-type-options": "nosniff",
+                        "x-robots-tag": "noindex, nofollow",
+                    });
+                    res.end(req.method === "HEAD" ? undefined : data);
+                    return;
+                }
+            } catch {
+                return reject(503, "ledger_unavailable");
+            }
+            return reject(404, "file_not_found");
+        }
         if (route === managementPath) {
             return manage(req, res, reject, local, { token, monthly, managementKey });
+        }
+        if (route === "/mcp" && req.headers.origin !== undefined) {
+            return reject(403, "access_denied");
         }
         const header =
             req.headers.authorization ??
@@ -138,13 +175,6 @@ export async function serveGateway({
         }
         const { identity, policy } = principal;
         const member = typeof identity === "number" && monthly != null;
-        const abort = new AbortController();
-        let window: ReturnType<typeof streams.open> | undefined;
-        res.once("close", () => {
-            if (!window) {
-                abort.abort();
-            }
-        });
         if (member) {
             const denied = await checkMember(header, identity, abort.signal);
             if (denied) {
@@ -160,6 +190,37 @@ export async function serveGateway({
                 ]),
             )
             .digest("hex");
+        if (route === "/mcp") {
+            const key = header?.replace(/^Bearer +/i, "");
+            if (!member || !key?.startsWith("sk-month-")) {
+                return reject(403, "access_denied");
+            }
+            if (req.method !== "POST") {
+                res.setHeader("allow", "POST");
+                return reject(405, "method_not_allowed");
+            }
+            try {
+                monthly.checkActive(identity);
+                await mcp.serve(req, res, {
+                    key,
+                    policy,
+                    stateOwner,
+                    active: imageAccess(identity, monthly.imageGrant(key)),
+                    origin: publicOrigin ?? "http://127.0.0.1:" + portOf(server),
+                    signal: abort.signal,
+                    base: "http://127.0.0.1:" + portOf(server) + "/v1",
+                });
+            } catch (e) {
+                if (res.headersSent || res.destroyed) {
+                    res.destroy();
+                } else if (isFailure(e) && e.status) {
+                    reject(e.status, e.code ?? "access_unavailable");
+                } else {
+                    reject(503, "access_unavailable");
+                }
+            }
+            return;
+        }
         const streamRoute = /^\/v1\/streams\/([a-f0-9]{40})$/.exec(route);
         if (streamRoute) {
             return streams.handle(req, res, streamRoute[1] ?? "", stateOwner, reject);
@@ -360,6 +421,14 @@ export async function serveGateway({
                 protocol,
             });
             const { body, request } = prepared;
+            if (
+                member &&
+                route === "/v1/responses" &&
+                header?.replace(/^Bearer +/i, "").startsWith("sk-month-") &&
+                req.headers["x-modelport-image-references"] === "v1"
+            ) {
+                request.body.input = mcp.attach(stateOwner, request.body.input, Date.now());
+            }
             if (expectedAccount && Date.now() < authRetryAt) {
                 throw failure("upstream_authentication_failed", 503);
             }
@@ -652,6 +721,7 @@ export async function serveGateway({
                     console.error("Could not save restart state");
                 }
             }
+            mcp.close();
             media.close();
             streams.close();
             exhausted.clear();
