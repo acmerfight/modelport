@@ -11,6 +11,12 @@ export type MemberCommand = { readonly web: string } & (
           readonly points?: number | undefined;
       }
     | { readonly action: "enable" | "disable"; readonly id: number; readonly version: number }
-    | { readonly action: "issue" | "rotate" | "revoke" | "status"; readonly id: number }
+    | { readonly action: "status"; readonly id: number; readonly versioned?: boolean }
+    | { readonly action: "issue" | "rotate" | "revoke"; readonly id: number; readonly keyVersion?: number | undefined }
 );
-export type MemberGrant = { readonly id: number; readonly api: boolean; readonly key?: string | undefined };
+export type MemberGrant = {
+    readonly id: number;
+    readonly api: boolean;
+    readonly key?: string | undefined;
+    readonly keyVersion?: number | undefined;
+};

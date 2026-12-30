@@ -207,15 +207,24 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             if (!linked || id !== linked.id || (linked.revoked && action !== "enable" && action !== "disable")) {
                 throw memberError("unknown_member");
             }
-            if (action === "issue" || action === "rotate") {
-                if (action === "issue" && ledger.hasPersonal(id, now())) {
+            if (action === "status") {
+                return input["versioned"] === true ? { ...result(id), keyVersion: ledger.keyVersion(id) } : result(id);
+            }
+            if (action === "issue" || action === "rotate" || action === "revoke") {
+                const expected = input["keyVersion"];
+                if (expected !== undefined && expected !== ledger.keyVersion(id)) {
+                    throw memberError("member_exists");
+                }
+                if (action === "revoke") {
+                    revoke(id);
+                    return result(id);
+                }
+                if (ledger.hasPersonal(id, now()) !== (action === "rotate")) {
                     throw memberError("member_exists");
                 }
                 return result(id, rotate(id));
             }
-            if (action === "revoke") {
-                revoke(id);
-            } else if (action === "disable" || action === "enable") {
+            if (action === "disable" || action === "enable") {
                 const version = input["version"] === undefined ? 0 : input["version"];
                 if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) {
                     throw memberError("invalid_limits");
@@ -223,7 +232,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                 if (!ledger.disable(id, action === "disable", version)) {
                     throw memberError("member_exists");
                 }
-            } else if (action !== "status") {
+            } else {
                 throw memberError("invalid_limits");
             }
             return result(id);

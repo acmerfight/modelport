@@ -121,7 +121,8 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                         throw new Fault(503, "management_setup");
                     }
                     if (r.status === 409) {
-                        throw new Fault(409, command.action === "issue" ? "key_changed" : "bound");
+                        const keyChange = ["issue", "rotate", "revoke"].includes(command.action);
+                        throw new Fault(409, keyChange ? "key_changed" : "bound");
                     }
                     throw new Fault(502, "management");
                 }
@@ -142,11 +143,11 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                     return send();
                 });
             } catch (error) {
-                deadline.throwIfAborted();
+                signal.throwIfAborted();
                 if (error instanceof Fault && error.code !== "management_unavailable") {
                     throw error;
                 }
-                throw new Fault(502, "management", error);
+                throw new Fault(502, command.action === "status" ? "management" : "management_unconfirmed", error);
             } finally {
                 clearTimeout(timer);
             }

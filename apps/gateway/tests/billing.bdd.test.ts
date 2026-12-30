@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { RawData, WebSocket } from "ws";
+import { z } from "zod";
 import { localRequire as require } from "../src/config/dependencies.ts";
 import type { Upstream } from "../src/contracts/wire.ts";
 import { failure } from "../src/domain/streaming.ts";
@@ -283,6 +284,7 @@ scenario(
         assert.equal((await manage({ ...act, id: personal.id + 1 })).status, 409);
         assert.equal((await manage(act)).status, 200);
         assert.equal((await call(personal.key, "/usage")).status, 401);
+        assert.equal((await manage({ ...act, action: "rotate" })).status, 409);
         assert.equal((await call(web, "/usage")).status, 200);
         const issue = { ...act, action: "issue" };
         const firstIssue = await manage(issue);
@@ -335,10 +337,22 @@ scenario(
         assert.equal(first.remaining_points, 12);
         const issued = records.find((r) => r.key);
         assert.ok(issued?.key);
-        const rotate = await manage({ action: "rotate", id: issued.id, web: command.web });
+        const member = { id: issued.id, web: command.web };
+        const status = async () => (await manage({ ...member, action: "status", versioned: true })).json();
+        const version = z.object({ keyVersion: z.int().nonnegative() });
+        assert.deepEqual(await (await manage({ ...member, action: "status" })).json(), { id: issued.id, api: true });
+        const original = version.parse(await status());
+        const rotate = await manage({ ...member, action: "rotate", keyVersion: original.keyVersion });
         const key = replies.key.parse(await rotate.json()).key;
         assert.equal((await call(issued.key, "/usage")).status, 401);
+        for (const action of ["revoke", "rotate"]) {
+            assert.equal((await manage({ ...member, action, keyVersion: original.keyVersion })).status, 409);
+        }
         assert.deepEqual(await (await call(key, "/usage")).json(), first);
+        const current = version.parse(await status());
+        assert.notEqual(current.keyVersion, original.keyVersion);
+        assert.equal((await manage({ ...member, action: "revoke", keyVersion: current.keyVersion })).status, 200);
+        assert.equal((await call(key, "/usage")).status, 401);
     },
 );
 

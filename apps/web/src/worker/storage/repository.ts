@@ -286,12 +286,39 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 }),
             );
         },
-        async remove(a, id) {
+        async remove(a, id, revision) {
+            if (revision !== undefined) {
+                const removed = await changed(
+                    stmt(
+                        `DELETE FROM turns WHERE owner=? AND chat=? AND ${live}
+ AND (SELECT count(*) FROM turns WHERE owner=? AND chat=?)=?
+ AND NOT EXISTS(SELECT 1 FROM generation_claims WHERE owner=? AND chat=?)`,
+                        a.name,
+                        id,
+                        ...auth(a),
+                        a.name,
+                        id,
+                        revision,
+                        a.name,
+                        id,
+                    ),
+                );
+                if (removed) {
+                    return "deleted";
+                }
+                const exists = await stmt(
+                    `SELECT 1 FROM turns WHERE owner=? AND chat=? AND ${live} LIMIT 1`,
+                    a.name,
+                    id,
+                    ...auth(a),
+                ).first();
+                return exists ? "changed" : "missing";
+            }
             const results = await db.batch([
                 stmt(`DELETE FROM generation_claims WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
                 stmt(`DELETE FROM turns WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
             ]);
-            return results.some((result) => result.meta.changes > 0);
+            return results.some((result) => result.meta.changes > 0) ? "deleted" : "missing";
         },
         claim(a, t) {
             const now = Date.now();

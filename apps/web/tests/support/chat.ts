@@ -70,6 +70,7 @@ class Gateway {
     streamPause: { hit: () => void; resume: Promise<void> } | undefined;
     budget: "request_exceeds_balance" | "quota_reserved" | undefined;
     lostDisableReplies = 0;
+    loseKeyReply = false;
     unavailableOnce = false;
     accessOffline = false;
     requests = 0;
@@ -87,7 +88,10 @@ class Gateway {
     constructor(check: (r: Request) => Promise<Response>) {
         this.check = check;
     }
-    private readonly web = new Map<string, { id: number; key: string; active: boolean; api: boolean }>();
+    private readonly web = new Map<
+        string,
+        { id: number; key: string; active: boolean; api: boolean; keyVersion: number }
+    >();
     async reply(r: Request) {
         const token = r.headers.get("Authorization")?.slice(7) ?? "";
         const path = new URL(r.url).pathname;
@@ -100,13 +104,15 @@ class Gateway {
                     api: z.boolean().optional(),
                     id: z.number().optional(),
                     version: z.int().positive().optional(),
+                    versioned: z.boolean().optional(),
+                    keyVersion: z.int().nonnegative().optional(),
                 })
                 .parse(await r.json());
             const user = this.web.get(command.web);
             if (command.action === "open" && !user) {
                 const id = this.web.size + 1;
                 const key = command.email === "bob@example.test" ? second : first;
-                this.web.set(command.web, { id, key, active: true, api: command.api === true });
+                this.web.set(command.web, { id, key, active: true, api: command.api === true, keyVersion: 0 });
                 return Response.json({ id, api: command.api, key: command.api ? key : undefined });
             }
             if (!user || command.id !== user.id) {
@@ -132,16 +138,25 @@ class Gateway {
             if (command.action === "enable") {
                 user.active = true;
             }
-            if (command.action === "issue" && user.api) {
+            if (
+                (command.action === "issue" && user.api) ||
+                (command.keyVersion !== undefined && command.keyVersion !== user.keyVersion)
+            ) {
                 return new Response(null, { status: 409 });
             }
             const issuing = command.action === "rotate" || command.action === "issue";
             if (issuing || command.action === "revoke") {
                 user.api = issuing;
+                user.keyVersion++;
+                if (this.loseKeyReply) {
+                    this.loseKeyReply = false;
+                    throw new Error("reply_lost");
+                }
             }
             return Response.json({
                 id: user.id,
                 api: user.api,
+                keyVersion: command.versioned ? user.keyVersion : undefined,
                 key: issuing ? replacement : undefined,
             });
         }

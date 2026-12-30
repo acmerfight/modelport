@@ -10,6 +10,14 @@ class Problem extends Error {
         this.code = code;
     }
 }
+export function unconfirmed(e: unknown) {
+    return (
+        !(e instanceof Problem) ||
+        hasCode(e, "unavailable") ||
+        hasCode(e, "timeout") ||
+        hasCode(e, "management_unconfirmed")
+    );
+}
 export function hasCode(error: unknown, code: FailureCode) {
     return error instanceof Problem && error.code === code;
 }

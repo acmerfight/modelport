@@ -31,7 +31,10 @@ type Work =
           readonly pending: Turn;
           readonly activity: string;
       };
-type Recovery = "changed" | { readonly question: string; readonly draft: Draft["draft"]; readonly mode: Mode };
+type Recovery =
+    | "changed"
+    | "delete"
+    | { readonly question: string; readonly draft: Draft["draft"]; readonly mode: Mode };
 type ChatState = Draft & {
     readonly id: string;
     readonly rows: readonly Turn[];
@@ -127,9 +130,11 @@ export function createChat(name: string) {
         set({ work: { kind: "opening", controller: c } });
         try {
             if (remove) {
-                await request(name, "/chats/" + target, undefined, c.signal, { remove: true });
+                await request(name, "/chats/" + target + "?revision=" + rows.length, undefined, c.signal, {
+                    remove: true,
+                });
                 c.signal.throwIfAborted();
-                reset(crypto.randomUUID(), []);
+                reset(crypto.randomUUID(), [], Boolean(current.text.trim() || draft.length));
                 refresh();
                 return [];
             }
@@ -140,7 +145,7 @@ export function createChat(name: string) {
             const restored =
                 !rows.length &&
                 recovery &&
-                recovery !== "changed" &&
+                typeof recovery !== "string" &&
                 recovery.draft === draft &&
                 recovery.mode === tool &&
                 recovery.question === question &&
@@ -152,6 +157,10 @@ export function createChat(name: string) {
             return turns;
         } catch (e) {
             if (c.signal.aborted) {
+                return;
+            }
+            if (remove && hasCode(e, "changed")) {
+                set({ error: "", recovery: "delete" });
                 return;
             }
             if (syncing && hasCode(e, "missing")) {
@@ -393,7 +402,13 @@ export function chatView(chat: Chat, data: ChatState, catalogue: ModelState, bal
         suggestions,
         id: data.id,
         rows: data.rows,
-        recovery: data.recovery ? (data.recovery === "changed" ? zh.changedDraft : zh.uncertainReply) : "",
+        recovery: data.recovery
+            ? data.recovery === "changed"
+                ? zh.changedDraft
+                : data.recovery === "delete"
+                  ? zh.deleteConflict
+                  : zh.uncertainReply
+            : "",
         warning: view.tooLong
             ? zh.fullDraft
             : data.error ||
@@ -416,7 +431,7 @@ export function chatView(chat: Chat, data: ChatState, catalogue: ModelState, bal
                 : undefined,
         deletion: {
             title: zh.remove,
-            detail: zh.confirmDelete(view.title),
+            detail: zh.confirmDelete(view.title) + (view.modified ? zh.keepDraft : ""),
             action: zh.confirmRemove,
             destructive: true,
         },

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cancellation } from "../../shared/contracts/api.ts";
+import { cancellation, turnLimit } from "../../shared/contracts/api.ts";
 import type { Actor, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
 
@@ -31,9 +31,25 @@ export function history(store: Store) {
             }
             return rows;
         },
-        async remove(a: Actor, id: string) {
+        async remove(a: Actor, id: string, revisions: readonly string[]) {
             role(a, false);
-            if (!(await store.remove(a, parse(z.uuid(), id)))) {
+            const [revision] = parse(
+                z
+                    .array(
+                        z
+                            .string()
+                            .regex(/^[1-9][0-9]*$/)
+                            .transform(Number)
+                            .pipe(z.int().max(turnLimit)),
+                    )
+                    .max(1),
+                revisions,
+            );
+            const outcome = await store.remove(a, parse(z.uuid(), id), revision);
+            if (outcome === "changed") {
+                throw new Fault(409, "changed");
+            }
+            if (outcome === "missing") {
                 throw new Fault(404, "missing");
             }
         },
