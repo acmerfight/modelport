@@ -14,6 +14,9 @@
     --muted: #626966;
     --line: #deded5;
     --border: #cecec5;
+    --field-line: #858d89;
+    --field-radius: 10px;
+    --focus: #394e5926;
     --hover: #171f250d;
     --active: #e5e7e1;
     --sun: #c63f1b;
@@ -185,32 +188,65 @@ input {
 }
 input::placeholder,
 textarea::placeholder {
-    color: #6f746e;
+    color: #696f6b;
 }
 .control,
-.card input {
-    border: 1px solid var(--border);
-    border-radius: 9px;
+.card input:not([type="checkbox"]),
+.secrets input {
+    border: 1px solid var(--field-line);
+    border-radius: var(--field-radius);
     background: var(--white);
-    margin: 8px 0 21px;
-    transition:
-        border-color var(--duration),
-        box-shadow var(--duration);
+    transition: border-color var(--duration);
+}
+.control,
+.card input:not([type="checkbox"]) {
+    margin: 8px 0 20px;
+}
+.card input:not([type="checkbox"]),
+.secrets input {
+    padding: 10px 13px;
+    line-height: 1.5;
 }
 .control:focus-within,
-.card input:focus-visible,
+.card input:not([type="checkbox"]):focus,
+.secrets input:focus,
 .search:focus-within {
-    border-color: var(--secondary);
-    box-shadow: 0 0 0 3px var(--hover);
-    outline: 0;
+    border-color: var(--ink);
+    outline: 3px solid var(--focus);
+    outline-offset: 0;
 }
 .control {
-    padding: 0 7px 0 14px;
+    padding: 0 14px;
+}
+.control:has(button) {
+    padding-right: 4px;
 }
 .control input {
     height: 48px;
     padding: 0;
     outline: 0;
+}
+.control .icon {
+    width: 40px;
+    height: 40px;
+}
+.control:has(input[readonly]),
+.secrets input[readonly]:not(:focus) {
+    background: var(--rail);
+    border-color: var(--border);
+}
+@media (forced-colors: none) {
+    input:not([readonly]):is(:autofill, :-webkit-autofill) {
+        box-shadow: inset 0 0 0 2em var(--white);
+        -webkit-text-fill-color: var(--ink);
+    }
+}
+@media (forced-colors: active) {
+    .control:focus-within,
+    .search:focus-within,
+    .draft:focus-within {
+        outline: 2px solid Highlight;
+    }
 }
 .error,
 .success {
@@ -248,43 +284,47 @@ textarea::placeholder {
     justify-items: center;
 }
 .login {
+    --form-width: 368px;
     min-height: 100svh;
     display: grid;
-    grid-template-columns: minmax(445px, 48fr) 52fr;
-    position: relative;
-    padding: 20px;
+    grid-template-columns: minmax(408px, 48fr) 52fr;
+    grid-template-rows: auto 1fr;
+    padding: clamp(14px, 1.5vw, 24px);
+}
+.login > .brand,
+.panel {
+    width: min(var(--form-width), 100% - 72px);
+    margin-inline: auto;
 }
 .login > .brand {
-    position: absolute;
-    top: clamp(32px, 5vh, 60px);
-    left: clamp(30px, 4vw, 80px);
+    margin-top: clamp(10px, 6svh - 20px, 56px);
 }
 .print {
-    grid-row: 1;
     grid-column: 2;
-    border-radius: 12px;
+    grid-row: 1 / span 2;
+    border-radius: 14px;
     background: #fbeace url("/headland.webp") center 56% / cover no-repeat;
 }
 .panel {
-    grid-column: 1;
-    grid-row: 1;
     display: grid;
-    place-items: center;
-    padding: 100px 38px 82px;
-}
-.panel form {
-    width: min(352px, 100%);
+    align-content: center;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 28px clamp(28px, 14svh - 36px, 128px);
 }
 .panel p {
-    margin: 13px 0 34px;
-    font-size: 15px;
+    margin: 10px 0 32px;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+}
+.panel [role="alert"] {
+    color: var(--error);
 }
 .panel .solid {
-    margin-top: 29px;
+    margin-top: 28px;
     width: 100%;
     min-height: 50px;
     font-size: 16px;
-    border-radius: 9px;
+    border-radius: var(--field-radius);
 }
 :where(.panel .solid) svg {
     transition: transform var(--duration);
@@ -295,7 +335,6 @@ textarea::placeholder {
 .profile {
     min-width: 0;
 }
-.profile strong,
 aside nav span,
 .chip b,
 .chat :where(header) strong {
@@ -304,8 +343,8 @@ aside nav span,
     white-space: nowrap;
 }
 .profile strong {
-    flex: 1;
-    font-weight: 550;
+    overflow-wrap: anywhere;
+    font-weight: 500;
     font-size: 14px;
 }
 .avatar {
@@ -468,27 +507,11 @@ progress::-webkit-progress-value {
     grid-column: 2;
     grid-row: 1;
 }
-.card input {
-    padding: 10px 13px;
-    line-height: 1.5;
-    font-size: 15px;
-    margin-bottom: 18px;
-}
 .card p {
     font-size: 14px;
 }
-.card input[aria-invalid="true"] {
-    border-color: var(--error);
-}
-.card .fieldError {
-    color: var(--error);
-    margin: -10px 0 15px;
-}
-.card > p:not(.fieldError) {
-    padding: 7px 0;
-}
-.card > :where(label:last-of-type) input:where(:not([aria-invalid="true"])) {
-    margin-bottom: 0;
+.addMember {
+    display: none;
 }
 .card > .solid {
     margin-top: 20px;
@@ -524,6 +547,7 @@ progress::-webkit-progress-value {
     color: var(--muted);
 }
 .member .keyAccess {
+    align-items: center;
     margin: 8px 0 0;
     padding: 6px 10px;
     border-radius: 8px;
@@ -552,19 +576,17 @@ progress::-webkit-progress-value {
     font-size: 13px;
     color: var(--secondary);
 }
-.actions .solid {
-    color: var(--white);
-    min-height: 36px;
-    padding: 7px 19px;
+.member .actions button[aria-expanded="true"] {
+    background: var(--active);
+    color: var(--ink);
+}
+:where(.secrets) .actions button {
+    padding: 9px 18px;
+    font-size: 14px;
+    min-height: 44px;
 }
 .actions .danger {
     color: var(--error);
-}
-.member form {
-    margin-top: 13px;
-}
-.member :where(form) input {
-    margin-bottom: 12px;
 }
 .chat {
     height: 100dvh;
@@ -694,8 +716,30 @@ nav button[aria-current="true"]::after {
     padding: 11px 0 1px;
 }
 .chat aside .profile {
-    padding: 4px 0 7px 6px;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
 }
+.chat .profile .row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 2px;
+}
+.chat .profile .identity {
+    grid-column: 1 / -1;
+    padding-inline: 6px;
+}
+.accountAction {
+    min-height: 40px;
+    padding: 4px 0;
+    font-size: 13px;
+    gap: 6px;
+    color: var(--secondary);
+}
+.accountAction svg {
+    width: 16px;
+    height: 16px;
+}
+
 .chat main {
     display: flex;
     position: relative;
@@ -825,7 +869,7 @@ nav button[aria-current="true"]::after {
     position: relative;
     padding: 19px 17px 15px;
     background: var(--white);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-line);
     border-radius: 18px;
     box-shadow:
         0 2px 4px #2a261b05,
@@ -835,10 +879,10 @@ nav button[aria-current="true"]::after {
         box-shadow var(--duration);
 }
 .draft:focus-within {
-    border-color: #49616e;
+    border-color: var(--ink);
     box-shadow:
-        0 2px 6px #2a261b08,
-        0 12px 32px #392f180a;
+        0 0 0 3px var(--focus),
+        0 8px 24px #392f1808;
 }
 .draft.drag {
     outline: 2px dashed var(--sun);
@@ -1271,13 +1315,6 @@ nav button[aria-current="true"]::after {
     }
 }
 @media (max-width: 980px) {
-    .login {
-        grid-template-columns: minmax(384px, 1fr) 1fr;
-        padding: 14px;
-    }
-    .panel {
-        padding-inline: 32px 42px;
-    }
     .content,
     .compose {
         width: calc(100% - 54px);
@@ -1304,17 +1341,22 @@ nav button[aria-current="true"]::after {
         font-size: 14px;
     }
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-aspect-ratio: 1 / 1) {
     .login {
+        --form-width: clamp(288px, 52svh, 390px);
         display: flex;
         flex-direction: column;
-        padding: 0;
+        align-items: center;
+        justify-content: safe center;
+        padding: 22px clamp(20px, 6vw, 28px) 6svh;
+    }
+    .login > .brand,
+    .panel,
+    .print {
+        width: min(100%, var(--form-width));
     }
     .login > .brand {
-        position: static;
-        align-self: center;
-        width: min(380px, calc(100% - 52px));
-        padding: 20px 0;
+        margin: 0 0 20px;
         font-size: 23px;
     }
     :where(.login) > .brand img {
@@ -1322,36 +1364,29 @@ nav button[aria-current="true"]::after {
         height: 29px;
     }
     .print {
-        width: min(440px, calc(100% - 32px), 53svh);
-        margin: 0 auto;
-        aspect-ratio: 1.5;
-        max-height: 31svh;
-        flex-shrink: 0;
-        background-position: center 48%;
-        border-radius: 9px;
+        aspect-ratio: 1.45;
+        max-height: 30svh;
+        background-position: center 51%;
+        border-radius: 11px;
     }
     .panel {
-        padding: 30px 26px 37px;
-    }
-    .panel form {
-        width: min(100%, 380px);
+        padding: clamp(22px, 4svh, 40px) 0 0;
     }
     .panel h1 {
-        font-size: 30px;
+        font-size: 32px;
     }
     .panel p {
         font-size: 14px;
-        margin: 7px 0 21px;
+        margin: 7px 0 24px;
     }
     .control {
         margin-bottom: 16px;
     }
-    .control input {
-        height: 46px;
-    }
     .panel .solid {
-        margin-top: 23px;
+        margin-top: 24px;
     }
+}
+@media (max-width: 760px) {
     .admin header {
         gap: 12px;
         padding: 16px 5%;
@@ -1363,9 +1398,19 @@ nav button[aria-current="true"]::after {
         width: 28px;
         height: 28px;
     }
-    :where(.admin) .profile strong,
-    .admin .avatar {
+    .admin .profile .identity,
+    .member .avatar {
         display: none;
+    }
+    .addMember {
+        display: flex;
+        color: var(--white);
+        background: var(--ink);
+        min-height: 42px;
+        gap: 5px;
+    }
+    .addMember:enabled:hover {
+        background: var(--secondary);
     }
     .sectionName {
         padding-left: 12px;
@@ -1395,8 +1440,8 @@ nav button[aria-current="true"]::after {
     .columns:has(.member) > form {
         grid-row: 2;
     }
-    .card input {
-        font-size: 16px;
+    .card input[name="email"] {
+        scroll-margin-block-start: 92px;
     }
     .chat {
         grid-template-columns: minmax(0, 1fr);
@@ -1555,9 +1600,6 @@ nav button[aria-current="true"]::after {
         gap: 3px;
         font-size: 13px;
     }
-    .effort span {
-        display: none;
-    }
     .effort svg:first-child {
         width: 17px;
     }
@@ -1615,28 +1657,34 @@ nav button[aria-current="true"]::after {
         display: none;
     }
 }
-@media (max-width: 760px) and (min-height: 561px) and (max-height: 700px) {
+@media (max-width: 760px) and (max-height: 720px), (max-height: 560px) {
+    .login {
+        padding-block: 14px;
+    }
     .login > .brand {
-        padding: 10px 0;
+        margin-bottom: 12px;
+    }
+    .print {
+        background-position: center 46%;
     }
     .panel {
-        padding: 14px 26px 12px;
+        padding-top: 18px;
     }
     .panel h1 {
-        font-size: 26px;
+        font-size: 28px;
     }
     .panel p {
-        margin: 4px 0 12px;
+        margin: 5px 0 16px;
     }
     .control {
-        margin: 5px 0 10px;
+        margin: 6px 0 12px;
     }
     .control input {
-        height: 42px;
+        height: 44px;
     }
     .panel .solid {
-        margin-top: 14px;
-        min-height: 44px;
+        margin-top: 18px;
+        min-height: 46px;
     }
 }
 @media (max-height: 560px) {
@@ -1644,28 +1692,46 @@ nav button[aria-current="true"]::after {
         display: none;
     }
     .login {
+        --form-width: 368px;
         display: flex;
         flex-direction: column;
-        padding: 0;
+        justify-content: safe center;
+        padding: 12px 20px;
+    }
+    .login > .brand,
+    .panel {
+        width: min(100%, var(--form-width));
     }
     .login > .brand {
-        position: static;
-        width: min(356px, calc(100% - 52px));
-        align-self: center;
-        padding: 16px 0 0;
+        margin-block: 0;
         font-size: 21px;
     }
     .panel {
-        padding: 22px 26px;
-    }
-    .panel p {
-        margin: 4px 0 16px;
+        padding: 12px 0 0;
     }
     .panel h1 {
-        font-size: 26px;
+        font-size: 25px;
     }
-    .control {
-        margin-bottom: 13px;
+    .panel p {
+        font-size: 14px;
+        margin: 3px 0 12px;
+    }
+    .chat aside {
+        padding-block: 8px;
+        gap: 3px;
+    }
+    .sideTop {
+        margin-bottom: 4px;
+    }
+    aside > small {
+        margin-top: 6px;
+    }
+    aside nav {
+        min-height: 42px;
+    }
+    .chat aside .balance,
+    .chat aside .profile {
+        padding-top: 4px;
     }
     .chat header,
     .empty:where(:not(.expanded)) header {
@@ -1722,6 +1788,17 @@ nav button[aria-current="true"]::after {
         margin: 8px auto;
     }
 }
+@media (max-height: 355px) {
+    .login > .brand {
+        display: none;
+    }
+    .panel {
+        padding-top: 0;
+    }
+    .panel .solid {
+        margin-top: 12px;
+    }
+}
 input[hidden] {
     display: none;
 }
@@ -1729,6 +1806,7 @@ input[hidden] {
     :root {
         --duration: 0s;
     }
+    :where(.panel .solid:enabled:hover) svg,
     .ideas :where(button:enabled:is(:hover, :focus-visible)) img,
     .send:where([type="submit"]:enabled:is(:hover, :focus-visible)) svg {
         transform: none;
@@ -1766,12 +1844,12 @@ input[hidden] {
     width: 100%;
     margin-bottom: 10px;
 }
+.secrets form label small {
+    font-weight: 400;
+    margin-left: 4px;
+}
 .decision.secrets input {
-    display: block;
-    width: 100%;
     margin-top: 6px;
-    padding: 10px;
-    font-size: 15px;
 }
 .secrets input[readonly] {
     font-family: monospace;
@@ -1781,7 +1859,7 @@ input[hidden] {
     display: flex;
     align-items: flex-end;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 14px;
 }
 .deliveryField label {
     min-width: 0;
@@ -1789,11 +1867,12 @@ input[hidden] {
 }
 .deliveryField button {
     flex: none;
-    min-height: 40px;
+    min-height: 46px;
     max-width: 40%;
 }
 .secrets .actions {
     justify-content: flex-end;
+    gap: 10px;
     margin: 0;
 }
 .toolMode {
@@ -1972,7 +2051,6 @@ input[hidden] {
     }
 }
 @container (max-width: 580px) {
-    .effort span,
     .attach span {
         display: none;
     }
@@ -2007,7 +2085,8 @@ input[hidden] {
         display: inline;
     }
 }
-@container (max-width: 357px) {
+@container (max-width: 390px) {
+    .effort svg:first-child,
     .toolMode svg:first-child {
         display: none;
     }
@@ -2016,11 +2095,27 @@ input[hidden] {
     }
 }
 @container (max-width: 331px) {
-    .effort svg:first-child {
-        display: none;
-    }
     .attach {
-        width: 34px;
+        width: 36px;
+    }
+    .effort span {
+        border: 0;
+        padding: 0;
+    }
+    .compactModel {
+        padding-inline: 2px 16px;
+    }
+}
+@container (max-width: 300px) {
+    .toolMode {
+        font-size: 13px;
+        padding-inline: 1px;
+    }
+    .toolMode svg:last-of-type {
+        width: 12px;
+    }
+    .compactModel {
+        font-size: 13px;
     }
 }
 @media (max-width: 369px) {

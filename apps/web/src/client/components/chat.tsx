@@ -53,7 +53,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
         }
         closeButton.current?.focus();
         function closeOnEscape(event: KeyboardEvent) {
-            if (event.key === "Escape") {
+            if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
                 toggle(false);
             }
         }
