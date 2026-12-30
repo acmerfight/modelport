@@ -58,14 +58,7 @@ fn atomic(file: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn lock(home: &Path) -> Result<File> {
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(home).map_err(|_| "write_failed")?;
+    crate::files::create_private_dir(home, true).map_err(|_| "write_failed")?;
     let file = File::options()
         .read(true)
         .write(true)

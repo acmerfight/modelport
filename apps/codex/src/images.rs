@@ -11,13 +11,7 @@ use uuid::Uuid;
 const MAX: usize = 5 * 1024 * 1024;
 
 pub fn ensure(dir: &Path) -> Result<()> {
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    if let Err(e) = builder.create(dir)
+    if let Err(e) = crate::files::create_private_dir(dir, false)
         && e.kind() != std::io::ErrorKind::AlreadyExists
     {
         return Err("unsafe_directory");

@@ -1,5 +1,6 @@
 mod api;
 mod config;
+mod files;
 mod images;
 mod locale;
 mod tools;
