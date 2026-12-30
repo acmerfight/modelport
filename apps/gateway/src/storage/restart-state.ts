@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { GatewayError } from "../contracts/error.ts";
 
 const ivLength = 12;
 const authTagLength = 16;
@@ -26,7 +27,7 @@ export function restartState(path: string, token: string, account: string | unde
             }
             try {
                 if (!stat.isFile() || stat.size <= headerLength || stat.size > 104 * 1024 * 1024) {
-                    throw Error("Invalid checkpoint");
+                    throw new GatewayError("invalid_checkpoint", "Invalid checkpoint");
                 }
                 const data = readFileSync(path);
                 const cipher = createDecipheriv("aes-256-gcm", key, data.subarray(0, ivLength), { authTagLength });

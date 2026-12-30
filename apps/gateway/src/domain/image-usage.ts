@@ -2,7 +2,7 @@ import type { Item, ResponseData } from "../contracts/wire.ts";
 import type { Usage } from "./pricing.ts";
 
 // Input is the provider's output only, never a caller's replayed history.
-export function generated(items: Item[]) {
+export function generated(items: readonly Item[]) {
     const ids = new Set<string>();
     return items.filter((x) => {
         if (

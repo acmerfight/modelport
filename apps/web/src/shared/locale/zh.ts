@@ -271,7 +271,6 @@ export const errors: Readonly<Record<string, string>> = {
     management_setup: "请确认网关地址正确，且两端的 MODELPORT_MANAGEMENT_KEY 一致。修改后重启服务，再开通账号。",
     access_pending: "未能确认 API 状态，请查看用户列表中的处理进度。",
     access_changed: "账号状态已变化，请核对用户列表后重试。",
-    expired_password: "初始密码已过期，请联系管理员重置。",
     different_password: "请设置一个与原密码不同的新密码。",
     wrong_password: "当前密码不正确。",
     bad_login: "登录失败，请核对账号和密码。忘记密码或账号停用时，请联系管理员。",

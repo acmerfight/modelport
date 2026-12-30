@@ -6,7 +6,7 @@ type History = {
     readonly owner: string;
     readonly key: { readonly id: string; readonly source: string; readonly automatic?: boolean };
     readonly model: string;
-    readonly items: InputItem[];
+    readonly items: readonly InputItem[];
     readonly bytes: number;
     readonly expires: number;
 };
@@ -15,7 +15,7 @@ type History = {
 
 const limit = 8 * 1024 * 1024;
 export function responseState({ ttl = 15 * 60_000, maxBytes = 32 * 1024 * 1024, maxEntries = 64 } = {}) {
-    const entries = new Map<string, History & { timer: NodeJS.Timeout }>();
+    const entries = new Map<string, History & { readonly timer: NodeJS.Timeout }>();
     let used = 0;
     function drop(id: string) {
         const entry = entries.get(id);

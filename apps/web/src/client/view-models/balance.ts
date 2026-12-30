@@ -3,20 +3,38 @@ import { type Usage, usage } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import { notice, read } from "../services/api.ts";
 
-type Balance = {
-    readonly info: Usage | undefined;
-    readonly error: string;
-    readonly busy: boolean;
-};
+import { type Query, snapshot } from "./state.ts";
+
+type Balance =
+    | Query<Usage>
+    | { readonly kind: "refreshing"; readonly value: Usage }
+    | { readonly kind: "stale"; readonly value: Usage; readonly message: string };
+
+function failed(state: Balance, message: string): Balance {
+    // 刷新失败不能让已知用尽或过期的套餐恢复发送。
+    return "value" in state && state.value.status !== "active"
+        ? { kind: "stale", message, value: state.value }
+        : { kind: "failed", message };
+}
 export function balanceView(state: Balance, reload: () => void) {
-    const { info } = state;
+    const info = "value" in state ? state.value : undefined;
+    const error = "message" in state ? state.message : "";
+    const busy = state.kind === "loading" || state.kind === "refreshing";
     const available = info?.status === "active" && info.reserved_points > 0 ? info.available_points : undefined;
     const label = available === undefined ? zh.balance : zh.available;
-    return { ...state, available, label, inactive: info && info.status !== "active" ? zh[info.status] : "", reload };
+    return {
+        info,
+        busy,
+        error,
+        available,
+        label,
+        inactive: info && info.status !== "active" ? zh[info.status] : "",
+        reload,
+    };
 }
 export type BalanceView = ReturnType<typeof balanceView>;
 export function createBalance(name: string, path: string) {
-    const state = createStore<Balance>(() => ({ info: undefined, error: "", busy: true }));
+    const state = createStore<Balance>(() => ({ kind: "loading" }));
     let current: AbortController | undefined;
     function stop() {
         current?.abort();
@@ -25,22 +43,20 @@ export function createBalance(name: string, path: string) {
         stop();
         const c = new AbortController();
         current = c;
-        state.setState({ error: "", busy: true });
+        state.setState(
+            (old) => ("value" in old ? { kind: "refreshing", value: old.value } : { kind: "loading" }),
+            true,
+        );
         try {
             const info = await read(name, path, usage, c.signal);
             if (!c.signal.aborted) {
-                state.setState({ busy: false, info });
+                state.setState({ kind: "ready", value: info }, true);
             }
         } catch (error) {
             if (!c.signal.aborted) {
-                // 刷新失败不能让已知用尽或过期的套餐恢复发送。
-                state.setState(({ info }) => ({
-                    info: info?.status === "active" ? undefined : info,
-                    busy: false,
-                    error: notice(error),
-                }));
+                state.setState((old) => failed(old, notice(error)), true);
             }
         }
     }
-    return { state, reload: () => void load(), stop };
+    return { state: snapshot(state), reload: () => void load(), stop };
 }

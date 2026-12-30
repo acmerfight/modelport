@@ -1,8 +1,9 @@
+import { GatewayError } from "../contracts/error.ts";
 import { openSocket } from "../contracts/network.ts";
 import type { Item, ProviderEvent, Upstream } from "../contracts/wire.ts";
 
 import { endpoint, type Provider, sessionHeaders } from "./direct.ts";
-export type Continuation = { readonly previous_response_id: string; readonly input: Item[] };
+export type Continuation = { readonly previous_response_id: string; readonly input: readonly Item[] };
 // Codex v2's first frame can be a warmup. Send a full generating frame directly.
 function websocketRequest({ headers, body }: Upstream) {
     const handshake: Record<string, string> = { ...headers, "openai-beta": "responses_websockets=2026-02-06" };
@@ -52,7 +53,7 @@ export class SocketChannel {
         }
         const ws = this.socket;
         if (!ws) {
-            throw new Error("Missing socket");
+            throw new GatewayError("socket_missing", "Missing socket");
         }
         let ended = false,
             complete = false,
@@ -61,18 +62,15 @@ export class SocketChannel {
             interrupt: (() => void) | undefined;
         const stream = new ReadableStream<ProviderEvent>({
             start(controller) {
-                function fail(err: Error & { beforeSend?: boolean }) {
+                function fail(err: Error) {
                     if (ended) {
                         return;
                     }
                     ended = true;
-                    if (!submitted) {
-                        err.beforeSend = true;
-                    }
-                    controller.error(err);
+                    controller.error(submitted ? err : Object.assign(err, { beforeSend: true }));
                 }
-                interrupt = () => fail(new Error("WebSocket disconnected by client"));
-                abort = () => fail(new Error("Request cancelled or timed out"));
+                interrupt = () => fail(new GatewayError("socket_closed", "WebSocket disconnected by client"));
+                abort = () => fail(new GatewayError("socket_cancelled", "Request cancelled or timed out"));
                 signal.addEventListener("abort", abort, { once: true });
                 ws.binaryType = "arraybuffer";
                 ws.onmessage = ({ data }) => {
@@ -87,11 +85,11 @@ export class SocketChannel {
                             controller.close();
                         }
                     } catch {
-                        fail(new Error("Invalid WebSocket event"));
+                        fail(new GatewayError("invalid_upstream_event", "Invalid WebSocket event"));
                     }
                 };
-                ws.onclose = () => fail(new Error("WebSocket closed before completion"));
-                ws.onerror = () => fail(new Error("WebSocket connection failed"));
+                ws.onclose = () => fail(new GatewayError("socket_incomplete", "WebSocket closed before completion"));
+                ws.onerror = () => fail(new GatewayError("socket_connect_failed", "WebSocket connection failed"));
                 const send = () => {
                     if (ended) {
                         return;
@@ -101,7 +99,7 @@ export class SocketChannel {
                         ws.send(JSON.stringify(frame));
                         submitted = true;
                     } catch {
-                        fail(new Error("WebSocket send failed"));
+                        fail(new GatewayError("socket_send_failed", "WebSocket send failed"));
                     }
                 };
                 if (reuse) {
@@ -118,7 +116,7 @@ export class SocketChannel {
         try {
             for await (const e of stream) {
                 if (this.socket !== ws) {
-                    throw new Error("WebSocket disconnected by client");
+                    throw new GatewayError("socket_closed", "WebSocket disconnected by client");
                 }
                 if (e.type === "response.completed") {
                     complete = true;

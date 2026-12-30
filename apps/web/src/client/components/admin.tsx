@@ -2,13 +2,8 @@ import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { zh } from "../../shared/locale/zh.ts";
-import type {
-    Admin as AdminModel,
-    AdminViewData,
-    MemberAction,
-    MemberData,
-    Receipt as Result,
-} from "../view-models/admin.ts";
+import type { Admin as AdminModel, AdminViewData, MemberData, Receipt as Result } from "../view-models/admin.ts";
+import type { MemberAction } from "../view-models/member-actions.ts";
 import type { Profile } from "../view-models/session.ts";
 import { Brand, Logout, useConfirmation, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
@@ -78,13 +73,13 @@ function KeyActions({
     readonly busy: boolean;
     readonly change: (operation: MemberAction) => void;
 }) {
-    const { issued, error } = state;
-    if (error) {
-        return <Warning message={error} />;
+    if (state.kind === "failed") {
+        return <Warning message={state.message} />;
     }
-    if (issued === undefined) {
+    if (state.kind === "loading") {
         return <p role="status">{zh.wait}</p>;
     }
+    const issued = state.value;
     return (
         <div className="actions keyAccess">
             <span className="keyState">{issued ? zh.hasKey : zh.webOnly}</span>
@@ -110,7 +105,7 @@ type MemberProps = {
 };
 function Member({ user, busy, details, update, toggleBalance, toggleKey }: MemberProps) {
     const { keys } = user;
-    const label = user.email ?? user.name;
+    const label = user.email;
     return (
         <article className="member">
             <div className="row">
@@ -118,49 +113,43 @@ function Member({ user, busy, details, update, toggleBalance, toggleKey }: Membe
                     <span className="avatar">{label[0]?.toUpperCase()}</span>
                     <strong>{label}</strong>
                 </div>
-                <span className={user.active ? "badge" : "inactive"}>
-                    {user.pending ? zh.pendingAccess : user.active ? zh.enabled : zh.disabled}
-                </span>
+                <span className={user.active ? "badge" : "inactive"}>{user.status}</span>
             </div>
             {user.pending &&
                 (user.delayed ? <Warning message={zh.delayedDisable} /> : <p role="status">{user.progress}</p>)}
-            {user.email ? (
-                <div className="actions">
-                    {user.active && (
-                        <>
-                            <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => toggleBalance(user.name)}
-                                aria-expanded={Boolean(details)}
-                            >
-                                {zh.choose}
-                            </button>
-                            <button type="button" disabled={busy} onClick={() => update(user, "resetPassword")}>
-                                {zh.reset}
-                            </button>
-                            <button
-                                type="button"
-                                disabled={busy}
-                                aria-expanded={Boolean(keys)}
-                                onClick={() => toggleKey(user.name)}
-                            >
-                                {zh.apiKey}
-                            </button>
-                        </>
-                    )}
-                    <button
-                        type="button"
-                        disabled={busy}
-                        className={user.disabling ? "danger" : ""}
-                        onClick={() => update(user, "toggleAccess")}
-                    >
-                        {user.accessLabel}
-                    </button>
-                </div>
-            ) : (
-                <p>{zh.staged}</p>
-            )}
+            <div className="actions">
+                {user.active && (
+                    <>
+                        <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => toggleBalance(user.name)}
+                            aria-expanded={Boolean(details)}
+                        >
+                            {zh.choose}
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => update(user, "resetPassword")}>
+                            {zh.reset}
+                        </button>
+                        <button
+                            type="button"
+                            disabled={busy}
+                            aria-expanded={Boolean(keys)}
+                            onClick={() => toggleKey(user.name)}
+                        >
+                            {zh.apiKey}
+                        </button>
+                    </>
+                )}
+                <button
+                    type="button"
+                    disabled={busy}
+                    className={user.disabling ? "danger" : ""}
+                    onClick={() => update(user, "toggleAccess")}
+                >
+                    {user.accessLabel}
+                </button>
+            </div>
             {keys && user.active && (
                 <KeyActions state={keys} busy={busy} change={(operation) => update(user, operation)} />
             )}
@@ -174,7 +163,7 @@ type Props = {
     readonly profile: Profile;
     readonly data: AdminViewData;
     readonly suspended: boolean;
-    readonly actions: Omit<AdminModel, "state" | "stop">;
+    readonly actions: Omit<AdminModel, "state" | "directory" | "stop">;
     readonly balance: (name: string) => ReactNode;
 };
 export function Admin({ name, profile, data, suspended, actions, balance }: Props) {

@@ -12,21 +12,26 @@ import { normalize, validate } from "./protocol.ts";
 import type { Progress } from "./types.ts";
 
 type Context = {
-    req: http.IncomingMessage;
-    res: http.ServerResponse;
-    media: ReturnType<typeof mediaStore>;
-    histories: ReturnType<typeof responseState>;
-    record: Progress;
-    fieldContext: { legacy: boolean; prefixed: boolean };
-    catalog: Map<string, Model>;
-    policy: ReturnType<typeof readPolicy> | undefined;
-    stateOwner: string;
-    token: string;
-    identity: number | string;
-    expectedAccount: string | undefined;
-    allowMedia: () => Promise<void>;
-    signal: AbortSignal;
-    protocol: { chat: boolean; messages: boolean; imageAPI: boolean; compact: boolean };
+    readonly req: http.IncomingMessage;
+    readonly res: http.ServerResponse;
+    readonly media: ReturnType<typeof mediaStore>;
+    readonly histories: ReturnType<typeof responseState>;
+    readonly record: Draft<Progress>;
+    readonly fieldContext: Draft<{ readonly legacy: boolean; readonly prefixed: boolean }>;
+    readonly catalog: ReadonlyMap<string, Model>;
+    readonly policy: ReturnType<typeof readPolicy> | undefined;
+    readonly stateOwner: string;
+    readonly token: string;
+    readonly identity: number | string;
+    readonly expectedAccount: string | undefined;
+    readonly allowMedia: () => Promise<void>;
+    readonly signal: AbortSignal;
+    readonly protocol: {
+        readonly chat: boolean;
+        readonly messages: boolean;
+        readonly imageAPI: boolean;
+        readonly compact: boolean;
+    };
 };
 export async function prepare(
     incoming: Record<string, unknown>,
@@ -150,7 +155,7 @@ export async function prepare(
         record.effort = effort;
     }
     if (compact) {
-        request.body.input.push({ type: "compaction_trigger" });
+        request.body.input = [...request.body.input, { type: "compaction_trigger" }];
     }
     record.model = request.body.model;
     record.affinity = resumed ? "previous_response_id" : key.source;

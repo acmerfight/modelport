@@ -16,7 +16,7 @@ export function requestBody(req: http.IncomingMessage, upload: boolean) {
         for await (const chunk of req) {
             size += chunk.length;
             if (size > limit) {
-                throw Object.assign(Error(), { status: 413 });
+                invalid("request_too_large", null, 413);
             }
             chunks.push(chunk);
         }

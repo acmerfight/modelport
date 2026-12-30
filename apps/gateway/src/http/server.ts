@@ -2,8 +2,9 @@ import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
 import { managementPath } from "@modelport/contracts";
+import { GatewayError } from "../contracts/error.ts";
 import { portOf } from "../contracts/network.ts";
-import { isRecord } from "../contracts/wire.ts";
+import { type Draft, isRecord } from "../contracts/wire.ts";
 import { clientParameter, diagnosticCode, errorBody } from "../domain/api-errors.ts";
 import { classifyResult } from "../domain/outcome.ts";
 import { budgetFor, estimateInput } from "../domain/pricing.ts";
@@ -43,7 +44,7 @@ export async function serveGateway({
     managementKey,
 }: ServerOptions) {
     if (!token || token.length < 32) {
-        throw Error("Expected a strong gateway token");
+        throw new GatewayError("weak_gateway_token", "Expected a strong gateway token");
     }
     const catalog = new Map(models.map((m) => [m.id, m]));
     const { identify, checkMember } = accessControl({ token, monthly, checkAccess });
@@ -194,7 +195,7 @@ export async function serveGateway({
         }
         const finish = (data?: string) => (window ? window.end(data) : res.end(data));
         const started = Date.now();
-        const record: Progress = {
+        const record: Draft<Progress> = {
             id,
             endpoint: route,
             stage: "parse",
@@ -260,7 +261,7 @@ export async function serveGateway({
             progress: ReturnType<typeof idleClock> | undefined,
             ledgerOpen = false;
         const fieldContext = { chat, legacy: false, prefixed: false };
-        const delivery: Delivery = { sequence: 0, calls: 0, provider: undefined };
+        const delivery: Draft<Delivery> = { sequence: 0, calls: 0, provider: undefined };
         let signal = abort.signal;
         let outcome = "failed",
             toolResults = 0;

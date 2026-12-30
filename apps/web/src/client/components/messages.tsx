@@ -39,7 +39,7 @@ export function FileChip({
 }
 type ImageActions = {
     readonly image: (id: string, signal: AbortSignal) => Promise<Blob>;
-    readonly onUse?: ((files: File[], choice: ImageChoice) => Promise<void>) | undefined;
+    readonly onUse?: ((files: readonly File[], choice: ImageChoice) => Promise<void>) | undefined;
     readonly canEdit?: boolean;
 };
 

@@ -4,13 +4,26 @@ import { threads } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import { notice, read } from "../services/api.ts";
 
-export type ListState = {
-    readonly search: string;
-    readonly list: z.infer<typeof threads>;
-    readonly listStatus: string;
-};
+import { type Query, snapshot } from "./state.ts";
+
+type Search = { readonly search: string; readonly result: Query<z.infer<typeof threads>> };
+export function threadView({ search, result }: Search) {
+    return {
+        search,
+        list: result.kind === "ready" ? result.value : [],
+        listStatus:
+            result.kind === "failed"
+                ? result.message
+                : result.kind === "loading"
+                  ? search.trim()
+                      ? zh.searching
+                      : zh.wait
+                  : "",
+    };
+}
+export type ListState = ReturnType<typeof threadView>;
 export function createThreads(name: string) {
-    const state = createStore<ListState>(() => ({ search: "", list: [], listStatus: zh.wait }));
+    const state = createStore<Search>(() => ({ search: "", result: { kind: "loading" } }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     let current: AbortController | undefined;
     function stop() {
@@ -22,7 +35,7 @@ export function createThreads(name: string) {
         const c = new AbortController();
         current = c;
         const term = search.trim();
-        state.setState({ search, listStatus: term ? zh.searching : zh.wait });
+        state.setState({ search, result: { kind: "loading" } });
         async function load() {
             try {
                 const list = await read(
@@ -33,11 +46,11 @@ export function createThreads(name: string) {
                     term ? { q: term } : undefined,
                 );
                 if (!c.signal.aborted) {
-                    state.setState({ list, listStatus: "" });
+                    state.setState({ result: { kind: "ready", value: list } });
                 }
             } catch (error) {
                 if (!c.signal.aborted) {
-                    state.setState({ listStatus: notice(error) });
+                    state.setState({ result: { kind: "failed", message: notice(error) } });
                 }
             }
         }
@@ -47,5 +60,5 @@ export function createThreads(name: string) {
             void load();
         }
     }
-    return { state, find, reload: () => find(state.getState().search), stop };
+    return { state: snapshot(state), find, reload: () => find(state.getState().search), stop };
 }

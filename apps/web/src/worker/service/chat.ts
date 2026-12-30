@@ -1,4 +1,5 @@
-import { cancellation, type EventData, entry } from "../../shared/contracts/api.ts";
+import { cancellation, type EventData, entry, generationMs } from "../../shared/contracts/api.ts";
+import { toolPolicy } from "../../shared/tools.ts";
 import type { Actor, Provider, Settings, Store } from "../contracts/ports.ts";
 import { Fault, fault } from "../domain/error.ts";
 import { access, parse, role } from "./access.ts";
@@ -35,7 +36,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             const claim = store.claim(a, input);
             const controller = new AbortController();
             const signal = AbortSignal.any([controller.signal, stop]);
-            const deadline = setTimeout(() => controller.abort(), 600000);
+            const deadline = setTimeout(disconnect, generationMs);
             let cleanup: Promise<void> | undefined;
             function finish() {
                 clearTimeout(deadline);
@@ -58,32 +59,35 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 }
                 signal.throwIfAborted();
                 const key = await secret(a, a.name);
-                const { info, allowed, choices } = await catalog(key, signal, true);
+                const { info, choices } = await catalog(key, signal, true);
                 if (info.status !== "active") {
                     throw info.status === "expired" ? new Fault(403, "plan") : new Fault(402, "quota");
                 }
-                const model = input.model ?? allowed[0];
-                if (!model || !allowed.includes(model)) {
+                const choice = input.model === undefined ? choices[0] : choices.find((item) => item.id === input.model);
+                if (!choice) {
                     throw new Fault(403, "model");
                 }
-                if (
-                    input.reasoning_effort &&
-                    !choices.find((item) => item.id === model)?.reasoning_efforts.includes(input.reasoning_effort)
-                ) {
+                const model = choice.id;
+                if (input.reasoning_effort && !choice.reasoning_efforts.includes(input.reasoning_effort)) {
                     throw new Fault(400, "effort");
+                }
+                const {
+                    autoTools: auto,
+                    useSearch: search,
+                    useImage: image,
+                    unavailable,
+                } = toolPolicy(
+                    choice.hosted_tools,
+                    input.mode,
+                    input.files.length > 0 || turns.some((t) => t.files?.length),
+                );
+                if (unavailable) {
+                    throw new Fault(400, "tool_unavailable");
                 }
                 if (!(await store.pending(a, input))) {
                     throw new Fault(403, "forbidden");
                 }
                 signal.throwIfAborted();
-                const tools = choices.find((item) => item.id === model)?.hosted_tools ?? [];
-                // 有附件的对话不自动发起外部检索，用户可逐轮明确选择。
-                const auto = input.mode === "auto" && !input.files.length && !turns.some((t) => t.files?.length);
-                const search = tools.includes("web_search") && (auto || input.mode === "search");
-                const image = tools.includes("image_generation") && (auto || input.mode === "image");
-                if ((input.mode === "search" && !search) || (input.mode === "image" && !image)) {
-                    throw new Fault(400, "tool_unavailable");
-                }
                 const send = (image: boolean) =>
                     port.send(key, model, input.files, turns, input.text, signal, {
                         effort: input.reasoning_effort,

@@ -6,7 +6,7 @@ import { defaultPerUser } from "../domain/concurrency.ts";
 import { issuePolicy, type KeyOptions, readPolicy } from "../domain/key-policy.ts";
 import { address, checkedAllowance, type Limits } from "../domain/membership.ts";
 import { imageMicroPoints, meteredModel, nextMonth, plan, unit } from "../domain/pricing.ts";
-import { quote } from "../domain/reservation.ts";
+import { funds, planStatus, quote } from "../domain/reservation.ts";
 import { failure } from "../domain/streaming.ts";
 import { openLedger } from "../storage/ledger.ts";
 import { settlement } from "./settlement.ts";
@@ -65,10 +65,11 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             throw failure("invalid_api_key", 401);
         }
         const p = latest(id);
-        if (!p || p.ends <= now()) {
+        const status = p && planStatus(p, now());
+        if (!p || status === "expired") {
             throw failure("subscription_expired", 403);
         }
-        if (p.used >= p.allowance) {
+        if (status === "exhausted") {
             throw Object.assign(failure("insufficient_quota", 402), { until: p.ends });
         }
         return p;
@@ -82,14 +83,15 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         }
         const access = policy(id);
         const reserved = held(p.id);
+        const { remaining, available } = funds(p, reserved);
         const { image_generation: images, ...totals } = ledger.totals(p.id, now());
         return {
             reserved_points: reserved / unit,
-            available_points: Math.max(0, p.allowance - p.used - reserved) / unit,
+            available_points: available / unit,
             plan: "monthly",
             currency: "CNY",
             price_fen: p.price_fen,
-            status: p.ends <= now() ? "expired" : p.used >= p.allowance ? "exhausted" : "active",
+            status: planStatus(p, now()),
             starts_at: new Date(p.starts).toISOString(),
             expires_at: new Date(p.ends).toISOString(),
             max_concurrency: ledger.concurrency(id) ?? fallback,
@@ -99,7 +101,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             ...(access?.expires != null && { key_expires_at: new Date(access.expires).toISOString() }),
             included_points: p.allowance / unit,
             used_points: p.used / unit,
-            remaining_points: (p.allowance - p.used) / unit,
+            remaining_points: remaining / unit,
             ...totals,
             image_generation: {
                 ...images,
@@ -255,11 +257,11 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             transaction(() => {
                 const id = member(name);
                 const p = latest(id);
-                if (!p || p.ends <= now()) {
+                if (!p || planStatus(p, now()) === "expired") {
                     throw memberError("period_expired");
                 }
                 if (allowance !== undefined) {
-                    if (allowance < p.used + held(p.id)) {
+                    if (allowance < funds(p, held(p.id)).committed) {
                         throw memberError("allowance_in_use");
                     }
                     ledger.setAllowance(p.id, allowance);
@@ -272,7 +274,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         concurrency: ledger.concurrency,
         exhausted(id: number) {
             const p = latest(id);
-            return p !== undefined && p.used >= p.allowance && p.ends > now();
+            return p !== undefined && planStatus(p, now()) === "exhausted";
         },
         revoke(name: string) {
             transaction(() => revoke(member(name)));
@@ -298,10 +300,10 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                 budget,
                 reserve = 10000,
             }: {
-                image?: boolean;
-                idempotencyKey?: string | undefined;
-                budget?: Parameters<typeof quote>[2];
-                reserve?: number;
+                readonly image?: boolean;
+                readonly idempotencyKey?: string | undefined;
+                readonly budget?: Parameters<typeof quote>[1];
+                readonly reserve?: number;
             } = {},
         ) {
             if (!meteredModel(model)) {
@@ -319,7 +321,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                     throw failure(image ? "duplicate_image_request" : "duplicate_request", 409);
                 }
 
-                const result = quote(p.allowance - p.used, held(p.id), budget, reserve);
+                const result = quote(funds(p, held(p.id)), budget, reserve);
                 if (result.kind === "denied") {
                     throw failure(result.code, result.status);
                 }

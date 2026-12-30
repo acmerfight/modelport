@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { createLocalJWKSet, jwtVerify } from "jose";
+import { GatewayError } from "../contracts/error.ts";
 import { portOf } from "../contracts/network.ts";
 import { failure } from "../domain/streaming.ts";
 
@@ -126,7 +127,7 @@ export async function identity(
             (payload["azp"] !== undefined && payload["azp"] !== client) ||
             (Array.isArray(payload.aud) && payload.aud.length > 1 && payload["azp"] !== client)
         ) {
-            throw Error();
+            throw new GatewayError("invalid_command", "Invalid command");
         }
         return payload;
     } catch {

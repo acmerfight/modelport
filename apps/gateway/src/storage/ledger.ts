@@ -1,33 +1,29 @@
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { GatewayError } from "../contracts/error.ts";
 import type { Usage } from "../domain/pricing.ts";
 
-type TokenTotals = {
-    readonly requests: number;
-    readonly input: number | null;
-    readonly output: number | null;
-    readonly cached: number | null;
-};
-function isTokenTotal(row: Row): row is NonNullable<Row> & TokenTotals {
-    return (
-        !!row &&
-        typeof row["requests"] === "number" &&
-        ["input", "output", "cached"].every((k) => row[k] === null || typeof row[k] === "number")
-    );
-}
 function tokenRow(row: Row) {
-    if (!isTokenTotal(row)) {
-        throw Error("Invalid ledger value");
-    }
-    return row;
+    const sum = (key: string) => (row?.[key] === null ? null : amount(row, key));
+    return {
+        input: sum("input"),
+        cached: sum("cached"),
+        written: sum("written"),
+        write30m: sum("write30m"),
+        write12h: sum("write12h"),
+        output: sum("output"),
+        reasoning: sum("reasoning"),
+        requests: amount(row, "requests"),
+        reported_writes: amount(row, "reported_writes"),
+    };
 }
 
-type Row = Record<string, SQLOutputValue> | undefined;
+type Row = Readonly<Record<string, SQLOutputValue>> | undefined;
 function amount(row: Row, key: string) {
     const n = row?.[key];
     if (typeof n !== "number") {
-        throw Error("Invalid ledger value");
+        throw new GatewayError("invalid_ledger_value", "Invalid ledger value");
     }
     return n;
 }
@@ -55,13 +51,12 @@ function debitRow(row: Row) {
     }
     const model = row["model"];
     if (typeof model !== "string") {
-        throw Error("Invalid debit model");
+        throw new GatewayError("invalid_debit_model", "Invalid debit model");
     }
     return { period: amount(row, "period"), model, state: row["state"] };
 }
 function imageRow(row: Row) {
     return {
-        ...row,
         tokens: amount(row, "tokens"),
         input_tokens: amount(row, "input_tokens"),
         count: amount(row, "count"),
@@ -195,7 +190,7 @@ export async function openLedger(path: string | URL) {
             }
             const hash = row["key_hash"];
             if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) {
-                throw Error("Invalid web binding");
+                throw new GatewayError("invalid_binding", "Invalid web binding");
             }
             return Buffer.from(hash, "hex").toString("base64");
         },
@@ -281,7 +276,7 @@ export async function openLedger(path: string | URL) {
             }
             const raw = row["policy"];
             if (typeof raw !== "string") {
-                throw Error("Missing key policy");
+                throw new GatewayError("missing_policy", "Missing key policy");
             }
             const value: unknown = JSON.parse(raw);
             return value;
@@ -305,39 +300,28 @@ export async function openLedger(path: string | URL) {
                 ),
             ),
         totals(period: number, now: number) {
+            const settled = get(
+                `SELECT SUM(input) AS input,SUM(cached) AS cached,SUM(written) AS written,
+                SUM(write30m) AS write30m,SUM(write12h) AS write12h,SUM(output) AS output,SUM(reasoning) AS reasoning,
+                COUNT(*) AS requests,COUNT(written) AS reported_writes,COALESCE(SUM(searches),0) AS searches,
+                COALESCE(SUM(images),0) AS count, COALESCE(SUM(image_tokens),0) AS tokens,
+                COALESCE(SUM(image_input),0) AS input_tokens,
+                COALESCE(SUM(CASE WHEN image_source='included' THEN image_tokens ELSE 0 END),0) AS included_in_output
+                FROM debits WHERE period=? AND state='settled'`,
+                period,
+            );
+            const pending = get(
+                `SELECT COUNT(*) AS n,COUNT(*) FILTER(WHERE lease_until<=?) AS review
+                FROM debits WHERE period=? AND state='pending'`,
+                now,
+                period,
+            );
             return {
-                tokens: tokenRow(
-                    get(
-                        `SELECT SUM(input) AS input,SUM(cached) AS cached,SUM(written) AS written,
-        SUM(write30m) AS write30m,SUM(write12h) AS write12h,SUM(output) AS output,SUM(reasoning) AS reasoning,
-        COUNT(*) AS requests,COUNT(written) AS reported_writes FROM debits WHERE period=? AND state='settled'`,
-                        period,
-                    ),
-                ),
-                web_search: {
-                    count: count(
-                        get(
-                            "SELECT COALESCE(SUM(searches),0) AS n FROM debits WHERE period=? AND state='settled'",
-                            period,
-                        ),
-                    ),
-                },
-                image_generation: imageRow(
-                    get(
-                        `SELECT COALESCE(SUM(images),0) AS count, COALESCE(SUM(image_tokens),0) AS tokens,
-        COALESCE(SUM(image_input),0) AS input_tokens,
-        COALESCE(SUM(CASE WHEN image_source='included' THEN image_tokens ELSE 0 END),0) AS included_in_output FROM debits WHERE period=? AND state='settled'`,
-                        period,
-                    ),
-                ),
-                pending_review: count(
-                    get(
-                        "SELECT COUNT(*) AS n FROM debits WHERE period=? AND state='pending' AND lease_until<=?",
-                        period,
-                        now,
-                    ),
-                ),
-                pending: count(get("SELECT COUNT(*) AS n FROM debits WHERE period=? AND state='pending'", period)),
+                tokens: tokenRow(settled),
+                web_search: { count: amount(settled, "searches") },
+                image_generation: imageRow(settled),
+                pending_review: amount(pending, "review"),
+                pending: count(pending),
             };
         },
         reviewCount: (now: number) =>
@@ -418,11 +402,10 @@ export async function openLedger(path: string | URL) {
             usage: Usage | null | undefined,
             measured: number,
             charged: number,
-            state: string,
+            state: "settled" | "rejected" | "waived",
         ) {
-            run("UPDATE periods SET used=used+? WHERE id=?", charged, period);
-            run(
-                "UPDATE debits SET reserved=0,lease_until=0,input=?,cached=?,output=?,written=?,write30m=?,write12h=?,reasoning=?,searches=?,images=?,image_tokens=?,image_input=?,image_source=?,measured=?,charged=?,state=? WHERE request=?",
+            const result = run(
+                "UPDATE debits SET reserved=0,lease_until=0,input=?,cached=?,output=?,written=?,write30m=?,write12h=?,reasoning=?,searches=?,images=?,image_tokens=?,image_input=?,image_source=?,measured=?,charged=?,state=? WHERE request=? AND period=? AND state='pending'",
                 usage?.input ?? null,
                 usage?.cached ?? null,
                 usage?.output ?? null,
@@ -439,7 +422,12 @@ export async function openLedger(path: string | URL) {
                 charged,
                 state,
                 request,
+                period,
             );
+            if (result.changes !== 1) {
+                throw new GatewayError("debit_conflict", "Debit is no longer pending in this period");
+            }
+            run("UPDATE periods SET used=used+? WHERE id=?", charged, period);
         },
         close: () => db.close(),
     };

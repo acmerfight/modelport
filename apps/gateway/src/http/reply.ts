@@ -1,8 +1,11 @@
 import type http from "node:http";
 
-export function isFailure(
-    value: unknown,
-): value is Error & { code?: string; status?: number; until?: number; inferenceNotSent?: boolean } {
+export function isFailure(value: unknown): value is Error & {
+    readonly code?: string;
+    readonly status?: number;
+    readonly until?: number;
+    readonly inferenceNotSent?: boolean;
+} {
     return (
         value instanceof Error &&
         (!("code" in value) || typeof value.code === "string") &&

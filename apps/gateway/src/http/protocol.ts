@@ -172,17 +172,17 @@ export function normalize(body: Body, catalog: ReadonlyMap<string, Model>, id?: 
     if (body.stream != null && typeof body.stream !== "boolean") {
         invalid("invalid_type", "stream");
     }
-    const input: InputItem[] | undefined =
+    const input: readonly InputItem[] | undefined =
         typeof body.input === "string" ? [{ role: "user", content: body.input }] : body.input;
     if (!Array.isArray(input) || !input.length) {
         invalid("empty_input", "input");
     }
     const tools = body.tools ?? [];
     checkTools(tools);
-    const native = input.some((i) => i?.type === "additional_tools");
+    const native = input.some((i: InputItem) => i?.type === "additional_tools");
     const pending = new Map<string, string>(),
         seen = new Set<string>();
-    const messages = input.map((i) => {
+    const messages = input.map((i: InputItem) => {
         if (!i || typeof i !== "object") {
             invalid();
         }
@@ -321,7 +321,7 @@ export function normalize(body: Body, catalog: ReadonlyMap<string, Model>, id?: 
             if (!first) {
                 invalid("empty_input");
             }
-            first.tools = tools.filter((t) => !hostedTools.has(t.type));
+            b.input = [{ ...first, tools: tools.filter((t) => !hostedTools.has(t.type)) }, ...b.input.slice(1)];
         }
         req.syntheticPrefix = true;
         stabilizePrefix(req);

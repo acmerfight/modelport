@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
+import { deadline } from "../contracts/deadline.ts";
 import { events } from "../contracts/events.ts";
 import type { Models, Send } from "../contracts/wire.ts";
 import { failure } from "../domain/streaming.ts";
@@ -22,7 +23,7 @@ const terminal = new Set([
 const unavailable = () => failure("oauth_temporarily_unavailable", 503);
 const required = () => failure("upstream_authentication_failed", 503);
 const valid = (s: unknown): s is string => typeof s === "string" && s.length > 0 && !/\s/.test(s);
-const granted = (scopes: string[]) =>
+const granted = (scopes: readonly string[]) =>
     ["resource.invoke", "chatgpt.tokens.use.direct"].every((scope) => scopes.includes(scope));
 function account(s: Grant | null) {
     if (s?.workspace) {
@@ -52,12 +53,12 @@ function check(s: Grant | null, expected: string, codexClient: string | undefine
 }
 function credentials(
     data: {
-        refresh_token?: unknown;
-        scope?: string;
-        access_token?: unknown;
-        expires_in: number;
-        token_type?: string;
-        earliest_refresh_at?: number;
+        readonly refresh_token?: unknown;
+        readonly scope?: string;
+        readonly access_token?: unknown;
+        readonly expires_in: number;
+        readonly token_type?: string;
+        readonly earliest_refresh_at?: number;
     },
     previous: Tokens | undefined,
     codexClient?: string,
@@ -94,38 +95,37 @@ function credentials(
         refreshAt: Math.min(expires, Math.max(earliest, expires - Math.min(120000, lifetime / 10))),
     };
 }
-async function authRequest(url: string, form?: Record<string, string>) {
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 10000);
+async function authRequest(url: string, form?: Record<string, string>, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     try {
         const res = await fetch(url, {
             redirect: "error",
-            signal: timeout.signal,
+            signal: deadline(10000, signal),
             ...(form ? { method: "POST", body: new URLSearchParams(form) } : {}),
         });
         const body = await res.text();
         return { status: res.status, data: body ? JSON.parse(body) : {} };
     } catch {
+        signal?.throwIfAborted();
         throw unavailable();
-    } finally {
-        clearTimeout(timer);
     }
 }
 
 export function modelPortAuth(directory: string, config: AuthConfig = defaults) {
     const { issuer, resource, codexClient } = config;
     const store = credentialStore(directory);
-    async function discovery(field: string) {
-        const { status, data } = await authRequest(issuer + "/.well-known/openid-configuration");
+    async function discovery(field: string, signal?: AbortSignal) {
+        const { status, data } = await authRequest(issuer + "/.well-known/openid-configuration", undefined, signal);
         if (status !== 200 || data.issuer !== issuer || !data[field]?.startsWith(issuer + "/")) {
             throw unavailable();
         }
         return data[field];
     }
-    async function exchange(fields: Record<string, string>) {
+    async function exchange(fields: Record<string, string>, signal?: AbortSignal) {
         const { status, data } = await authRequest(
             issuer + (codexClient ? "/oauth/token" : "/api/accounts/oauth/token"),
             codexClient ? fields : { ...fields, resource },
+            signal,
         );
         if (!data || typeof data !== "object") {
             throw unavailable();
@@ -155,14 +155,17 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
             profile.client = codexClient;
         }
         const result = await authorize(config, profile, launch, signal);
-        const data = await exchange({
-            grant_type: "authorization_code",
-            client_id: result.client,
-            code: result.code,
-            redirect_uri: result.redirect,
-            code_verifier: result.verifier,
-        });
-        const keys = await authRequest(await discovery("jwks_uri"));
+        const data = await exchange(
+            {
+                grant_type: "authorization_code",
+                client_id: result.client,
+                code: result.code,
+                redirect_uri: result.redirect,
+                code_verifier: result.verifier,
+            },
+            signal,
+        );
+        const keys = await authRequest(await discovery("jwks_uri", signal), undefined, signal);
         if (keys.status !== 200) {
             throw unavailable();
         }
@@ -258,7 +261,8 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
                     delete s.tokens;
                     s.version++;
                 } else {
-                    old.retryAt = Date.now() + 5000;
+                    const retryAt = Date.now() + 5000;
+                    s.tokens = { ...old, retryAt };
                     if (
                         !rejected &&
                         error instanceof Error &&
@@ -266,7 +270,7 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
                         error.code === "oauth_temporarily_unavailable" &&
                         Date.now() < old.expires
                     ) {
-                        old.refreshAt = Math.min(old.retryAt, old.expires);
+                        s.tokens = { ...old, retryAt, refreshAt: Math.min(retryAt, old.expires) };
                         return { access: old.access };
                     }
                 }
@@ -336,7 +340,11 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
         }
         return res;
     }
-    async function upstream(): Promise<{ models: Models; expectedAccount: string; send: Send }> {
+    async function upstream(): Promise<{
+        readonly models: Models;
+        readonly expectedAccount: string;
+        readonly send: Send;
+    }> {
         const s = store.read(),
             expectedAccount = account(s);
         check(s, expectedAccount, codexClient);
@@ -354,7 +362,7 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
                 undefined,
                 session,
             );
-            const models = selectableModels(await response.json());
+            const models = selectableModels(await response.json(), !codexClient);
             if (codexClient) {
                 return {
                     models,
@@ -367,9 +375,6 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
                         return codexResponse(res, touch, onHeaders);
                     },
                 };
-            }
-            for (const [index, m] of models.entries()) {
-                models[index] = { ...m, oauth: true, lite: true };
             }
             return {
                 models,

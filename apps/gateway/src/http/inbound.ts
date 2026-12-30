@@ -2,8 +2,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { WebSocket } from "ws";
 import { localRequire as require } from "../config/dependencies.ts";
+import { GatewayError } from "../contracts/error.ts";
 import { events } from "../contracts/events.ts";
 import { portOf } from "../contracts/network.ts";
+import type { Draft } from "../contracts/wire.ts";
 import { isRecord } from "../contracts/wire.ts";
 import type { readPolicy } from "../domain/key-policy.ts";
 
@@ -87,11 +89,11 @@ export function attachSocket(
             principals.set(ws, { identity, valid });
             let last:
                     | {
-                          id: string | undefined;
-                          model: string;
-                          key: string;
-                          items: unknown[];
-                          base?: string | undefined;
+                          readonly id: string | undefined;
+                          readonly model: string;
+                          readonly key: string;
+                          readonly items: readonly unknown[];
+                          readonly base?: string | undefined;
                       }
                     | undefined,
                 controller: AbortController | undefined;
@@ -120,15 +122,15 @@ export function attachSocket(
                     ws.close(1008, "credential expired");
                     return;
                 }
-                let b: {
-                    type?: string;
-                    model: string;
-                    input: unknown[];
-                    previous_response_id?: string | undefined;
-                    prompt_cache_key?: string;
-                    generate?: boolean;
-                    stream?: boolean;
-                };
+                let b: Draft<{
+                    readonly type?: string;
+                    readonly model: string;
+                    readonly input: readonly unknown[];
+                    readonly previous_response_id?: string | undefined;
+                    readonly prompt_cache_key?: string;
+                    readonly generate?: boolean;
+                    readonly stream?: boolean;
+                }>;
                 try {
                     b = JSON.parse(raw.toString());
                 } catch {
@@ -228,7 +230,7 @@ export function attachSocket(
                         const data = await r.json();
                         const error = isRecord(data) && data["error"];
                         if (!isRecord(error)) {
-                            throw Error("Invalid gateway error");
+                            throw new GatewayError("invalid_gateway_error", "Invalid gateway error");
                         }
                         return send({
                             type: "error",
@@ -257,7 +259,7 @@ export function attachSocket(
                         }
                         if (e.type === "response.completed") {
                             if (!e.response) {
-                                throw Error("Missing terminal response");
+                                throw new GatewayError("missing_terminal", "Missing terminal response");
                             }
                             const items = [...b.input, ...(e.response.output?.length ? e.response.output : output)];
                             last =

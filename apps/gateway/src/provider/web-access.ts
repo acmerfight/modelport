@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { accessScope, memberAccessPath } from "@modelport/contracts";
+import { GatewayError } from "../contracts/error.ts";
 
 export function webAccess(origin: string | undefined, management: string | undefined) {
     const url = origin && URL.parse(origin);
@@ -28,7 +29,7 @@ export function webAccess(origin: string | undefined, management: string | undef
             });
             await response.body?.cancel();
             if (response.status !== 204 && response.status !== 403) {
-                throw Error("Member status unavailable");
+                throw new GatewayError("member_unavailable", "Member status unavailable");
             }
             return response.status === 204;
         } finally {

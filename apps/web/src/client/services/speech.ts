@@ -1,17 +1,29 @@
 import { z } from "zod";
+import { MediaError, speechTimeout } from "./media-error.ts";
 
-type SpeechPipeline = (audio: Float32Array, settings: Record<string, number | string>) => Promise<unknown>;
+type SpeechPipeline = (audio: Float32Array, settings: Readonly<Record<string, number | string>>) => Promise<unknown>;
 interface Engine {
-    env: {
-        allowRemoteModels: boolean;
-        allowLocalModels: boolean;
-        localModelPath: string;
-        useBrowserCache: boolean;
-        useWasmCache: boolean;
-        fetch: (url: string | URL) => Promise<Response>;
-        backends: { onnx: { wasm: { numThreads: number; wasmPaths: { mjs: string; wasm: string } } } };
+    readonly env: {
+        readonly allowRemoteModels: boolean;
+        readonly allowLocalModels: boolean;
+        readonly localModelPath: string;
+        readonly useBrowserCache: boolean;
+        readonly useWasmCache: boolean;
+        readonly fetch: (url: string | URL) => Promise<Response>;
+        readonly backends: {
+            readonly onnx: {
+                readonly wasm: {
+                    readonly numThreads: number;
+                    readonly wasmPaths: { readonly mjs: string; readonly wasm: string };
+                };
+            };
+        };
     };
-    pipeline: (task: string, id: string, options: Record<string, string | boolean>) => Promise<SpeechPipeline>;
+    readonly pipeline: (
+        task: string,
+        id: string,
+        options: Readonly<Record<string, string | boolean>>,
+    ) => Promise<SpeechPipeline>;
 }
 function isEngine(x: unknown): x is Engine {
     return z
@@ -22,38 +34,34 @@ function isEngine(x: unknown): x is Engine {
         .safeParse(x).success;
 }
 async function transcribeAudio(audio: Float32Array) {
+    const signal = AbortSignal.timeout(speechTimeout);
     const source = "/voice/transformers.js";
     const runtime: unknown = await import(/* @vite-ignore */ source);
     if (!isEngine(runtime)) {
-        throw Error("voice");
+        throw new MediaError("audioFail");
     }
     const { env, pipeline } = runtime;
-    env.allowRemoteModels = false;
-    env.allowLocalModels = true;
-    env.localModelPath = "/voice/";
-    env.useBrowserCache = false;
-    env.useWasmCache = false;
     const wasm = env.backends.onnx.wasm;
-    if (wasm) {
-        wasm.numThreads = 1;
-        wasm.wasmPaths = {
+    Object.assign(wasm, {
+        numThreads: 1,
+        wasmPaths: {
             mjs: new URL("/voice/runtime.mjs", location.origin).href,
             wasm: new URL("/voice/runtime.wasm", location.origin).href,
-        };
-    }
-    env.fetch = async (input) => {
+        },
+    } satisfies typeof wasm);
+    const localFetch: Engine["env"]["fetch"] = async (input) => {
         const url = new URL(input, location.origin);
         if (url.origin !== location.origin || !url.pathname.startsWith("/voice/")) {
-            throw Error("blocked");
+            throw new MediaError("audioFail");
         }
         if (!url.pathname.endsWith("decoder_model_merged_quantized.onnx")) {
-            return fetch(url);
+            return fetch(url, { signal });
         }
         const halves = await Promise.all(
             [".1", ".2"].map(async (ext) => {
-                const res = await fetch(url.href + ext);
+                const res = await fetch(url.href + ext, { signal });
                 if (!res.ok) {
-                    throw Error("voice");
+                    throw new MediaError("audioFail");
                 }
                 return res.arrayBuffer();
             }),
@@ -61,6 +69,15 @@ async function transcribeAudio(audio: Float32Array) {
         const data = new Blob(halves);
         return new Response(data, { headers: { "Content-Length": String(data.size) } });
     };
+    Object.assign(env, {
+        allowRemoteModels: false,
+        allowLocalModels: true,
+        localModelPath: "/voice/",
+        useBrowserCache: false,
+        useWasmCache: false,
+        fetch: localFetch,
+        backends: env.backends,
+    } satisfies Engine["env"]);
     const transcribe = await pipeline("automatic-speech-recognition", "whisper-tiny", {
         device: "wasm",
         dtype: "q8",
@@ -73,6 +90,6 @@ self.onmessage = (e: MessageEvent<unknown>) => {
     if (e.data instanceof Float32Array) {
         void transcribeAudio(e.data)
             .then((value) => self.postMessage(value))
-            .catch(() => self.postMessage(null));
+            .catch(() => self.postMessage({ code: "audioFail" }));
     }
 };

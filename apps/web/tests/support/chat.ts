@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "@modelport/testing";
 import { z } from "zod";
@@ -18,18 +18,30 @@ export const password = "only-a-test-secret";
 function database(t: TestContext): Database {
     const db = new DatabaseSync(":memory:");
     t.after(() => db.close());
-    db.exec(readFileSync(new URL("../../migrations/0001_chat.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0002_turn_context.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0003_model_preferences.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0004_pending_turns.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0005_email.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0006_access_pending.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0007_disable_retry.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0008_responses.sql", import.meta.url), "utf8"));
+    const migrations = new URL("../../migrations/", import.meta.url);
+    for (const name of readdirSync(migrations)
+        .filter((name) => name.endsWith(".sql"))
+        .sort()) {
+        db.exec(readFileSync(new URL(name, migrations), "utf8"));
+    }
     return {
+        async batch(statements) {
+            db.exec("BEGIN");
+            try {
+                const results = [];
+                for (const statement of statements) {
+                    results.push(await statement.run());
+                }
+                db.exec("COMMIT");
+                return results;
+            } catch (error) {
+                db.exec("ROLLBACK");
+                throw error;
+            }
+        },
         prepare(sql) {
             const s = db.prepare(sql);
-            let params: (string | number)[] = [];
+            let params: readonly (string | number)[] = [];
             return {
                 bind(...args) {
                     params = args;

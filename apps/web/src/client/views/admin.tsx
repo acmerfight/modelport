@@ -16,10 +16,11 @@ type Props = {
 };
 export function AdminView({ model, ...props }: Props) {
     const state = useStore(model.state);
-    const data = adminView(state);
+    const directory = useStore(model.directory);
+    const data = adminView(state, directory);
     const { load, update, create, toggleBalance, toggleKey, verify, link, close } = model;
     function balance(name: string) {
-        const item = state.balances.get(name);
+        const item = directory.balances.get(name);
         return item ? <MemberBalance model={item} /> : null;
     }
     return (

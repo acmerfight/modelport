@@ -1,11 +1,15 @@
 import { open } from "node:fs/promises";
 import { basename } from "node:path";
+import { deadline } from "../contracts/deadline.ts";
+import { GatewayError } from "../contracts/error.ts";
 import { isRecord } from "../contracts/wire.ts";
 import { sharedGateway } from "./shared.ts";
 
 // Small convenience client. The server never receives the path, only the chosen bytes.
 
-export async function uploadFile(url: string, token: string, path: string) {
+export async function uploadFile(url: string, token: string, path: string, parent?: AbortSignal) {
+    const signal = deadline(105000, parent);
+    signal.throwIfAborted();
     const base = new URL(url);
     if (
         !((base.protocol === "http:" && base.hostname === "127.0.0.1") || base.protocol === "https:") ||
@@ -14,16 +18,16 @@ export async function uploadFile(url: string, token: string, path: string) {
         base.search ||
         base.hash
     ) {
-        throw Error("Use a trusted HTTPS or loopback URL");
+        throw new GatewayError("invalid_media_url", "Use a trusted HTTPS or loopback URL");
     }
     const handle = await open(path, "r");
     let bytes: Buffer<ArrayBuffer>;
     try {
         const stat = await handle.stat();
         if (!stat.isFile() || stat.size > 25 * 1024 * 1024) {
-            throw Error("Select a regular file up to 25 MiB");
+            throw new GatewayError("invalid_file", "Select a regular file up to 25 MiB");
         }
-        bytes = await handle.readFile();
+        bytes = await handle.readFile({ signal });
     } finally {
         await handle.close();
     }
@@ -37,7 +41,7 @@ export async function uploadFile(url: string, token: string, path: string) {
         method: "POST",
         headers: { authorization: "Bearer " + token },
         body: form,
-        signal: AbortSignal.timeout(105000),
+        signal,
         redirect: "error",
     });
     const result = await r.json();
@@ -45,7 +49,8 @@ export async function uploadFile(url: string, token: string, path: string) {
     if (!r.ok || typeof id !== "string" || !/^file-[a-f0-9]{40}$/.test(id)) {
         const error = isRecord(result) && result["error"];
         const code = isRecord(error) && error["code"];
-        throw Error(
+        throw new GatewayError(
+            "upload_failed",
             "Media upload " +
                 r.status +
                 " " +
@@ -58,10 +63,10 @@ if (import.meta.main) {
     const url = process.env["MEDIA_BASE_URL"];
     const token = process.env["MEDIA_API_KEY"];
     if (Boolean(url) !== Boolean(token)) {
-        throw Error("Set MEDIA_BASE_URL and MEDIA_API_KEY together");
+        throw new GatewayError("invalid_media_config", "Set MEDIA_BASE_URL and MEDIA_API_KEY together");
     }
     if (!process.argv[2]) {
-        throw Error("Choose an audio or video file");
+        throw new GatewayError("invalid_file", "Choose an audio or video file");
     }
     const g = url && token ? { url, token } : await sharedGateway();
     for (const file of process.argv.slice(2)) {

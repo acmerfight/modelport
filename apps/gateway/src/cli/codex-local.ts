@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { executable } from "../config/executable.ts";
+import { GatewayError } from "../contracts/error.ts";
 import { writeCatalog } from "../provider/client-profiles.ts";
 import { sharedGateway } from "./shared.ts";
 
@@ -54,7 +55,7 @@ if (process.argv[2] === "install") {
     const prev = readFileSync(file, "utf8");
     if (!prev.includes(snippet)) {
         if (prev.includes("[model_providers.local_responses")) {
-            throw Error("Existing provider differs");
+            throw new GatewayError("existing_provider", "Existing provider differs");
         }
         copyFileSync(file, join(dir, "config.toml.before-local-" + Date.now()), constants.COPYFILE_EXCL);
         writeFileSync(file, snippet, { flag: "a" });
@@ -64,7 +65,10 @@ if (process.argv[2] === "install") {
     const next = options + writeCatalog(catalogPath, g.models);
     const old = existsSync(profile) ? readFileSync(profile, "utf8") : null;
     if (old !== null && old !== options && old !== next) {
-        throw Error("Preserving custom local-dsh profile. Add model_catalog_json manually.");
+        throw new GatewayError(
+            "custom_profile",
+            "Preserving custom local-dsh profile. Add model_catalog_json manually.",
+        );
     }
     if (old === options) {
         copyFileSync(profile, profile + ".before-catalog-" + Date.now(), constants.COPYFILE_EXCL);
@@ -119,11 +123,19 @@ if (process.argv[2] === "install") {
     const lines = createInterface({ input: proc.stdout });
     lines.on("line", (l) => {
         let a: {
-            error?: { code: string; message?: string };
-            id?: number;
-            method?: string;
-            result: { model: string; modelProvider: string; thread: { id: string } };
-            params: { item: { type: string; text: string }; turn: { status: string }; error?: { message?: string } };
+            readonly error?: { readonly code: string; readonly message?: string };
+            readonly id?: number;
+            readonly method?: string;
+            readonly result: {
+                readonly model: string;
+                readonly modelProvider: string;
+                readonly thread: { readonly id: string };
+            };
+            readonly params: {
+                readonly item: { readonly type: string; readonly text: string };
+                readonly turn: { readonly status: string };
+                readonly error?: { readonly message?: string };
+            };
         };
         try {
             a = JSON.parse(l);
@@ -192,8 +204,8 @@ if (process.argv[2] === "install") {
     await once(proc, "close");
     rmSync(dir, { recursive: true, force: true });
     if (!ok) {
-        throw Error("Live Codex verification failed");
+        throw new GatewayError("codex_verification_failed", "Live Codex verification failed");
     }
 } else {
-    throw Error("Choose install or verify");
+    throw new GatewayError("invalid_command", "Choose install or verify");
 }

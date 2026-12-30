@@ -206,8 +206,11 @@ export function messagesResponse(r: ResponseData, base: Base) {
 }
 export function messagesStream(base: Base) {
     let started = false;
-    const blocks = new Map<number | string, { index: number; content: string; type: string; closed: boolean }>();
-    function* add(key: number | string, content_block: { type: string; [k: string]: unknown }) {
+    const blocks = new Map<
+        number | string,
+        Draft<{ readonly index: number; readonly content: string; readonly type: string; readonly closed: boolean }>
+    >();
+    function* add(key: number | string, content_block: { readonly type: string; readonly [k: string]: unknown }) {
         if (blocks.has(key)) {
             return;
         }

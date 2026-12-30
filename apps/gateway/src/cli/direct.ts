@@ -1,3 +1,4 @@
+import { GatewayError } from "../contracts/error.ts";
 import { ask } from "../provider/session.ts";
 
 if (import.meta.main) {
@@ -8,7 +9,7 @@ if (import.meta.main) {
             .join(" ")
             .trim();
         if (!prompt) {
-            throw new Error('Usage: npm run direct -- [--ws] "question"');
+            throw new GatewayError("invalid_command", 'Usage: npm run direct -- [--ws] "question"');
         }
         const result = await ask(prompt, { transport, onText: (t) => process.stdout.write(t) });
         console.log();

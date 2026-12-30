@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { GatewayError } from "../contracts/error.ts";
 import { piProvider, piReadGuide, piReadTools } from "../provider/client-profiles.ts";
 import { sharedGateway } from "./shared.ts";
 
@@ -11,12 +12,12 @@ import { sharedGateway } from "./shared.ts";
 const base = fileURLToPath(new URL("../../.local/", import.meta.url));
 const bin = join(base, "pi-test/node_modules/.bin/pi");
 if (!existsSync(bin)) {
-    throw Error("Install the Pi package in .local/pi-test as documented in README.md");
+    throw new GatewayError("pi_missing", "Install the Pi package in .local/pi-test as documented in README.md");
 }
 const g = await sharedGateway();
 const spec = g.models.find((m) => m.id === "gpt-6.3-astra");
 if (!spec?.levels?.includes("low")) {
-    throw Error("Requested model is unavailable");
+    throw new GatewayError("invalid_model", "Requested model is unavailable");
 }
 const home = join(base, "pi-readonly");
 mkdirSync(home, { recursive: true, mode: 0o700 });

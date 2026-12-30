@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { GatewayError } from "../contracts/error.ts";
 import type { Model, Models } from "../contracts/wire.ts";
 
 // Profiles limited to this gateway. Never export cache identity, account or auth fields.
@@ -12,7 +13,7 @@ export function writeCatalog(path: string, models: Models) {
         rows.length !== allowed.size ||
         rows.some((m) => !m.context_window || !m.supported_reasoning_levels)
     ) {
-        throw Error("Incomplete Codex model catalog");
+        throw new GatewayError("incomplete_catalog", "Incomplete Codex model catalog");
     }
     const staging = path + "." + randomUUID();
     try {

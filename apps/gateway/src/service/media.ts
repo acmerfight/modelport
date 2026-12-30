@@ -17,8 +17,8 @@ type Source = { readonly id: string } | { readonly kind: string; readonly data: 
 type Decoded = {
     readonly audio: boolean;
     readonly seconds: number;
-    readonly frames: { readonly at: number; readonly jpeg: string }[];
-    readonly segments: { readonly text: string }[];
+    readonly frames: readonly { readonly at: number; readonly jpeg: string }[];
+    readonly segments: readonly { readonly text: string }[];
 };
 type Stored = { readonly result: Decoded; readonly bytes: number; readonly until: number; readonly user: string };
 
@@ -273,7 +273,9 @@ export function mediaStore({ decode = decodeMedia, now = Date.now, ttl = 15 * 60
         user: string,
         signal: AbortSignal,
         allow: () => Promise<void>,
-        record: { media?: { files: number; frames: number; segments: number } },
+        record: Draft<{
+            readonly media?: { readonly files: number; readonly frames: number; readonly segments: number };
+        }>,
     ) {
         let count = 0,
             total = 0;

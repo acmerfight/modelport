@@ -15,7 +15,6 @@ const email = z
 export const credentials = z.strictObject({
     name: z.union([email, z.literal("admin")]),
     password,
-    newPassword: password.optional(),
 });
 export const passwordChange = z.strictObject({ password, newPassword: password });
 export const enrollment = z
@@ -48,17 +47,19 @@ export const delivery = z.strictObject({
     base: z.url().optional(),
     api: z.boolean().optional(),
 });
-export const account = z.object({ name: nameSchema, admin: z.boolean(), email: email.nullable().optional() });
+export const account = z.discriminatedUnion("admin", [
+    z.object({ admin: z.literal(true), name: z.literal("admin"), email: z.null() }),
+    z.object({ admin: z.literal(false), name: nameSchema.refine((name) => name !== "admin"), email }),
+]);
+const identity = z.object({ name: nameSchema, email, created: z.number() });
 export const members = z.array(
-    z.object({
-        name: nameSchema,
-        email: email.nullable(),
-        active: z.boolean(),
-        pending: z.boolean().default(false),
-        retries: z.int().nonnegative().nullable().default(null),
-        created: z.number(),
-    }),
+    z.discriminatedUnion("access", [
+        identity.extend({ access: z.enum(["active", "disabled", "enabling"]) }),
+        identity.extend({ access: z.literal("disabling"), retries: z.int().nonnegative() }),
+    ]),
 );
+type Value<T> = T extends object ? { readonly [K in keyof T]: Value<T[K]> } : T;
+export type Member = Value<z.infer<typeof members>[number]>;
 export const usage = z.object({
     status: z.enum(["active", "expired", "exhausted"]),
     included_points: z.number().nonnegative(),
@@ -75,14 +76,14 @@ export const usage = z.object({
 const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/);
 export const models = z.array(modelId).max(128);
 export const effort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
-export type Effort = z.infer<typeof effort>;
+export type Effort = Value<z.infer<typeof effort>>;
 export const preference = z.strictObject({ model: modelId, reasoning_effort: effort.nullable().optional() });
-export type Preference = z.infer<typeof preference>;
+export type Preference = Value<z.infer<typeof preference>>;
 export const preferences = z.object({ model: modelId.optional(), efforts: z.record(modelId, effort).optional() });
-export type Preferences = z.infer<typeof preferences>;
+export type Preferences = Value<z.infer<typeof preferences>>;
 export const hostedTool = z.enum(["web_search", "image_generation"]);
 export const mode = z.enum(["auto", "search", "image", "chat"]);
-export type Mode = z.infer<typeof mode>;
+export type Mode = Value<z.infer<typeof mode>>;
 export const modelDetails = z
     .array(
         z.object({
@@ -95,16 +96,7 @@ export const modelDetails = z
         }),
     )
     .max(128);
-export type ModelDetails = z.infer<typeof modelDetails>[number];
-export const catalogResponse = modelDetails.or(
-    models.transform((ids) =>
-        ids.map((id) => ({
-            id,
-            reasoning_efforts: [],
-            default_effort: null,
-        })),
-    ),
-);
+export type ModelDetails = Value<z.infer<typeof modelDetails>[number]>;
 const label = z.strictObject({
     name: z
         .string()
@@ -126,6 +118,12 @@ const jpeg = z
             return false;
         }
     });
+export const attachmentLimit = 4;
+export const turnLimit = 100;
+export const generationMs = 600000;
+const cleanupMs = 30000;
+export const responseMs = generationMs + cleanupMs;
+export const claimMs = responseMs + cleanupMs;
 export const attachments = z
     .array(
         label.extend({ text: z.string().trim().max(48000), images: z.array(jpeg).max(8) }).refine((f) => {
@@ -141,19 +139,22 @@ export const attachments = z
             }
         }),
     )
-    .max(4)
+    .max(attachmentLimit)
     .refine(
         (list) =>
             list.flatMap((f) => f.images).length <= 10 &&
             list.reduce((n, f) => n + f.text.length, 0) <= 48000 &&
             JSON.stringify(list).length <= 5200000,
     );
-export type Attachment = z.infer<typeof attachments>[number];
-export const labels = z.array(label).max(4);
+export type Attachment = Value<z.infer<typeof attachments>[number]>;
+export const labels = z.array(label).max(attachmentLimit);
 export const messageLimit = 12000;
 export const cancellation = z.strictObject({
     id: z.uuid(),
-    revision: z.int().min(0).max(99),
+    revision: z
+        .int()
+        .min(0)
+        .max(turnLimit - 1),
     request_id: z.uuid(),
 });
 export const entry = cancellation.omit({ request_id: true }).extend({
@@ -178,7 +179,7 @@ export const citation = z.object({
     title: z.string().max(240),
 });
 export const sources = z.array(citation).max(16);
-export type Source = z.infer<typeof citation>;
+export type Source = Value<z.infer<typeof citation>>;
 const output = z.object({ sources: sources.optional(), image: z.uuid().optional() });
 export const history = z.array(
     output.extend({
@@ -195,8 +196,8 @@ export const event = z.discriminatedUnion("type", [
     output.extend({ type: z.literal("done") }),
     z.object({ type: z.literal("error"), code: z.string() }),
 ]);
-export type Account = z.infer<typeof account>;
-export type Usage = z.infer<typeof usage>;
-export type Edit = z.infer<typeof edit>;
-export type Turn = z.infer<typeof history>[number];
-export type EventData = z.infer<typeof event>;
+export type Account = Value<z.infer<typeof account>>;
+export type Usage = Value<z.infer<typeof usage>>;
+export type Edit = Value<z.infer<typeof edit>>;
+export type Turn = Value<z.infer<typeof history>[number]>;
+export type EventData = Value<z.infer<typeof event>>;

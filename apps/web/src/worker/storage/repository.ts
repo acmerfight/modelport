@@ -1,31 +1,34 @@
 import { z } from "zod";
-import { history, labels, preferences, sources, threads } from "../../shared/contracts/api.ts";
+import {
+    account,
+    claimMs,
+    history,
+    labels,
+    members,
+    preferences,
+    sources,
+    threads,
+} from "../../shared/contracts/api.ts";
 import { conversationTitle } from "../../shared/locale/zh.ts";
 import type { Actor, Store } from "../contracts/ports.ts";
 
 type Value = string | number;
 type Statement = {
-    readonly bind: (...args: Value[]) => Statement;
     readonly first: () => Promise<unknown>;
-    readonly all: () => Promise<{ readonly results: unknown[] }>;
+    readonly all: () => Promise<{ readonly results: readonly unknown[] }>;
     readonly run: () => Promise<{ readonly meta: { readonly changes: number } }>;
 };
-export type Database = { readonly prepare: (sql: string) => Statement };
+export type Database<S extends Statement = Statement> = {
+    readonly prepare: (sql: string) => Statement & { readonly bind: (...args: readonly Value[]) => S };
+    readonly batch: (statements: readonly S[]) => Promise<readonly { readonly meta: { readonly changes: number } }[]>;
+};
 const row = z.object({ name: z.string(), email: z.string().nullable(), version: z.number() });
 const summary = threads.element.extend({ file: z.string().nullable() });
-const login = row.extend({ password: z.string(), temporary_until: z.number().nullable() });
-const member = z.object({
-    name: z.string(),
-    email: z.string().nullable(),
-    created: z.number(),
-    active: z.number(),
-    pending: z.number(),
-    retries: z.int().nonnegative().nullable(),
-});
+const login = row.extend({ password: z.string() });
 const live = `EXISTS(SELECT 1 FROM sessions s LEFT JOIN members u ON u.name=s.name
-WHERE s.token=? AND s.name=? AND s.expires>? AND (s.name='admin' OR (u.email IS NOT NULL AND u.active=1 AND u.version=s.version)))`;
+WHERE s.token=? AND s.name=? AND s.expires>? AND (s.name='admin' OR (u.email IS NOT NULL AND u.access='active' AND u.version=s.version)))`;
 const auth = (a: Actor) => [a.token, a.name, Date.now()];
-export function repository(db: Database): Store {
+export function repository<S extends Statement>(db: Database<S>): Store {
     const stmt = (sql: string, ...args: Value[]) => db.prepare(sql).bind(...args);
     const changed = async (s: Statement) => (await s.run()).meta.changes > 0;
     return {
@@ -43,7 +46,7 @@ export function repository(db: Database): Store {
         },
         async allowsAccess(name, digest) {
             return !!(await stmt(
-                "SELECT 1 FROM members WHERE name=? AND digest=? AND active=1 AND access_pending=0",
+                "SELECT 1 FROM members WHERE name=? AND digest=? AND access='active'",
                 name,
                 digest,
             ).first());
@@ -53,7 +56,7 @@ export function repository(db: Database): Store {
                 .nullable()
                 .parse(
                     await stmt(
-                        "SELECT name,email,password,temporary_until,version FROM members WHERE email=? AND active=1",
+                        "SELECT name,email,password,version FROM members WHERE email=? AND access='active'",
                         name,
                     ).first(),
                 );
@@ -61,12 +64,12 @@ export function repository(db: Database): Store {
         replacePassword(user, password, actor) {
             return changed(
                 stmt(
-                    `UPDATE members SET password=?,temporary_until=NULL,version=version+1
-                 WHERE name=? AND version=? AND active=1 AND ${actor ? live : "temporary_until>?"}`,
+                    `UPDATE members SET password=?,version=version+1
+                 WHERE name=? AND version=? AND access='active' AND ${live}`,
                     password,
                     user.name,
                     user.version,
-                    ...(actor ? auth(actor) : [Date.now()]),
+                    ...auth(actor),
                 ),
             );
         },
@@ -74,7 +77,7 @@ export function repository(db: Database): Store {
             const admin = user.name === "admin";
             return changed(
                 stmt(
-                    `INSERT INTO sessions SELECT ?,?,?,?,? WHERE ?=1 OR EXISTS(SELECT 1 FROM members WHERE name=? AND version=? AND active=1)`,
+                    `INSERT INTO sessions SELECT ?,?,?,?,? WHERE ?=1 OR EXISTS(SELECT 1 FROM members WHERE name=? AND version=? AND access='active')`,
                     token,
                     user.name,
                     user.version,
@@ -91,28 +94,25 @@ export function repository(db: Database): Store {
                 .nullable()
                 .parse(
                     await stmt(
-                        `SELECT s.name,s.version,u.email FROM sessions s LEFT JOIN members u ON u.name=s.name WHERE s.token=? AND s.expires>? AND ((s.name='admin' AND s.stamp=?) OR (u.email IS NOT NULL AND u.active=1 AND u.version=s.version))`,
+                        `SELECT s.name,s.version,u.email FROM sessions s LEFT JOIN members u ON u.name=s.name WHERE s.token=? AND s.expires>? AND ((s.name='admin' AND s.stamp=?) OR (u.email IS NOT NULL AND u.access='active' AND u.version=s.version))`,
                         token,
                         Date.now(),
                         stamp,
                     ).first(),
                 );
-            return found ? { ...found, token, admin: found.name === "admin" } : null;
+            return found
+                ? { ...account.parse({ ...found, admin: found.name === "admin" }), token, version: found.version }
+                : null;
         },
         async close(token) {
             await stmt("DELETE FROM sessions WHERE token=?", token).run();
         },
         async members(a) {
             const data = await stmt(
-                `SELECT name,email,active,created,access_pending AS pending,
-                 CASE WHEN access_pending=1 AND disable_retry_at IS NOT NULL THEN disable_attempts END AS retries
-                 FROM members WHERE email IS NOT NULL AND ${live} ORDER BY created DESC`,
+                `SELECT name,email,created,access,retries FROM members WHERE email IS NOT NULL AND ${live} ORDER BY created DESC`,
                 ...auth(a),
             ).all();
-            return member
-                .array()
-                .parse(data.results)
-                .map((m) => ({ ...m, active: m.active === 1, pending: m.pending === 1 }));
+            return members.parse(data.results);
         },
         add(a, name, email, password, secret) {
             return changed(
@@ -131,7 +131,7 @@ export function repository(db: Database): Store {
         reset(a, name, password) {
             return changed(
                 stmt(
-                    `UPDATE members SET password=?,temporary_until=NULL,version=version+1 WHERE name=? AND active=1 AND ${live}`,
+                    `UPDATE members SET password=?,version=version+1 WHERE name=? AND access='active' AND ${live}`,
                     password,
                     name,
                     ...auth(a),
@@ -141,9 +141,10 @@ export function repository(db: Database): Store {
         async beginAccess(a, name, enable) {
             // 网关结果尚未确认时，先使旧会话失效，并阻止重新登录。
             const data = await stmt(
-                `UPDATE members SET active=0,access_pending=1,version=version+1,
-                 disable_retry_at=NULLIF(?,0),disable_attempts=0
-                 WHERE name=? AND (?=0 OR (active=0 AND access_pending=0)) AND ${live} RETURNING version,cipher`,
+                `UPDATE members SET access=?,version=version+1,
+                 retry_at=NULLIF(?,0),retries=0
+                 WHERE name=? AND (?=0 OR access='disabled') AND ${live} RETURNING version,cipher`,
+                enable ? "enabling" : "disabling",
                 enable ? 0 : Date.now() + 60000,
                 name,
                 Number(enable),
@@ -154,10 +155,11 @@ export function repository(db: Database): Store {
         finishAccess(a, name, version, enable) {
             return changed(
                 stmt(
-                    `UPDATE members SET active=?,access_pending=0,disable_retry_at=NULL,disable_attempts=0 WHERE name=? AND version=? AND access_pending=1 AND ${live}`,
-                    Number(enable),
+                    `UPDATE members SET access=?,retry_at=NULL,retries=0 WHERE name=? AND version=? AND access=? AND ${live}`,
+                    enable ? "active" : "disabled",
                     name,
                     version,
+                    enable ? "enabling" : "disabling",
                     ...auth(a),
                 ),
             );
@@ -165,11 +167,11 @@ export function repository(db: Database): Store {
         async claimSuspensions(at) {
             // 在同一条语句中取出任务并安排下次重试，定时任务中断也不会丢失停用请求。
             const data = await stmt(
-                `UPDATE members SET disable_attempts=disable_attempts+1,
-                 disable_retry_at=?+CASE disable_attempts WHEN 0 THEN 120000 WHEN 1 THEN 300000 ELSE 900000 END
+                `UPDATE members SET retries=retries+1,
+                 retry_at=?+CASE retries WHEN 0 THEN 120000 WHEN 1 THEN 300000 ELSE 900000 END
                  WHERE name IN (SELECT name FROM members
-                   WHERE disable_retry_at<=? AND active=0 AND access_pending=1
-                   ORDER BY disable_retry_at LIMIT 4)
+                   WHERE retry_at<=? AND access='disabling'
+                   ORDER BY retry_at LIMIT 4)
                  RETURNING name,version,cipher`,
                 at,
                 at,
@@ -186,15 +188,15 @@ export function repository(db: Database): Store {
         },
         async confirmSuspension(name, version) {
             await stmt(
-                `UPDATE members SET access_pending=0,disable_retry_at=NULL,disable_attempts=0
-                 WHERE name=? AND version=? AND active=0 AND access_pending=1 AND disable_retry_at IS NOT NULL`,
+                `UPDATE members SET access='disabled',retry_at=NULL,retries=0
+                 WHERE name=? AND version=? AND access='disabling'`,
                 name,
                 version,
             ).run();
         },
         async binding(a, name) {
             const data = await stmt(
-                `SELECT cipher FROM members WHERE name=? AND active=1 AND ${live}`,
+                `SELECT cipher FROM members WHERE name=? AND access='active' AND ${live}`,
                 name,
                 ...auth(a),
             ).first();
@@ -202,27 +204,42 @@ export function repository(db: Database): Store {
         },
         async preferences(a) {
             const data = await stmt(
-                `SELECT preferences FROM members WHERE name=? AND ${live}`,
+                `SELECT m.model, (SELECT json_group_object(e.model,e.effort) FROM model_efforts e WHERE e.owner=m.owner) AS efforts
+               FROM model_selection m WHERE owner=? AND ${live}`,
                 a.name,
                 ...auth(a),
             ).first();
-            const value = z.object({ preferences: z.string() }).nullable().parse(data);
-            return value ? preferences.catch({}).parse(JSON.parse(value.preferences)) : {};
+            if (!data) {
+                return {};
+            }
+            const record = z.object({ model: z.string(), efforts: z.string() }).parse(data);
+            return preferences.parse({ model: record.model, efforts: JSON.parse(record.efforts) });
         },
-        prefer(a, { model, reasoning_effort }) {
-            // 只合并被修改的档位，避免多个标签页覆盖其他模型的选择。
-            const patch = {
+        async prefer(a, { model, reasoning_effort: effort }) {
+            const selection = stmt(
+                `INSERT INTO model_selection(owner,model) SELECT ?,? WHERE ${live}
+               ON CONFLICT(owner) DO UPDATE SET model=excluded.model`,
+                a.name,
                 model,
-                efforts: reasoning_effort === undefined ? undefined : { [model]: reasoning_effort },
-            };
-            return changed(
-                stmt(
-                    `UPDATE members SET preferences=json_patch(preferences,?) WHERE name=? AND ${live}`,
-                    JSON.stringify(patch),
-                    a.name,
-                    ...auth(a),
-                ),
+                ...auth(a),
             );
+            if (effort === undefined) {
+                return changed(selection);
+            }
+            // D1 批次保证选中的模型和当前模型的推理档位一起生效。
+            const level =
+                effort === null
+                    ? stmt(`DELETE FROM model_efforts WHERE owner=? AND model=? AND ${live}`, a.name, model, ...auth(a))
+                    : stmt(
+                          `INSERT INTO model_efforts(owner,model,effort) SELECT ?,?,? WHERE ${live}
+                 ON CONFLICT(owner,model) DO UPDATE SET effort=excluded.effort`,
+                          a.name,
+                          model,
+                          effort,
+                          ...auth(a),
+                      );
+            const [result] = await db.batch([selection, level]);
+            return result?.meta.changes === 1;
         },
         async threads(a, keyword) {
             // 在分组后筛选，匹配追问时仍保留首轮标题和最后更新时间。
@@ -274,15 +291,14 @@ export function repository(db: Database): Store {
         },
         claim(a, t) {
             const now = Date.now();
-            // 旧版本没有记录占用会话，仍按原超时时间回收。
             return changed(
                 stmt(
                     `INSERT INTO turns(owner,chat,seq,attempt,started,question,pending_session,pending_request)
  SELECT ?,?,?,?,?,?,?,? WHERE ${live} AND (SELECT count(*) FROM turns WHERE owner=? AND chat=? AND answer IS NOT NULL)=?
  ON CONFLICT(owner,chat,seq) DO UPDATE SET attempt=excluded.attempt,started=excluded.started,question=excluded.question,
  pending_session=excluded.pending_session,pending_request=excluded.pending_request
- WHERE turns.answer IS NULL AND (turns.started<? OR (turns.pending_session IS NOT NULL AND NOT EXISTS(
- SELECT 1 FROM sessions WHERE token=turns.pending_session AND name=turns.owner AND version=? AND expires>?)))`,
+ WHERE turns.answer IS NULL AND (turns.started<? OR NOT EXISTS(
+ SELECT 1 FROM sessions WHERE token=turns.pending_session AND name=turns.owner AND version=? AND expires>?))`,
                     a.name,
                     t.id,
                     t.revision,
@@ -295,7 +311,7 @@ export function repository(db: Database): Store {
                     a.name,
                     t.id,
                     t.revision,
-                    now - 660000,
+                    now - claimMs,
                     a.version,
                     now,
                 ),
@@ -353,7 +369,7 @@ export function repository(db: Database): Store {
         async clean() {
             await stmt("DELETE FROM sessions WHERE expires<=?", Date.now()).run();
             await stmt("DELETE FROM attempts WHERE until_ms<=?", Date.now()).run();
-            await stmt("DELETE FROM turns WHERE answer IS NULL AND started<?", Date.now() - 660000).run();
+            await stmt("DELETE FROM turns WHERE answer IS NULL AND started<?", Date.now() - claimMs).run();
         },
     };
 }

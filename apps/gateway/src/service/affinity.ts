@@ -65,14 +65,17 @@ export function affinity(
 
 export function stabilizePrefix(request: Draft<Upstream>) {
     const thread = request.body.prompt_cache_key;
-    for (const [index, item] of request.body.input.slice(0, 2).entries()) {
+    request.body.input = request.body.input.map((item, index) => {
+        if (index > 1) {
+            return item;
+        }
         // Hosted tools require typed IDs. Leave synthetic IDs to the provider.
         if (request.body.tools?.length) {
-            delete item.id;
-        } else {
-            item.id = scopedId(thread, index, item.type, item.tools ?? item.content);
+            const { id: _id, ...rest } = item;
+            return rest;
         }
-    }
+        return { ...item, id: scopedId(thread, index, item.type, item.tools ?? item.content) };
+    });
     const meta = JSON.parse(request.headers["x-codex-turn-metadata"]);
     meta.context_window_id = scopedId(thread, "window");
     const value = JSON.stringify(meta);
@@ -137,7 +140,10 @@ function prefixAnchor(body: Body, separateSummary: boolean) {
 
 // Keep real threads and all turn/request IDs independent. The provider uses
 // session-id for cache routing; no prior messages are inferred from this key.
-export function applyCachePartition(request: Draft<Upstream>, key: { id: string; automatic?: boolean }) {
+export function applyCachePartition(
+    request: Draft<Upstream>,
+    key: { readonly id: string; readonly automatic?: boolean },
+) {
     if (!key.automatic) {
         return;
     }

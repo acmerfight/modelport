@@ -6,18 +6,19 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localRequire as require } from "../config/dependencies.ts";
+import { GatewayError } from "../contracts/error.ts";
 import { dshPatch } from "../provider/models.ts";
 import { sharedGateway } from "./shared.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const entry = require.resolve("@deepseek-ai/dsh/lib/bin.js");
 if (!existsSync(entry)) {
-    throw new Error("Install DSH first using the command in README.md");
+    throw new GatewayError("dsh_missing", "Install DSH first using the command in README.md");
 }
 const node = process.execPath;
 const mode = process.argv[2] ?? "web";
 if (!["web", "headless", "verify"].includes(mode)) {
-    throw Error("Use web, headless or verify");
+    throw new GatewayError("invalid_command", "Use web, headless or verify");
 }
 const verify = mode === "verify";
 const dir = mkdtempSync(join(tmpdir(), "dsh-local-"));
@@ -57,7 +58,7 @@ try {
     const profile = verify ? "headless" : mode;
     if (mode === "web") {
         if (args.some((a) => a === "--host" || a.startsWith("--host="))) {
-            throw Error("DSH web is restricted to localhost");
+            throw new GatewayError("invalid_listen_address", "DSH web is restricted to localhost");
         }
         args = ["--host", "127.0.0.1", ...args];
     }
@@ -107,17 +108,17 @@ try {
                   : /tool/i.test(hint)
                     ? "tool failure"
                     : reason;
-            throw new Error("DSH check stopped (" + issue + ", exit " + code + ")");
+            throw new GatewayError("dsh_failed", "DSH check stopped (" + issue + ", exit " + code + ")");
         }
         const reads = events.filter((e) => e.type === "tool_call" && e.tool === "read");
         if (reads.some((e) => e.input?.file_path !== "ticket.txt" && e.input?.file_path !== "./ticket.txt")) {
-            throw new Error("DSH read path did not match the requested file");
+            throw new GatewayError("unexpected_file", "DSH read path did not match the requested file");
         }
         if (events.some((e) => e.type === "tool_result" && e.status === "error")) {
-            throw new Error("DSH tool execution failed");
+            throw new GatewayError("tool_failed", "DSH tool execution failed");
         }
         if (final.text.trim() !== expected || !final.sessionId) {
-            throw new Error("DSH ticket verification failed");
+            throw new GatewayError("ticket_failed", "DSH ticket verification failed");
         }
         return {
             id: final.sessionId,
@@ -128,11 +129,11 @@ try {
     const first = await run(args);
     if (verify) {
         if (!first) {
-            throw Error("Missing DSH result");
+            throw new GatewayError("no_result", "Missing DSH result");
         }
         const sessionId = first.id;
         if (!first.tools || !first.results) {
-            throw Error("No tool round trip found");
+            throw new GatewayError("tool_failed", "No tool round trip found");
         }
         console.log("PASS DSH read-only tool call, matched random file content");
         rmSync(join(work, "ticket.txt"));
@@ -144,7 +145,7 @@ try {
             "Repeat exactly the ticket value from the previous turn. Do not call tools.",
         ]);
         if (!second || second.id !== sessionId || second.tools) {
-            throw new Error("DSH resume failed");
+            throw new GatewayError("resume_failed", "DSH resume failed");
         }
         console.log("PASS DSH restarted, resumed same session and recovered ticket without file or tool");
     }

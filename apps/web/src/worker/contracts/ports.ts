@@ -4,6 +4,7 @@ import type {
     Attachment,
     Effort,
     EventData,
+    Member,
     Mode,
     ModelDetails,
     Preference,
@@ -18,7 +19,6 @@ type Login = {
     readonly version: number;
     readonly password: string;
     readonly email: string | null;
-    readonly temporary_until: number | null;
 };
 export type Actor = Account & { readonly token: string; readonly version: number };
 type Secret = { readonly cipher: string; readonly digest: string };
@@ -29,26 +29,17 @@ type Attempt = {
     readonly unique: string;
     readonly requestId: string;
 };
-export type Result = { readonly sources: Source[]; readonly jpeg?: string };
+export type Result = { readonly sources: readonly Source[]; readonly jpeg?: string };
 export type Progress = Extract<EventData, { readonly type: "text" | "status" }>;
 export type Store = {
     readonly limit: (scope: string, max: number) => Promise<boolean>;
     readonly allowsAccess: (name: string, digest: string) => Promise<boolean>;
     readonly login: (email: string) => Promise<Login | null>;
-    readonly replacePassword: (user: Login, password: string, actor?: Actor) => Promise<boolean>;
+    readonly replacePassword: (user: Login, password: string, actor: Actor) => Promise<boolean>;
     readonly open: (login: Login, token: string, stamp: string) => Promise<boolean>;
     readonly auth: (token: string, stamp: string) => Promise<Actor | null>;
     readonly close: (token: string) => Promise<void>;
-    readonly members: (actor: Actor) => Promise<
-        {
-            readonly name: string;
-            readonly email: string | null;
-            readonly active: boolean;
-            readonly pending: boolean;
-            readonly retries: number | null;
-            readonly created: number;
-        }[]
-    >;
+    readonly members: (actor: Actor) => Promise<readonly Member[]>;
     readonly add: (actor: Actor, name: string, email: string, password: string, secret: Secret) => Promise<boolean>;
     readonly reset: (actor: Actor, name: string, password: string) => Promise<boolean>;
     readonly beginAccess: (
@@ -67,8 +58,8 @@ export type Store = {
     readonly threads: (
         actor: Actor,
         keyword?: string,
-    ) => Promise<{ readonly id: string; readonly title: string; readonly updated: number }[]>;
-    readonly turns: (actor: Actor, id: string) => Promise<Turn[]>;
+    ) => Promise<readonly { readonly id: string; readonly title: string; readonly updated: number }[]>;
+    readonly turns: (actor: Actor, id: string) => Promise<readonly Turn[]>;
     readonly remove: (actor: Actor, id: string) => Promise<boolean>;
     readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
     readonly pending: (actor: Actor, input: Attempt) => Promise<boolean>;
@@ -78,7 +69,7 @@ export type Store = {
         input: Attempt,
         answer: string,
         model: string,
-        files: Attachment[],
+        files: readonly Attachment[],
         result: Result,
     ) => Promise<boolean>;
     readonly release: (input: Attempt) => Promise<void>;
@@ -89,13 +80,13 @@ export type Provider = {
     readonly base: string;
     readonly manage: (command: MemberCommand, signal: AbortSignal) => Promise<MemberGrant>;
     readonly usage: (key: string, signal: AbortSignal) => Promise<Usage>;
-    readonly models: (key: string, signal: AbortSignal) => Promise<string[]>;
-    readonly capabilities: (key: string, signal: AbortSignal) => Promise<ModelDetails[]>;
+    readonly models: (key: string, signal: AbortSignal) => Promise<readonly string[]>;
+    readonly capabilities: (key: string, signal: AbortSignal) => Promise<readonly ModelDetails[]>;
     readonly send: (
         key: string,
         model: string,
-        files: Attachment[],
-        turns: Turn[],
+        files: readonly Attachment[],
+        turns: readonly Turn[],
         question: string,
         signal: AbortSignal,
         options: {

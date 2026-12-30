@@ -4,30 +4,48 @@ import { zh } from "../../shared/locale/zh.ts";
 import { hasCode, notice, read, request } from "../services/api.ts";
 import { type Admin, createAdmin } from "./admin.ts";
 import { type Chat, createChat } from "./chat.ts";
+import { snapshot } from "./state.ts";
 
 type Screen =
     | { readonly kind: "checking" }
     | { readonly kind: "login"; readonly message: string }
-    | { readonly kind: "admin"; readonly user: Account; readonly workspace: Admin }
-    | { readonly kind: "chat"; readonly user: Account; readonly workspace: Chat };
-type State = {
-    readonly screen: Screen;
-    readonly error: string;
-    readonly submitting: boolean;
-    readonly loginError: string;
-    readonly passwordError: string;
-    readonly logoutError: string;
-};
-const initial = { error: "", submitting: false, loginError: "", passwordError: "", logoutError: "" };
+    | { readonly kind: "admin"; readonly user: Extract<Account, { readonly admin: true }>; readonly workspace: Admin }
+    | { readonly kind: "chat"; readonly user: Extract<Account, { readonly admin: false }>; readonly workspace: Chat };
+type Operation = "login" | "password" | "logout";
+type Command =
+    | { readonly kind: "idle" }
+    | { readonly kind: "running"; readonly operation: Operation; readonly controller: AbortController }
+    | { readonly kind: "failed"; readonly operation: Operation; readonly message: string };
+type State = { readonly screen: Screen; readonly error: string; readonly command: Command };
+const initial = { error: "", command: { kind: "idle" } } as const;
+export function sessionView({ screen, error, command }: State) {
+    const failure = (op: Operation) => (command.kind === "failed" && command.operation === op ? command.message : "");
+    return {
+        screen,
+        error,
+        submitting: command.kind === "running",
+        loginError: failure("login"),
+        passwordError: failure("password"),
+        logoutError: failure("logout"),
+    };
+}
 export function createSession() {
     const state = createStore<State>(() => ({ ...initial, screen: { kind: "checking" } }));
     const { getState: get, setState: set } = state;
     let pending: AbortController | undefined;
-    let mutation: AbortController | undefined;
+    function dismiss(operation: Operation) {
+        const { command } = get();
+        if (command.kind === "failed" && command.operation === operation) {
+            set({ command: { kind: "idle" } });
+        }
+    }
     let channel: BroadcastChannel | undefined;
     function clear() {
         pending?.abort();
-        mutation?.abort();
+        const { command } = get();
+        if (command.kind === "running") {
+            command.controller.abort();
+        }
         const { screen } = get();
         if ("workspace" in screen) {
             screen.workspace.stop();
@@ -56,17 +74,16 @@ export function createSession() {
         }
     }
     async function login(form: FormData) {
-        if (get().submitting) {
+        if (get().screen.kind !== "login" || get().command.kind === "running") {
             return;
         }
         const input = credentials.safeParse(Object.fromEntries(form));
         if (!input.success) {
-            set({ loginError: zh.checkCredentials });
+            set({ command: { kind: "failed", operation: "login", message: zh.checkCredentials } });
             return;
         }
         const c = new AbortController();
-        mutation = c;
-        set({ submitting: true, loginError: "" });
+        set({ command: { kind: "running", operation: "login", controller: c } });
         try {
             const user = await read("", "/login", account, c.signal, input.data);
             if (!c.signal.aborted) {
@@ -75,22 +92,22 @@ export function createSession() {
             }
         } catch (e) {
             if (!c.signal.aborted) {
-                set({ submitting: false, loginError: notice(e) });
+                set({ command: { kind: "failed", operation: "login", message: notice(e) } });
             }
         }
     }
     async function change(form?: FormData) {
-        const { screen, submitting } = get();
-        if (!("user" in screen) || submitting) {
+        const { screen, command } = get();
+        const operation = form ? "password" : "logout";
+        if (!("user" in screen) || command.kind === "running") {
             return;
         }
         if (form && form.get("newPassword") !== form.get("confirm")) {
-            set({ passwordError: zh.mismatch });
+            set({ command: { kind: "failed", operation, message: zh.mismatch } });
             return;
         }
         const c = new AbortController();
-        mutation = c;
-        set({ submitting: true });
+        set({ command: { kind: "running", operation, controller: c } });
         try {
             const body = form ? { password: form.get("password"), newPassword: form.get("newPassword") } : {};
             await request(screen.user.name, form ? "/password" : "/logout", body, c.signal);
@@ -100,10 +117,7 @@ export function createSession() {
             }
         } catch (error) {
             if (!c.signal.aborted) {
-                set({
-                    submitting: false,
-                    ...(form ? { passwordError: notice(error) } : { logoutError: notice(error) }),
-                });
+                set({ command: { kind: "failed", operation, message: notice(error) } });
             }
         }
     }
@@ -172,16 +186,16 @@ export function createSession() {
         };
     }
     return {
-        state,
+        state: snapshot(state),
         start,
         current: () => void current(),
         login: (form: FormData) => void login(form),
         password: (form: FormData) => void change(form),
         logout: () => void change(),
-        clearLogin: () => set({ loginError: "" }),
-        clearPassword: () => set({ passwordError: "" }),
+        clearLogin: () => dismiss("login"),
+        clearPassword: () => dismiss("password"),
     };
 }
 export type Session = ReturnType<typeof createSession>;
 export type Profile = Pick<Session, "password" | "logout" | "clearPassword"> &
-    Pick<State, "submitting" | "passwordError" | "logoutError">;
+    Pick<ReturnType<typeof sessionView>, "submitting" | "passwordError" | "logoutError">;

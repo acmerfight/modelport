@@ -1,234 +1,137 @@
 import type { z } from "zod";
 import { createStore } from "zustand/vanilla";
-import { delivery, type Edit, enrollment, keyStatus, members } from "../../shared/contracts/api.ts";
+import { delivery, enrollment, type Member } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
-import { hasCode, notice, read, request } from "../services/api.ts";
-import { createBalance } from "./balance.ts";
+import { hasCode, notice, request } from "../services/api.ts";
+import { createDirectory, type Directory } from "./directory.ts";
+import { accessView, confirmation, type MemberAction, memberChange } from "./member-actions.ts";
+import { snapshot } from "./state.ts";
 
-type Person = z.infer<typeof members>[number];
-export type Receipt = z.infer<typeof delivery>;
-type KeyInfo = { readonly issued: boolean | undefined; readonly error: string };
-type Feedback =
-    | { readonly kind: "error"; readonly message: string; readonly pending: boolean }
-    | { readonly kind: "success"; readonly message: string };
-export type AdminState = {
-    readonly users: Person[] | undefined;
-    readonly listError: string;
-    readonly feedback: Feedback | undefined;
-    readonly receipt: Receipt | undefined;
-    readonly busy: boolean;
-    readonly link: boolean;
-    readonly verifiedEmail: string | undefined;
-    readonly balances: ReadonlyMap<string, ReturnType<typeof createBalance>>;
-    readonly keys: ReadonlyMap<string, KeyInfo>;
-};
+export type Receipt = Readonly<z.infer<typeof delivery>>;
+type Submission =
+    | { readonly kind: "idle" | "submitting" }
+    | { readonly kind: "error"; readonly message: string; readonly pendingMember: string | undefined }
+    | { readonly kind: "success"; readonly message: string; readonly receipt: Receipt | undefined };
+type Invite = { readonly mode: "open" | "link"; readonly verifiedEmail: string | undefined };
+type AdminState = { readonly submission: Submission; readonly invite: Invite };
+const empty: Invite = { mode: "open", verifiedEmail: undefined };
+
+function invitation(data: FormData, invite: Invite) {
+    const email = data.get("email");
+    const link = invite.mode === "link";
+    return enrollment.safeParse({
+        email,
+        verified: data.has("verified") && email === invite.verifiedEmail,
+        api: data.has("api"),
+        link,
+        ...(link ? {} : { points: Number(data.get("points")) }),
+    });
+}
 export function createAdmin(name: string) {
-    const state = createStore<AdminState>(() => ({
-        users: undefined,
-        listError: "",
-        feedback: undefined,
-        receipt: undefined,
-        busy: false,
-        link: false,
-        verifiedEmail: undefined,
-        balances: new Map(),
-        keys: new Map(),
-    }));
+    const state = createStore<AdminState>(() => ({ submission: { kind: "idle" }, invite: empty }));
     const { getState: get, setState: set } = state;
     const lifetime = new AbortController();
-    const queries = new Map<string, AbortController>();
-    let current: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    function clearDetails() {
-        for (const balance of get().balances.values()) {
-            balance.stop();
+    const { signal } = lifetime;
+    const directory = createDirectory(name, (users) => {
+        const { submission } = get();
+        if (
+            submission.kind === "error" &&
+            submission.pendingMember &&
+            users.some((user) => user.email === submission.pendingMember && user.access === "disabled")
+        ) {
+            set({ submission: { kind: "idle" } });
         }
-        for (const query of queries.values()) {
-            query.abort();
-        }
-        queries.clear();
-    }
-    function stop() {
-        lifetime.abort();
-        clearTimeout(timer);
-        current?.abort();
-        clearDetails();
-    }
-    async function load() {
-        current?.abort();
-        clearTimeout(timer);
-        const c = new AbortController();
-        current = c;
-        set({ listError: "" });
-        try {
-            const users = await read(name, "/members", members, c.signal);
-            if (c.signal.aborted) {
-                return;
-            }
-            const { feedback } = get();
-            const resolved = feedback?.kind === "error" && feedback.pending && !users.some((row) => row.pending);
-            clearDetails();
-            set({ users, feedback: resolved ? undefined : feedback, balances: new Map(), keys: new Map() });
-            if (users.some((row) => row.pending && row.retries !== null)) {
-                timer = setTimeout(() => void load(), 60000);
-            }
-        } catch (error) {
-            if (!c.signal.aborted) {
-                clearDetails();
-                set({ users: undefined, listError: notice(error), balances: new Map(), keys: new Map() });
-            }
-        }
-    }
-    function toggleBalance(member: string) {
-        const balances = new Map(get().balances);
-        const current = balances.get(member);
-        if (current) {
-            current.stop();
-            balances.delete(member);
-        } else {
-            const item = createBalance(name, "/members/" + member + "/usage");
-            balances.set(member, item);
-            item.reload();
-        }
-        set({ balances });
-    }
-    async function toggleKey(member: string) {
-        const keys = new Map(get().keys);
-        if (keys.delete(member)) {
-            queries.get(member)?.abort();
-            queries.delete(member);
-            set({ keys });
-            return;
-        }
-        const c = new AbortController();
-        queries.set(member, c);
-        set({ keys: keys.set(member, { issued: undefined, error: "" }) });
-        try {
-            const result = await read(name, "/members/" + member + "/key", keyStatus, c.signal);
-            if (!c.signal.aborted) {
-                set({ keys: new Map(get().keys).set(member, { issued: result.api, error: "" }) });
-            }
-        } catch (e) {
-            if (!c.signal.aborted) {
-                set({ keys: new Map(get().keys).set(member, { issued: undefined, error: notice(e) }) });
-            }
-        }
-    }
+    });
     async function submit(path: string, change: object, email: string, success: string, created?: () => void) {
-        if (get().busy) {
+        if (signal.aborted || get().submission.kind === "submitting") {
             return;
         }
-        set({ busy: true, feedback: undefined });
-        const { signal } = lifetime;
+        set({ submission: { kind: "submitting" } });
         try {
             const response = await request(name, path, change, signal);
             const result = response.status === 204 ? undefined : delivery.parse(await response.json());
             if (signal.aborted) {
                 return;
             }
-            if (result?.key || result?.password) {
-                set({ receipt: { ...result, email } });
-            }
-            set({ feedback: { kind: "success", message: email + " " + success } });
-            if (created) {
-                set({ verifiedEmail: undefined, link: false });
-                created();
-            }
-            void load();
+            const receipt = result?.key || result?.password ? { ...result, email } : undefined;
+            set({
+                submission: { kind: "success", message: email + " " + success, receipt },
+                ...(created ? { invite: empty } : {}),
+            });
+            created?.();
+            directory.load();
         } catch (error) {
             if (signal.aborted) {
                 return;
             }
-            set({ feedback: { kind: "error", message: notice(error), pending: hasCode(error, "access_pending") } });
+            set({
+                submission: {
+                    kind: "error",
+                    message: notice(error),
+                    pendingMember: hasCode(error, "access_pending") ? email : undefined,
+                },
+            });
             if ("active" in change || "api" in change) {
-                void load();
-            }
-        } finally {
-            if (!signal.aborted) {
-                set({ busy: false });
+                directory.load();
             }
         }
     }
     function create(data: FormData, done: () => void) {
-        const { link, verifiedEmail } = get();
-        const input = enrollment.safeParse({
-            email: data.get("email"),
-            verified: data.has("verified") && data.get("email") === verifiedEmail,
-            api: data.has("api"),
-            link,
-            ...(link ? {} : { points: Number(data.get("points")) }),
-        });
+        if (get().submission.kind === "submitting") {
+            return;
+        }
+        const input = invitation(data, get().invite);
         if (!input.success) {
-            set({ feedback: { kind: "error", message: zh.invalidInvite, pending: false } });
+            set({ submission: { kind: "error", message: zh.invalidInvite, pendingMember: undefined } });
             return;
         }
         void submit("/members", input.data, input.data.email, zh.handoff, done);
     }
-    function update(user: Person, operation: MemberAction) {
-        const patch: Edit =
-            operation === "toggleAccess"
-                ? { active: !user.active && !user.pending }
-                : operation === "resetPassword"
-                  ? { reset: true }
-                  : {
-                        api:
-                            operation === "revokeKey"
-                                ? "revoke"
-                                : get().keys.get(user.name)?.issued
-                                  ? "rotate"
-                                  : "issue",
-                    };
-        const email = user.email;
-        if (!email) {
-            return;
+    function update(user: Member, operation: MemberAction) {
+        const { keys } = directory.state.getState();
+        const key = keys.get(user.name);
+        const patch = memberChange(user, operation, key?.kind === "ready" ? key.value : undefined);
+        if (!patch) {
+            return undefined;
         }
-        const [action, description, result] =
-            "active" in patch
-                ? patch.active
-                    ? [zh.enable, zh.confirmEnable, zh.accountEnabled]
-                    : [zh.disable, zh.confirmDisable, zh.accountDisabled]
-                : "reset" in patch
-                  ? [zh.reset, zh.confirmChange, zh.passwordUpdated]
-                  : patch.api === "issue"
-                    ? [zh.apiIssue, zh.apiIssueHint, zh.keyIssued]
-                    : patch.api === "rotate"
-                      ? [zh.apiNew, zh.apiNewHint, zh.keyUpdated]
-                      : [zh.apiOff, zh.apiRevokeHint, zh.revoked];
-        return {
-            title: action + " · " + email,
-            detail: description,
-            action,
-            destructive: !("active" in patch && patch.active) && !("api" in patch && patch.api === "issue"),
-            apply: () => void submit("/members/" + user.name, patch, email, result),
-        };
+        const { result, ...decision } = confirmation(user.email, patch);
+        return { ...decision, apply: () => void submit("/members/" + user.name, patch, user.email, result) };
     }
     return {
-        state,
-        load: () => void load(),
-        stop,
-        toggleBalance,
-        toggleKey,
+        state: snapshot(state),
+        directory: directory.state,
+        load: directory.load,
         create,
         update,
-        close: () => set({ receipt: undefined }),
-        verify: (verifiedEmail: string | undefined) => set({ verifiedEmail }),
-        link: (link: boolean) => set({ link, verifiedEmail: undefined }),
+        toggleBalance: directory.toggleBalance,
+        toggleKey: directory.toggleKey,
+        stop() {
+            lifetime.abort();
+            directory.stop();
+        },
+        close() {
+            const { submission } = get();
+            if (submission.kind === "success") {
+                set({ submission: { ...submission, receipt: undefined } });
+            }
+        },
+        verify: (verifiedEmail: string | undefined) => set(({ invite }) => ({ invite: { ...invite, verifiedEmail } })),
+        link: (link: boolean) => set({ invite: { mode: link ? "link" : "open", verifiedEmail: undefined } }),
     };
 }
 export type Admin = ReturnType<typeof createAdmin>;
-
-export type MemberAction = "toggleAccess" | "resetPassword" | "issueKey" | "revokeKey";
-export function adminView({ balances, users, keys, ...data }: AdminState) {
+export function adminView({ submission, invite }: AdminState, { list, keys }: Directory) {
     return {
-        ...data,
-        users: users?.map((user) => ({
-            ...user,
-            keys: keys.get(user.name),
-            accessLabel: user.pending ? zh.retryDisable : user.active ? zh.disable : zh.enable,
-            disabling: user.active || user.pending,
-            delayed: user.pending && user.retries !== null && user.retries >= 3,
-            progress: user.pending ? (user.retries === null ? zh.manualDisable : zh.autoDisable) : "",
-        })),
+        feedback: submission.kind === "error" || submission.kind === "success" ? submission : undefined,
+        receipt: submission.kind === "success" ? submission.receipt : undefined,
+        busy: submission.kind === "submitting",
+        link: invite.mode === "link",
+        verifiedEmail: invite.verifiedEmail,
+        listError: list.kind === "failed" ? list.message : "",
+        users:
+            list.kind === "ready"
+                ? list.value.map((user) => ({ ...user, ...accessView(user), keys: keys.get(user.name) }))
+                : undefined,
     };
 }
 export type AdminViewData = ReturnType<typeof adminView>;

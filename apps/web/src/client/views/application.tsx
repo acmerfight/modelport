@@ -3,13 +3,13 @@ import { useStore } from "zustand";
 import { zh } from "../../shared/locale/zh.ts";
 import { Login } from "../components/login.tsx";
 import { Workspace } from "../components/workspace.tsx";
-import type { Session } from "../view-models/session.ts";
+import { type Session, sessionView } from "../view-models/session.ts";
 import { AdminView } from "./admin.tsx";
 
 const ChatView = lazy(() => import("./chat.tsx").then(({ ChatView }) => ({ default: ChatView })));
 
 export function App({ session }: { readonly session: Session }) {
-    const { screen, error, submitting, loginError, passwordError, logoutError } = useStore(session.state);
+    const { screen, error, submitting, loginError, passwordError, logoutError } = sessionView(useStore(session.state));
     const profile = {
         submitting,
         passwordError,

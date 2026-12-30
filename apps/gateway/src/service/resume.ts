@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Draft } from "../contracts/wire.ts";
 
 type Reject = (status: number, code: string) => void;
 
@@ -11,7 +12,11 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
         string,
         {
             readonly identity: number | string;
-            readonly resume: (res: ServerResponse, offset: string | string[] | undefined, reject: Reject) => void;
+            readonly resume: (
+                res: ServerResponse,
+                offset: string | readonly string[] | undefined,
+                reject: Reject,
+            ) => void;
             readonly done: boolean;
             readonly dispose: () => void;
         }
@@ -20,7 +25,7 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
         identity: string | number,
         initial: ServerResponse,
         abort: AbortController,
-        record: { resumes?: number },
+        record: Draft<{ readonly resumes?: number }>,
         signal = abort.signal,
     ) {
         if (streams.size >= capacity) {
@@ -113,7 +118,7 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
             sink?.end(data);
             expire();
         }
-        function resume(res: ServerResponse, offset: string | string[] | undefined, reject: Reject) {
+        function resume(res: ServerResponse, offset: string | readonly string[] | undefined, reject: Reject) {
             if (typeof offset !== "string" || !/^(0|[1-9][0-9]{0,14})$/.test(offset ?? "")) {
                 return reject(400, "invalid_stream_offset");
             }

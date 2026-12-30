@@ -3,6 +3,7 @@ import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
+import { GatewayError } from "../contracts/error.ts";
 import { portOf } from "../contracts/network.ts";
 import { errorBody } from "../domain/api-errors.ts";
 import { messagesError } from "./messages.ts";
@@ -56,7 +57,7 @@ function send(
             resolve,
         );
         call.on("error", reject);
-        call.setTimeout(300000, () => call.destroy(Error("link timeout")));
+        call.setTimeout(300000, () => call.destroy(new GatewayError("link_timeout", "link timeout")));
         call.end(body);
     });
 }
@@ -85,7 +86,7 @@ export async function startLink({
         !/^\/v1\/?$/.test(origin.pathname) ||
         !(origin.protocol === "https:" || (origin.protocol === "http:" && origin.hostname === "127.0.0.1"))
     ) {
-        throw Error("Use a fixed HTTPS or loopback /v1 base URL");
+        throw new GatewayError("invalid_link_url", "Use a fixed HTTPS or loopback /v1 base URL");
     }
     const denied = new Map<string, number>(),
         salt = randomBytes(32);
@@ -196,7 +197,7 @@ export async function startLink({
                         offset += buf.length;
                     }
                     if (!up.complete) {
-                        throw Error("truncated message");
+                        throw new GatewayError("truncated_message", "truncated message");
                     }
                     finished = true;
                     res.end();
@@ -225,7 +226,7 @@ export async function startLink({
                             next.headers["x-local-stream-offset"] !== String(offset)
                         ) {
                             next.destroy();
-                            throw Error("unavailable cursor");
+                            throw new GatewayError("cursor_unavailable", "unavailable cursor");
                         }
                         onEvent({ type: "resumed", attempts, offset });
                         up = next;

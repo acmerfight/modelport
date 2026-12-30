@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { GatewayError } from "../contracts/error.ts";
 import { type CatalogEntry, isRecord, type Model, type Models } from "../contracts/wire.ts";
 import { fetchModelCatalog } from "./direct.ts";
 
@@ -22,9 +23,9 @@ function isEntry(value: unknown): value is CatalogEntry {
         (value["context_window"] == null || typeof value["context_window"] === "number")
     );
 }
-export function selectableModels(raw: unknown) {
+export function selectableModels(raw: unknown, oauth = false) {
     if (!isRecord(raw) || !Array.isArray(raw["models"])) {
-        throw new Error("Invalid model catalog");
+        throw new GatewayError("invalid_catalog", "Invalid model catalog");
     }
     const entries = raw["models"].filter(isEntry);
     const result = new Map<string, Model>();
@@ -41,12 +42,13 @@ export function selectableModels(raw: unknown) {
             contextWindow: m.context_window,
             reasoningEfforts: levels.length ? Object.fromEntries(levels.map((x) => [x, x])) : false,
             effort: m.default_reasoning_level,
-            lite: m.use_responses_lite !== false,
+            lite: oauth || m.use_responses_lite !== false,
+            ...(oauth && { oauth }),
             verbosity: m.support_verbosity !== false,
         });
     }
     if (!result.size) {
-        throw new Error("No selectable Codex models");
+        throw new GatewayError("empty_catalog", "No selectable Codex models");
     }
     const list: Models = [...result.values()];
     Object.defineProperty(list, "catalog", {
@@ -55,7 +57,7 @@ export function selectableModels(raw: unknown) {
     return list;
 }
 
-export async function loadModels() {
+export async function loadModels(signal?: AbortSignal) {
     let cache: unknown;
     try {
         const home = process.env["CODEX_HOME"] || join(homedir(), ".codex");
@@ -71,8 +73,9 @@ export async function loadModels() {
             ? cachedVersion
             : compatibleVersion;
     try {
-        return selectableModels(await fetchModelCatalog(version));
+        return selectableModels(await fetchModelCatalog(version, signal));
     } catch (error) {
+        signal?.throwIfAborted();
         if (!cache) {
             throw error;
         }
@@ -84,7 +87,7 @@ export async function loadModels() {
 export function dshPatch(models: Models, url: string, preferred?: string, effort?: string, maxTokens?: number) {
     const selected = models.find((m) => m.id === preferred) ?? models.find((m) => m.id === "gpt-6-astra") ?? models[0];
     if (!selected) {
-        throw Error("No selectable Codex models");
+        throw new GatewayError("empty_catalog", "No selectable Codex models");
     }
     const lines = models
         .map(

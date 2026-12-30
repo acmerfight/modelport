@@ -1,22 +1,14 @@
+import { GatewayError } from "../contracts/error.ts";
 import type { RawUsage } from "../contracts/wire.ts";
 
 // This clock measures silence, including the wait for upstream response headers.
 export function idleClock(ms = 120_000, parent?: AbortSignal, code = "upstream_idle_timeout") {
     if (!Number.isInteger(ms) || ms < 1 || ms > 2147483647) {
-        throw Error("Invalid stream idle timeout");
+        throw new GatewayError("invalid_idle_timeout", "Invalid stream idle timeout");
     }
     const controller = new AbortController();
     const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
-    const timer = setTimeout(
-        () =>
-            controller.abort(
-                Object.assign(new Error("Upstream idle timeout"), {
-                    status: 504,
-                    code,
-                }),
-            ),
-        ms,
-    );
+    const timer = setTimeout(() => controller.abort(failure(code, 504)), ms);
     timer.unref();
     return {
         signal,
@@ -32,9 +24,9 @@ export function idleClock(ms = 120_000, parent?: AbortSignal, code = "upstream_i
 }
 
 // Report only a bounded protocol identifier, never the remote message or request body.
-export function failure(code: unknown, status = 502) {
+export function failure(code: unknown, status = 502, cause?: unknown) {
     const safe = typeof code === "string" && /^[a-z][a-z0-9_.-]{0,63}$/i.test(code ?? "") ? code : "upstream_error";
-    return Object.assign(new Error(safe), { code: safe, status });
+    return Object.assign(new GatewayError(safe, safe, cause), { status });
 }
 
 export function readUsage(u?: RawUsage | null) {
