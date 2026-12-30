@@ -96,7 +96,7 @@ export async function receive(
     if (!response.body) {
         throw new Problem("interrupted");
     }
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    const reader = response.body.pipeThrough(new TextDecoderStream(), { signal }).getReader();
     let pending = "";
     try {
         for (;;) {

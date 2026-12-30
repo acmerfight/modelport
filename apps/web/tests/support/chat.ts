@@ -323,7 +323,7 @@ class Gateway {
             : describe
               ? "red crane"
               : search
-                ? "[Beijing](https://example.org/beijing) [Shanghai](https://example.org/shanghai) [other](https://evil.invalid/)"
+                ? "[Beijing](https://example.org/beijing) [Shanghai](https://example.org/shanghai) ([example.org](https://example.org/shanghai)) [example.org](https://example.org/beijing) [other](https://evil.invalid/)"
                 : Array.isArray(message)
                   ? data.model +
                     ":" +

@@ -1,6 +1,7 @@
-import { ChevronDown } from "lucide-react";
 import type { Effort, ModelDetails } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
+
+import { Choice } from "./choice.tsx";
 
 type Props = {
     readonly model: ModelDetails;
@@ -15,8 +16,20 @@ export function EffortPicker({ model, level, locked, onChange }: Props) {
     const levels = model.reasoning_efforts;
     const index = current ? levels.indexOf(current) : -1;
     const height = index < 0 ? 0 : (index + 1) / levels.length;
+    const options = levels.map((v) => ({
+        value: v,
+        label: zh.effortLabels[v],
+        note: v === model.default_effort ? zh.defaultEffort : "",
+    }));
     return (
-        <label className="effort" title={zh.effortTitle + " · " + label + (level ? "" : zh.defaultSuffix)}>
+        <Choice
+            kind="effort"
+            name={zh.effortTitle}
+            value={current ?? ""}
+            options={model.default_effort ? options : [{ value: "", label: zh.defaultEffort }, ...options]}
+            disabled={locked}
+            onChange={onChange}
+        >
             <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle fill="var(--sun)" cx="12" cy={13 - 6 * height} r={5 + height} />
                 <path fill="var(--white)" d="M1 13q3-2 7-1t8 0q4-1 7 .5V24H1Z" />
@@ -26,22 +39,7 @@ export function EffortPicker({ model, level, locked, onChange }: Props) {
                 />
             </svg>
             <span>{zh.reasoning}</span>
-            <b>{label}</b>
-            <ChevronDown />
-            <select
-                value={current ?? ""}
-                aria-label={zh.effortTitle}
-                disabled={locked}
-                onChange={(event) => onChange(event.target.value)}
-            >
-                {!model.default_effort && <option value="">{zh.defaultEffort}</option>}
-                {levels.map((v) => (
-                    <option key={v} value={v}>
-                        {zh.effortLabels[v]} · {v}
-                        {v === model.default_effort ? zh.defaultSuffix : ""}
-                    </option>
-                ))}
-            </select>
-        </label>
+            <span>{label}</span>
+        </Choice>
     );
 }

@@ -24,6 +24,7 @@
         "types:worker": "wrangler types worker-configuration.d.ts --strict-vars=false --include-main-module=false"
     },
     "dependencies": {
+        "@base-ui/react": "1.10.0",
         "@huggingface/transformers": "4.4.0",
         "@modelport/contracts": "0.0.0-private",
         "fflate": "0.8.4",

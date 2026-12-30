@@ -28,6 +28,8 @@ scenario(
         const markup = renderToStaticMarkup(renderAnswer(search.answer, search.sources));
         assert.match(markup, /href="https:\/\/example.org\/beijing"[^>]*>Beijing<\/a>/);
         assert.match(markup, /href="https:\/\/example.org\/shanghai"[^>]*>Shanghai<\/a>/);
+        assert.match(markup, /\(<a [^>]*>2<\/a>\)/);
+        assert.match(markup, />\[1\]<\/a>/);
         assert.doesNotMatch(markup, /javascript:|<img|evil.invalid/);
         const path = "/images/" + picture.image;
         const image = await call(a, path);

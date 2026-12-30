@@ -14,9 +14,8 @@ export function Brand() {
 }
 
 export function modelLabel(id: string) {
-    return id.replace(
-        /^gpt-([0-9.]+)-([a-z])([a-z]*)$/,
-        (_, version: string, first: string, tail: string) => "GPT-" + version + " " + first.toUpperCase() + tail,
+    return id.replace(/^gpt-(\d+(?:\.\d+)*)(?:-([a-z])([a-z]*))?$/, (_, version: string, first = "", tail = "") =>
+        first ? `GPT-${version} ${first.toUpperCase()}${tail}` : `GPT-${version}`,
     );
 }
 

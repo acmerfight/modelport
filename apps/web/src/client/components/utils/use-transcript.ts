@@ -39,6 +39,22 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         }
         return () => observer.disconnect();
     }, [align, empty]);
+    useLayoutEffect(() => {
+        const box = log.current;
+        if (!box) {
+            return;
+        }
+        // 展开长来源列表时，把开头留在视口内，避免自动跟随把收起入口卷走。
+        const reveal = ({ target }: Event) => {
+            if (target instanceof HTMLDetailsElement && target.open) {
+                follow.current = false;
+                target.scrollIntoView({ block: target.offsetHeight > box.clientHeight ? "start" : "nearest" });
+                position();
+            }
+        };
+        box.addEventListener("toggle", reveal, true);
+        return () => box.removeEventListener("toggle", reveal, true);
+    }, [position]);
     function latest() {
         locate(undefined);
         follow.current = true;
