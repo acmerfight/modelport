@@ -1123,7 +1123,7 @@ nav button[aria-current="true"]::after {
     gap: 9px;
     margin: 29px 0 40px;
 }
-.reply img {
+.reply > img {
     flex-shrink: 0;
     width: 42px;
     margin-left: -7px;
@@ -1427,7 +1427,7 @@ nav button[aria-current="true"]::after {
         gap: 7px;
         margin: 20px 0 27px;
     }
-    .reply img {
+    .reply > img {
         width: 36px;
         height: 24px;
         margin: 3px 0 0 -6px;
@@ -1737,4 +1737,93 @@ input[hidden] {
     margin-top: 14px;
     color: var(--secondary);
     width: 100%;
+}
+.toolMode {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    padding: 0 5px;
+    min-height: 40px;
+    gap: 5px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--secondary);
+}
+.toolMode:is(.search, .image) {
+    color: var(--rust);
+    background: var(--tint);
+}
+.toolMode:hover {
+    background: var(--rail);
+}
+.toolMode:focus-within {
+    outline: 2px solid var(--sun);
+}
+.toolMode select {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    cursor: pointer;
+    font-size: 16px;
+}
+.generated {
+    margin: 10px 0;
+    max-width: 440px;
+}
+.generated:has(> small) {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    background: var(--rail);
+    border-radius: 14px;
+}
+.generated img {
+    display: block;
+    border-radius: 14px;
+    width: 100%;
+    height: auto;
+}
+.generated a,
+.citations a {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    padding: 6px 10px;
+    margin-top: 6px;
+    background: var(--rail);
+    border-radius: 10px;
+    text-decoration: none;
+    color: var(--secondary);
+}
+.citations {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 13px;
+    color: var(--muted);
+    margin: 6px 0;
+}
+.prose a {
+    color: var(--rust);
+    text-underline-offset: 3px;
+}
+.generated a:hover,
+.citations a:hover {
+    background: var(--active);
+}
+@media (max-width: 620px) {
+    .toolMode span,
+    .effort span,
+    .attach span {
+        display: none;
+    }
+    .toolMode {
+        min-width: 38px;
+        padding: 0 2px;
+        gap: 2px;
+    }
 }

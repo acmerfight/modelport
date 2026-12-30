@@ -25,6 +25,7 @@ function database(t: TestContext): Database {
     db.exec(readFileSync(new URL("../../migrations/0005_email.sql", import.meta.url), "utf8"));
     db.exec(readFileSync(new URL("../../migrations/0006_access_pending.sql", import.meta.url), "utf8"));
     db.exec(readFileSync(new URL("../../migrations/0007_disable_retry.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0008_responses.sql", import.meta.url), "utf8"));
     return {
         prepare(sql) {
             const s = db.prepare(sql);
@@ -60,6 +61,7 @@ class Gateway {
     accessOffline = false;
     requests = 0;
     interrupt = false;
+    denyImages = false;
     exhausted = false;
     pause: { hit: () => void; resume: Promise<void> } | undefined;
     used(key: string) {
@@ -158,7 +160,12 @@ class Gateway {
             return this.capabilitiesAvailable
                 ? Response.json({
                       data: [
-                          { id: "test-model", reasoning_efforts: this.efforts, default_effort: "medium" },
+                          {
+                              id: "test-model",
+                              hosted_tools: ["web_search", "image_generation"],
+                              reasoning_efforts: this.efforts,
+                              default_effort: "medium",
+                          },
                           { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" },
                           { id: "unlisted", reasoning_efforts: ["high"], default_effort: "high" },
                       ],
@@ -196,23 +203,40 @@ class Gateway {
         if (this.empty.has(key)) {
             return new Response("private-upstream", { status: 402 });
         }
-        assert.equal(path, "/v1/chat/completions");
+        assert.equal(path, "/v1/responses");
+        assert.ok(z.uuid().safeParse(r.headers.get("Idempotency-Key")).success);
         const data = z
             .strictObject({
                 model: z.enum(["test-model", "vision"]),
                 stream: z.literal(true),
-                reasoning_effort: z.enum(["low", "medium", "high", "persistent"]).optional(),
-                messages: z.array(
+                store: z.literal(false),
+                include: z.array(z.literal("web_search_call.action.sources")).optional(),
+                parallel_tool_calls: z.literal(false),
+                instructions: z.string(),
+                tools: z.array(
+                    z.union([
+                        z.strictObject({ type: z.literal("web_search"), external_web_access: z.literal(true) }),
+                        z.strictObject({
+                            type: z.literal("image_generation"),
+                            quality: z.literal("low"),
+                            size: z.literal("1024x1024"),
+                            output_format: z.literal("jpeg"),
+                        }),
+                    ]),
+                ),
+                tool_choice: z.enum(["auto", "required"]),
+                reasoning: z.object({ effort: z.enum(["low", "medium", "high", "persistent"]) }).optional(),
+                input: z.array(
                     z.object({
                         role: z.enum(["assistant", "user"]),
                         content: z.union([
                             z.string(),
                             z.array(
                                 z.union([
-                                    z.object({ type: z.literal("text"), text: z.string() }),
+                                    z.object({ type: z.literal("input_text"), text: z.string() }),
                                     z.object({
-                                        type: z.literal("image_url"),
-                                        image_url: z.object({ url: z.string().startsWith("data:image/jpeg;base64,") }),
+                                        type: z.literal("input_image"),
+                                        image_url: z.string().startsWith("data:image/jpeg;base64,"),
                                     }),
                                 ]),
                             ),
@@ -221,26 +245,76 @@ class Gateway {
                 ),
             })
             .parse(await r.json());
+        if (this.denyImages && data.tools.some((t) => t.type === "image_generation")) {
+            return Response.json({ error: { code: "request_exceeds_balance" } }, { status: 402 });
+        }
         this.totals.set(key, this.used(key) + 1);
-        const message = data.messages[0]?.content;
-        const content = Array.isArray(message)
-            ? data.model +
-              ":" +
-              (message.some((p) => p.type === "text" && p.text.includes("orchid")) ? "orchid" : "none") +
-              ":" +
-              message.filter((p) => p.type === "image_url").length
-            : data.model + ":" + (data.reasoning_effort ? data.reasoning_effort + ":" : "") + message;
-        const delta = JSON.stringify({
-            choices: [{ delta: { content }, finish_reason: null }],
-        });
-        const end = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+        const message = data.input[0]?.content;
+        const latest = data.input.at(-1)?.content;
+        if (Array.isArray(latest)) {
+            assert.equal(data.tools.length, 0);
+        }
+        const image = latest === "draw" || latest === "unsafe";
+        const search = latest === "lookup";
+        if (search || latest === "draw") {
+            assert.equal(data.tool_choice, "required");
+            assert.deepEqual(
+                data.tools.map((v) => v.type),
+                [search ? "web_search" : "image_generation"],
+            );
+        }
+        if (latest === "unsafe") {
+            assert.equal(data.tools.length, 2);
+        }
+        const content = image
+            ? ""
+            : search
+              ? "[Guide](https://example.org/guide) [other](https://evil.invalid/)"
+              : Array.isArray(message)
+                ? data.model +
+                  ":" +
+                  (message.some((p) => p.type === "input_text" && p.text.includes("orchid")) ? "orchid" : "none") +
+                  ":" +
+                  message.filter((p) => p.type === "input_image").length
+                : data.model + ":" + (data.reasoning ? data.reasoning.effort + ":" : "") + message;
+        const delta = JSON.stringify({ type: "response.output_text.delta", delta: content });
+        const annotations = search
+            ? [
+                  { type: "url_citation", url: "https://example.org/guide", title: "Guide" },
+                  { type: "url_citation", url: "javascript:alert(1)", title: "X" },
+              ]
+            : [];
+        const output = [
+            ...(search ? [{ type: "web_search_call", status: "completed" }] : []),
+            ...(image
+                ? [
+                      {
+                          type: "image_generation_call",
+                          status: "completed",
+                          result: latest === "unsafe" ? btoa("<svg/>") : "/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==",
+                      },
+                  ]
+                : []),
+            { type: "message", content: [{ type: "output_text", text: content, annotations }] },
+        ];
+        const start = image
+            ? 'data: {"type":"response.image_generation_call.generating"}\n\n'
+            : search
+              ? 'data: {"type":"response.web_search_call.searching"}\n\n'
+              : "";
+        const end =
+            "data: " +
+            JSON.stringify({ type: "response.completed", response: { status: "completed", output } }) +
+            "\n\ndata: [DONE]\n\n";
         const pause = this.streamPause;
         if (pause) {
             const encoder = new TextEncoder();
             return new Response(
                 new ReadableStream({
                     async start(controller) {
-                        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"intro"}}]}\n\n'));
+                        controller.enqueue(
+                            encoder.encode('data: {"type":"response.output_text.delta","delta":"intro"}\n\n'),
+                        );
                         pause.hit();
                         await pause.resume;
                         controller.enqueue(encoder.encode("data: " + delta + "\n\n" + end));
@@ -250,7 +324,7 @@ class Gateway {
                 { headers: { "Content-Type": "text/event-stream" } },
             );
         }
-        return new Response("data: " + delta + "\n\n" + (this.interrupt ? "" : end), {
+        return new Response(start + "data: " + delta + "\n\n" + (this.interrupt ? "" : end), {
             headers: { "Content-Type": "text/event-stream" },
         });
     }

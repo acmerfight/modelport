@@ -301,7 +301,12 @@ scenario(
         const a = await create(await admin(), "alice", first);
         const b = await create(await admin(), "bob", second);
         const details = async (user: typeof a) => (await call(user, "/models?details=1")).json();
-        const base = { id: "test-model", reasoning_efforts: ["low", "medium", "high"], default_effort: "low" };
+        const base = {
+            id: "test-model",
+            hosted_tools: ["web_search", "image_generation"],
+            reasoning_efforts: ["low", "medium", "high"],
+            default_effort: "low",
+        };
         assert.deepEqual(await details(a), [
             base,
             { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" },
@@ -355,7 +360,12 @@ scenario(
         await call(a, "/logout", {});
         assert.equal((await call(a, "/preferences", sol)).status, 401);
         const next = await signIn(call, "alice", password);
-        const one = { id: "test-model", reasoning_efforts: peer.efforts, default_effort: "low" };
+        const one = {
+            id: "test-model",
+            hosted_tools: ["web_search", "image_generation"],
+            reasoning_efforts: peer.efforts,
+            default_effort: "low",
+        };
         const two = { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" };
         assert.deepEqual(await details(next), [
             { ...one, preferred_effort: "medium" },

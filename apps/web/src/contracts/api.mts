@@ -78,10 +78,14 @@ export const preference = z.strictObject({ model: modelId, reasoning_effort: eff
 export type Preference = z.infer<typeof preference>;
 export const preferences = z.object({ model: modelId.optional(), efforts: z.record(modelId, effort).optional() });
 export type Preferences = z.infer<typeof preferences>;
+export const hostedTool = z.enum(["web_search", "image_generation"]);
+export const mode = z.enum(["auto", "search", "image", "chat"]);
+export type Mode = z.infer<typeof mode>;
 export const modelDetails = z
     .array(
         z.object({
             id: modelId,
+            hosted_tools: z.array(hostedTool).optional(),
             reasoning_efforts: z.array(effort).max(32),
             default_effort: effort.nullable(),
             selected: z.literal(true).optional(),
@@ -152,13 +156,30 @@ export const cancellation = z.strictObject({
 });
 export const entry = cancellation.omit({ request_id: true }).extend({
     files: attachments.default([]),
+    mode: mode.default("chat"),
     model: modelId.optional(),
     reasoning_effort: effort.optional(),
     text: z.string().trim().min(1).max(messageLimit),
 });
 export const threads = z.array(z.object({ id: z.uuid(), title: z.string(), updated: z.number() }));
+export const citation = z.object({
+    url: z
+        .string()
+        .max(2048)
+        .refine((value) => {
+            if (!URL.canParse(value) || /[\p{Cc}\p{Cf}]/u.test(value)) {
+                return false;
+            }
+            const url = new URL(value);
+            return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+        }),
+    title: z.string().max(240),
+});
+export const sources = z.array(citation).max(16);
+export type Source = z.infer<typeof citation>;
+const output = z.object({ sources: sources.optional(), image: z.uuid().optional() });
 export const history = z.array(
-    z.object({
+    output.extend({
         seq: z.int(),
         model: modelId.nullish(),
         files: labels.optional(),
@@ -168,7 +189,8 @@ export const history = z.array(
 );
 export const event = z.discriminatedUnion("type", [
     z.object({ type: z.literal("text"), value: z.string() }),
-    z.object({ type: z.literal("done") }),
+    z.object({ type: z.literal("status"), value: z.enum(["searching", "drawing"]) }),
+    output.extend({ type: z.literal("done") }),
     z.object({ type: z.literal("error"), code: z.string() }),
 ]);
 export type Account = z.infer<typeof account>;
