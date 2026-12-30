@@ -16,12 +16,16 @@ jobs:
       matrix:
         include:
           - os: macos-15
+            target: aarch64-apple-darwin
             asset: modelport-macos-arm64
           - os: macos-15-intel
+            target: x86_64-apple-darwin
             asset: modelport-macos-x64
           - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
             asset: modelport-linux-x64
           - os: windows-2025
+            target: x86_64-pc-windows-msvc
             asset: modelport-windows-x64.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -48,9 +52,11 @@ jobs:
       - name: Check and build locked binary
         env:
           ASSET: ${{ matrix.asset }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           rustup toolchain install 1.93.1 --profile minimal --component rustfmt,clippy
+          test "$(rustc +1.93.1 -vV | awk '/^host: / {print $2}')" = "$TARGET"
           cargo +1.93.1 fmt --check
           cargo +1.93.1 clippy --all-targets --locked -- -D warnings
           cargo +1.93.1 test --locked
