@@ -70,6 +70,7 @@ class Gateway {
     streamPause: { hit: () => void; resume: Promise<void> } | undefined;
     budget: "request_exceeds_balance" | "quota_reserved" | undefined;
     lostDisableReplies = 0;
+    legacyKeyStatus = false;
     loseKeyReply = false;
     unavailableOnce = false;
     accessOffline = false;
@@ -156,7 +157,7 @@ class Gateway {
             return Response.json({
                 id: user.id,
                 api: user.api,
-                keyVersion: command.versioned ? user.keyVersion : undefined,
+                keyVersion: command.versioned && !this.legacyKeyStatus ? user.keyVersion : undefined,
                 key: issuing ? replacement : undefined,
             });
         }

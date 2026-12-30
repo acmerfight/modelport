@@ -124,6 +124,7 @@ export const zh = {
     revoked: "个人 Key 已撤销，Web 仍可使用。",
     verifyHint: "原 Key 仍可使用。若已遗失，请在「个人 API Key」中更换。",
     checkDelivery: "未能确认开通结果。请先核对用户列表。若已开通但未收到凭证，请重置密码，按需更换个人 Key。",
+    retryKeyStatus: "无法确认个人 Key 状态，请重新展开「个人 API Key」后再试。",
     checkKey: "未能确认操作结果。请先查看「个人 API Key」状态。若已签发但未收到新 Key，请更换或撤销。",
     checkPassword: "未能确认密码是否已重置。请先与用户核对登录情况，再决定是否重新设置。",
     checkAccess: "未能确认操作结果。请先核对用户列表中的账号状态。",
