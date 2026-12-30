@@ -45,16 +45,16 @@ metadata:
 
 - [OpenAI 提示缓存指南](https://developers.openai.com/api/docs/guides/prompt-caching)建议保持公共前缀稳定。测试中不改变用户消息、工具顺序和对话内容。明确传入的会话标识优先，所有 Agent 都不必修改调用代码。
 - 独立探测中，仅固定缓存键和合成前缀、轮换会话的 5 次请求均未命中。固定会话、继续轮换实际线程的另 5 次中有 3 次读取 2,048 Token。样本仅用于选择本机路由策略，未计入上表。公开 API 文档没有承诺该渠道的命中率。
-- [自动分组实现](../apps/gateway/src/affinity.mts)用服务端密钥计算 HMAC，区分套餐身份、客户端、模型、Agent 产品名和可选用户维度。依次考虑工具摘要、指令开头最多 1,024 个字符、长资料开头 512 个字符、重放历史中的首个短问题。生成缓存键和会话元数据，实际请求与线程仍独立。短单轮输入缺少依据时保持独立。两个客户端共享凭证且具有相同产品名和相同输入特征时，可能进入相同缓存分组。需隔离时使用独立凭证或显式会话标识。
+- [自动分组实现](../apps/gateway/src/affinity.ts)用服务端密钥计算 HMAC，区分套餐身份、客户端、模型、Agent 产品名和可选用户维度。依次考虑工具摘要、指令开头最多 1,024 个字符、长资料开头 512 个字符、重放历史中的首个短问题。生成缓存键和会话元数据，实际请求与线程仍独立。短单轮输入缺少依据时保持独立。两个客户端共享凭证且具有相同产品名和相同输入特征时，可能进入相同缓存分组。需隔离时使用独立凭证或显式会话标识。
 - 缓存只复用上游的前缀计算。无隐式历史拼接、无答案缓存。需要续接时提交完整历史，或使用显式保存的响应 ID。参考 [WebSocket 指南](https://developers.openai.com/api/docs/guides/websocket-mode)。显式保存仅在本机内存中保留 15 分钟，重启清空。
 - 参考 [LiteLLM 参数策略](https://docs.litellm.ai/docs/completion/drop_params)和 [Codex 网关兼容要求](https://learn.chatgpt.com/docs/enterprise/gateway-compatibility)，加入能力表、可选采样兼容、错误参数路径和重试提示。默认拒绝不支持的采样项，兼容模式会返回省略清单。补充 [Messages 流式事件](https://platform.claude.com/docs/en/build-with-claude/streaming)子集、模型健康状态、缓存写入与推理明细、按匿名 Agent 筛选和用量异常提示。
 
 ## 测试方法与复核
 
-[对照脚本](../apps/gateway/scripts/compare-cache.mts)通过本机 HTTP 向真实上游串行推理。每版 5 个模拟 Agent 交错各发 10 轮，使用不同 User-Agent，同一批次共 30 个 Responses 和 20 个 Chat 请求。没有显式缓存键、会话头或上一响应 ID。每组偶数轮使用 SSE，奇数轮使用 JSON。两批使用相同合成资料、随机校验码、顺序和 64 Token 上限，逐条校验输出及终态。工具组保留工具定义但没有要求执行。每次客户端保护时限 90 秒，不自动重试。
+[对照脚本](../apps/gateway/scripts/compare-cache.ts)通过本机 HTTP 向真实上游串行推理。每版 5 个模拟 Agent 交错各发 10 轮，使用不同 User-Agent，同一批次共 30 个 Responses 和 20 个 Chat 请求。没有显式缓存键、会话头或上一响应 ID。每组偶数轮使用 SSE，奇数轮使用 JSON。两批使用相同合成资料、随机校验码、顺序和 64 Token 上限，逐条校验输出及终态。工具组保留工具定义但没有要求执行。每次客户端保护时限 90 秒，不自动重试。
 
 两批先后运行，未清空上游缓存，存在时段和预热因素。这里模拟了五种请求形态，未逐一启动五种真实 Agent，也没有覆盖持续 120 秒的长输出或高并发压力。仅有五组首轮在统计时被排除。没有测出超时或断流，不能由此证明长流无故障。
 
-[离线核对脚本](../apps/gateway/scripts/report-cache.mts)按请求编号与代理日志关联，核对模型、推理档位、结束状态及输入、缓存和输出。CSV 不含请求编号、凭证、原始 Agent 名或提示正文。运行 `node scripts/report-cache.mts` 可在日志轮转前重新生成。再次做上线前后比较时，先归档 .local 下的 pair-before.json、pair-after.json 和 pair-seed，再在旧版运行 `node scripts/compare-cache.mts before`，更换版本并重启后运行 `node scripts/compare-cache.mts after`，两步之间保留同一 seed。两批会消耗真实额度。仅关闭自动分组可用请求头 `X-Local-Auto-Cache: off`。
+[离线核对脚本](../apps/gateway/scripts/report-cache.ts)按请求编号与代理日志关联，核对模型、推理档位、结束状态及输入、缓存和输出。CSV 不含请求编号、凭证、原始 Agent 名或提示正文。运行 `node apps/gateway/scripts/report-cache.ts` 可在日志轮转前重新生成。再次做上线前后比较时，先归档 .local 下的 pair-before.json、pair-after.json 和 pair-seed，再在旧版运行 `node apps/gateway/scripts/compare-cache.ts before`，更换版本并重启后运行 `node apps/gateway/scripts/compare-cache.ts after`，两步之间保留同一 seed。两批会消耗真实额度。仅关闭自动分组可用请求头 `X-Local-Auto-Cache: off`。
 
 补充验收独立于上述统计。离线 49/49 通过，含隔离、计量、断流、熔断和显式保存后跨 WebSocket 连接续接。OpenAI Node SDK 9 项实测通过，覆盖函数、压缩、续接和错误处理。Anthropic Node SDK 完成流式工具调用及非流式结果回传。DSH headless 校验读取文件和重启恢复，Codex 桌面版内置 app-server 通过 WebSocket 完成两轮校验。最后一轮监控改动只增加匿名 Agent 记录和展示，重启后复测两个 SDK 的流和工具，未纳入 50 轮对照。

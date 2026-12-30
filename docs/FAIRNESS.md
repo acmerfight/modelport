@@ -57,13 +57,13 @@ DSH 固定端口（`audit-results/fair/dsh-fixed.json`）最终一轮 5/5，6 �
 
 ## 复测
 
-离线用 `npm test` 和 `node scripts/verify-fair-load.mts`。下列测试使用上游额度。建议先保留原报告，重新运行会覆盖对应结果文件。
+在 `apps/gateway` 目录运行以下命令。离线用 `npm test` 和 `node scripts/verify-fair-load.ts`。下列测试使用上游额度。建议先保留原报告，重新运行会覆盖对应结果文件。
 
 ```sh
-node scripts/verify-fair.mts
-node scripts/verify-dsh-media.mts --review --fair
-node scripts/verify-customer.mts --fair
-node scripts/verify-media-billing.mts --review --fair
-node scripts/verify-api.mts
-node scripts/verify-messages.mts
+node scripts/verify-fair.ts
+node scripts/verify-dsh-media.ts --review --fair
+node scripts/verify-customer.ts --fair
+node scripts/verify-media-billing.ts --review --fair
+node scripts/verify-api.ts
+node scripts/verify-messages.ts
 ```

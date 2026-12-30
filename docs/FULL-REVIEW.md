@@ -60,23 +60,23 @@ DSH 另测固定端口（`audit-results/full-review/dsh-fixed.json`） 5/5，缓
 
 ## 复测命令
 
-除单元测试和 Python 离线核对外，下列命令实际消耗上游额度。先运行 `node shared.mts`，并确认 `18742` 的 `client-link.mts` 已启动。仅在本机测试环境执行。
+仅在本机测试环境执行。从仓库根目录运行 `node shared.ts`，确认 `node client-link.ts` 已在端口 `18742` 启动，再进入 `apps/gateway` 目录。除离线测试和 Python 核对外，下列命令会消耗上游额度。
 
 ```sh
 npm test
-node scripts/verify-customer.mts
-node scripts/verify-models.mts --shared --low
-node scripts/verify-api.mts
-node scripts/verify-messages.mts
-node scripts/verify-monthly.mts
-node scripts/verify-media-billing.mts --review
-node scripts/verify-multimodal.mts --review
-node scripts/verify-media-edge.mts --review
-node scripts/verify-dsh-media.mts --review
+node scripts/verify-customer.ts
+node scripts/verify-models.ts --shared --low
+node scripts/verify-api.ts
+node scripts/verify-messages.ts
+node scripts/verify-monthly.ts
+node scripts/verify-media-billing.ts --review
+node scripts/verify-multimodal.ts --review
+node scripts/verify-media-edge.ts --review
+node scripts/verify-dsh-media.ts --review
 bash scripts/verify-media-agents.sh --review
 .local/mm/venv/bin/python scripts/check-media-v2.py --review
-RECOVERY_LINK=1 node scripts/agent-acceptance.mts opencode fault
-node scripts/check-long.mts 2850
+RECOVERY_LINK=1 node scripts/agent-acceptance.ts opencode fault
+node scripts/check-long.ts 2850
 ```
 
-另可用 `node scripts/verify-idle.mts` 用虚拟时钟验证模拟上游的空闲超时。测试用的临时工作区、客户端配置和会话已清理，保留核对所需的统计和账本。
+另可用 `node scripts/verify-idle.ts` 用虚拟时钟验证模拟上游的空闲超时。测试用的临时工作区、客户端配置和会话已清理，保留核对所需的统计和账本。

@@ -17,7 +17,7 @@ DSH 属于 P0。使用独立月套餐时通过 5 轮，重启后用本机所有�
 账号和地址配置见[接入说明](API.md)。网关只监听本机。客户端支持内嵌输入时，直接发送附件字节。若客户端只会发送文本，在能访问原始文件的一端运行上传命令。
 
 ```sh
-node media-upload.mts ./meeting.mp4 ./voice.wav
+node media-upload.ts ./meeting.mp4 ./voice.wav
 ```
 
 默认使用本机所有者 Key。套餐用户要同时提供环境变量 `MEDIA_BASE_URL` 和 `MEDIA_API_KEY`，与目标 Agent 使用同一地址和 Key。逐行复制命令输出的 `[[media:file-…]]` 引用到用户消息中。这个文本标记是网关扩展。仅向 Agent 输入一个文件路径无法触发代理读取磁盘。
@@ -70,15 +70,15 @@ node media-upload.mts ./meeting.mp4 ./voice.wav
 
 ## 复测
 
-本机使用 Node 22.24、`.local/mm/venv/bin/python`、PyAV 19.1.0、faster-whisper 1.2.1、Pillow 13.0.0、NumPy 2.5.5 和已缓存的 Systran/faster-whisper-small。Worker 禁用在线下载。重建环境时需先准备这些依赖和模型。下列实测命令会使用上游额度，并更新对应结果文件。
+本机使用 Node 22.24、`.local/mm/venv/bin/python`、PyAV 19.1.0、faster-whisper 1.2.1、Pillow 13.0.0、NumPy 2.5.5 和已缓存的 Systran/faster-whisper-small。Worker 禁用在线下载。重建环境时需先准备这些依赖和模型。在 `apps/gateway` 目录执行下列命令。实测会使用上游额度，并更新对应结果文件。
 
 ```sh
 npm test
-node scripts/verify-multimodal.mts
-node scripts/verify-media-edge.mts
-node scripts/verify-media-billing.mts
+node scripts/verify-multimodal.ts
+node scripts/verify-media-edge.ts
+node scripts/verify-media-billing.ts
 bash scripts/verify-media-agents.sh
-node scripts/verify-dsh-media.mts
+node scripts/verify-dsh-media.ts
 .local/mm/venv/bin/python scripts/check-media-v2.py
 ```
 
