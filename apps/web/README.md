@@ -2,6 +2,8 @@
 
 每个邮箱对应一份套餐。用户通过邮箱和密码登录，可按轮选择模型，上传图片、文档、录音或视频，查询聊天记录和剩余额度。可选的个人 API Key 与网页共用额度，支持独立撤销。
 
+[项目结构与类型检查](../../docs/README.md)
+
 ## 本地启动
 
 从仓库根目录执行，使用 `.nvmrc` 中的 Node.js 版本。
@@ -69,4 +71,4 @@ npm run ci:check -w apps/web
 
 检查包含严格 TypeScript、Biome、源码规则、依赖边界、Knip、BDD 和前端构建。BDD 使用统一虚拟时钟、内存数据库与有状态的测试网关，无需真实 Key。详见 [AGENTS.md](AGENTS.md)。
 
-本地 D1 使用占位 ID。Web 全量检查需要 Bash 和 jq，发布预演使用示例域名。线上配置只在受保护的 GitHub 环境中注入。详见[发布与回滚](../../docs/DEPLOYMENT.md)。
+本地 D1 使用占位 ID。Web 全量检查需要 Bash 和 jq，发布预演使用示例域名。线上配置只在受保护的 GitHub 环境中注入。详见[发布与回滚](../../docs/guides/DEPLOYMENT.md)。

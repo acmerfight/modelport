@@ -13,7 +13,7 @@ metadata:
 | Base URL | `http://127.0.0.1:18741/v1` |
 | API Key | 套餐使用独立 Key。本机所有者可继续用 `apps/gateway/.local/dsh.token` |
 
-先运行 `node shared.ts`。SDK 使用 Bearer 认证，凭证不要放在 URL 或代码仓库。服务只接受回环地址，拒绝浏览器 Origin，未开放公网。原本机所有者 Key 不计点，不能作为套餐凭证分发。参见[月套餐](MONTHLY.md)。
+先运行 `npm start`。SDK 使用 Bearer 认证，凭证不要放在 URL 或代码仓库。服务只接受回环地址，拒绝浏览器 Origin，未开放公网。原本机所有者 Key 不计点，不能作为套餐凭证分发。参见[月套餐](MONTHLY.md)。
 
 ## 选择协议
 
@@ -86,11 +86,11 @@ console.log(result.output_text)
 
 当前上游不接受温度和 top_p。Copilot Chat 的 Chat Completions 默认参数（GitHubCopilotChat 版本标识，temperature 缺省或 0.1，top_p 缺省或 1）会自动省略并记录。显式设置 `X-Local-Strict: true` 可关闭该例外。若客户端无法关闭它们，可以主动设置 `X-Local-Param-Policy: compatible`，仅允许略去合法范围内的这两个采样参数，查看 `x-local-omitted-params`。严格模式优先。输出预算和工具定义仍须通过校验。
 
-Anthropic SDK 的 baseURL 填 `http://127.0.0.1:18741`，由 SDK 追加 /v1/messages。模型 ID 仍取自本机列表。支持 system、文本、内嵌图片、tool_use、tool_result、max_tokens 和 output_config.effort。只适配通用 Messages 子集，不提供 Claude 模型、扩展思考或供应商的显式缓存断点保证。见[真实 SDK 工具调用示例](../apps/gateway/scripts/verify-messages.ts)。
+Anthropic SDK 的 baseURL 填 `http://127.0.0.1:18741`，由 SDK 追加 /v1/messages。模型 ID 仍取自本机列表。支持 system、文本、内嵌图片、tool_use、tool_result、max_tokens 和 output_config.effort。只适配通用 Messages 子集，不提供 Claude 模型、扩展思考或供应商的显式缓存断点保证。见[真实 SDK 工具调用示例](../../apps/gateway/tools/acceptance/verify-messages.ts)。
 
 ## 可选的 HTTP 流续传
 
-在客户端所在机器运行 `node client-link.ts`，Base URL 改为 `http://127.0.0.1:18742/v1`，密钥沿用主代理的密钥。默认连接本机 18741。可通过 `LOCAL_GATEWAY_BASE` 指定可信的 HTTPS 网关地址，路径必须为 `/v1`。本地服务仅监听 IPv4 回环地址，使用 HTTP/SSE，不代理 WebSocket。直接使用原入口仍然可以在断开时取消生成。
+在客户端所在机器运行 `npm run client-link`，Base URL 改为 `http://127.0.0.1:18742/v1`，密钥沿用主代理的密钥。默认连接本机 18741。可通过 `LOCAL_GATEWAY_BASE` 指定可信的 HTTPS 网关地址，路径必须为 `/v1`。本地服务仅监听 IPv4 回环地址，使用 HTTP/SSE，不代理 WebSocket。直接使用原入口仍然可以在断开时取消生成。
 
 本地服务维持客户端连接。收到响应头后，若本地服务与网关间的传输中断，它最多尝试三次读取同一条流，按写入本地连接的原始字节数继续，不重发生成请求。关闭客户端时尽力删除远端流。首包前断线、客户端退出、网关重启、上游生成失败、超出缓存范围均不能依赖该机制恢复。仅在收到完整工具参数和结束标记后才执行工具。
 
@@ -121,7 +121,7 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 ## 验证与参考
 
-运行 `npm test` 做离线检查。运行 `node apps/gateway/scripts/verify-api.ts` 使用官方 Node SDK 对当前网关真实推理，`--temporary` 使用独立临时端口。可通过 `CASES=stream,tool` 选择用例。使用 `npm ci --ignore-scripts` 安装锁定的 SDK 版本。
+运行 `npm test` 做离线检查。运行 `node apps/gateway/tools/acceptance/verify-api.ts` 使用官方 Node SDK 对当前网关真实推理，`--temporary` 使用独立临时端口。可通过 `CASES=stream,tool` 选择用例。使用 `npm ci --ignore-scripts` 安装锁定的 SDK 版本。
 
 对照 OpenAI 的 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)、[函数调用](https://developers.openai.com/api/docs/guides/function-calling/)、[流式事件](https://developers.openai.com/api/docs/guides/streaming-responses/)和[上下文压缩](https://developers.openai.com/api/reference/resources/responses/methods/compact/)。本页列出的是网关已适配的子集。
 
@@ -139,7 +139,7 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 图片输入可通过 Responses 的 `input_image` 或 Chat 的 `image_url` 发送。生图可使用 `POST /v1/responses` 的 `image_generation` 工具，读取 `image_generation_call.result`，或使用上表的单图端点。套餐按实际用量计点。单图端点的 `usage` 返回上游图片工具用量，未报告时省略。`parent_usage` 另列父模型用量。查套餐实际扣点请使用 `GET /v1/usage`。
 
-音视频可在用户消息中传入字节或引用已上传附件。发送音视频路径字符串不会自动读取本机文件。仅发送文本的客户端可先运行 `node media-upload.ts ./video.mp4`，把返回的引用贴入同一账号的对话。附件默认 15 分钟过期，普通重启后失效。上传时可用 multipart 字段 `expires_after[seconds]` 或命令行变量 `MEDIA_TTL_SECONDS` 设置 60 至 7,200 秒有效期。详见[接入示例、限制和 DSH 等客户端验收](MEDIA-V2.md)。
+音视频可在用户消息中传入字节或引用已上传附件。发送音视频路径字符串不会自动读取本机文件。仅发送文本的客户端可先运行 `npm run media-upload -- ./video.mp4`，把返回的引用贴入同一账号的对话。附件默认 15 分钟过期，普通重启后失效。上传时可用 multipart 字段 `expires_after[seconds]` 或命令行变量 `MEDIA_TTL_SECONDS` 设置 60 至 7,200 秒有效期。详见[接入示例、限制和 DSH 等客户端验收](../archive/MEDIA-V2.md)。
 
 ## 多用户调度与重启
 
@@ -151,8 +151,8 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 每个进程按全局 150 万、单身份 60 万 Token/分钟补充令牌，允许突发使用一分钟的量。`tokenRate` 显示补充速率和拒绝次数。发往模型前估算输入和输出，输出预留最多 4096，未指定时按 1024。完成后用实际用量校正，含缓存输入。用量缺失时保留估算，超出预留从后续余额抵扣。暂时不足返回 429 `token_rate_limited` 和 `Retry-After`，单次估算超出容量返回 413 `token_budget_too_large`。本地拒绝不扣套餐点数。以上均为本机试运行参数。
 
-所有者状态接口的 `scheduling` 还包含自本次进程启动以来的统计。峰值执行数与峰值等待数分别是 `peakRunning`、`peakWaiting`。实际进入等待的累计次数是 `queued`，其中等待超时的次数是 `timedOut`。`rejectedUser`、`rejectedGlobal` 分别统计单账号队列和全局队列满时的本地拒绝次数，同时超限时优先记为单账号。上游限流、额度暂时被占用或转码繁忙不计入这两个值。详见[并发实测](CONCURRENCY.md)。
+所有者状态接口的 `scheduling` 还包含自本次进程启动以来的统计。峰值执行数与峰值等待数分别是 `peakRunning`、`peakWaiting`。实际进入等待的累计次数是 `queued`，其中等待超时的次数是 `timedOut`。`rejectedUser`、`rejectedGlobal` 分别统计单账号队列和全局队列满时的本地拒绝次数，同时超限时优先记为单账号。上游限流、额度暂时被占用或转码繁忙不计入这两个值。详见[并发实测](../archive/CONCURRENCY.md)。
 
 重启恢复默认关闭。仅在网关进程启动时设置 `LOCAL_RESTART_STATE=1`，在正常停止和下次启动时均使用该设置，才能保存并读取加密的 `apps/gateway/.local/restart-state.bin`。快照含主动保存的 Responses 历史及未过期附件的抽帧和转写，沿用原过期时间。下次启用恢复时读取后删除，停机期间加密文件会保留。需要原账号、原所有者 Key 及对应用户 Key。不会恢复正在生成的流、未保存对话或意外崩溃前的状态。请同时保护网关密钥和快照文件。
 
-详见[并发验收](FAIRNESS.md)和[预留、结算及幂等键](MONTHLY.md)。
+详见[并发验收](../archive/FAIRNESS.md)和[预留、结算及幂等键](MONTHLY.md)。

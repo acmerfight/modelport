@@ -50,9 +50,9 @@ JS
 | Client | Setup |
 | --- | --- |
 | OpenAI-compatible client | Set the base URL to `http://127.0.0.1:18741/v1` and the API key to the **contents** of `apps/gateway/.local/dsh.token`. Choose an ID from `GET /v1/models`. |
-| DSH | Run `node dsh.ts web`. The launcher supplies the key and opens the web UI. |
-| Codex CLI or desktop | Run `node codex-local.ts install` to add a provider to `~/.codex/config.toml`. Then run `codex -p local-dsh` or select **ModelPort** for a new desktop chat. |
-| Pi | Follow the [Pi setup](docs/GUIDE.zh-CN.md#pi) to launch a read-only profile. |
+| DSH | Run `npm run dsh -- web`. The launcher supplies the key and opens the web UI. |
+| Codex CLI or desktop | Run `npm run codex-local -- install` to add a provider to `~/.codex/config.toml`. Then run `codex -p local-dsh` or select **ModelPort** for a new desktop chat. |
+| Pi | Follow the [Pi setup](docs/guides/GUIDE.zh-CN.md#pi) to launch a read-only profile. |
 
 ## Sign-in options
 
@@ -62,17 +62,17 @@ JS
 | `npm start -- --codex` | Existing Codex `auth.json` | Same features |
 | `npm start -- --oauth` | Connect your ChatGPT plan with `npm start -- login` first | Owner only. Output limits are omitted by default. Image generation is unavailable. |
 
-Before switching modes, [stop the gateway](docs/GUIDE.zh-CN.md#常见问题) with `kill <PID>` after checking its process ID with `npm start -- status`. To sign out of standalone Codex, run `npm start -- logout --codex-oauth`. The owner key does not spend monthly points. Use [a separate monthly key](docs/MONTHLY.md) to track a quota.
+Before switching modes, [stop the gateway](docs/guides/GUIDE.zh-CN.md#常见问题) with `kill <PID>` after checking its process ID with `npm start -- status`. To sign out of standalone Codex, run `npm start -- logout --codex-oauth`. The owner key does not spend monthly points. Use [a separate monthly key](docs/guides/MONTHLY.md) to track a quota.
 
 ## What you can do
 
 - **Run agent sessions.** Stream output, pass tool calls back to the client, and compact long conversations. Your client decides which tools to run.
 - **Monitor usage.** The gateway queues requests by user and tracks usage per key. Open `apps/gateway/.local/monitor.html` to see latency, reported prompt cache hits, and token usage. Keep this link private.
-- **Recover a stream.** Run `node client-link.ts` and point the client at `http://127.0.0.1:18742/v1`. The helper can resume a buffered stream after a brief gateway connection loss without resending the prompt.
+- **Recover a stream.** Run `npm run client-link` and point the client at `http://127.0.0.1:18742/v1`. The helper can resume a buffered stream after a brief gateway connection loss without resending the prompt.
 - **Work with media.** Send images or generate new ones. Optional local tools extract video frames and transcribe audio before inference.
 
-Run `npm test` offline without signing in, or `npm run ci:check` for the full project checks. The Worker preview needs Bash and jq. See [deployment and rollback](docs/DEPLOYMENT.md) for the protected release process.
+Run `npm test` offline without signing in, or `npm run ci:check` for the full project checks. The Worker preview needs Bash and jq. See [deployment and rollback](docs/guides/DEPLOYMENT.md) for the protected release process.
 
-**Guides in Chinese** · [API](docs/API.md) · [Clients and troubleshooting](docs/GUIDE.zh-CN.md) · [Media](docs/MEDIA-V2.md) · [Usage and quotas](docs/MONTHLY.md)
+**Guides in Chinese** · [API](docs/guides/API.md) · [Clients and troubleshooting](docs/guides/GUIDE.zh-CN.md) · [Media](docs/guides/API.md#多模态实测) · [Usage and quotas](docs/guides/MONTHLY.md)
 
-[MIT License](LICENSE)
+[Developer guide in Chinese](docs/README.md) · [MIT License](LICENSE)
