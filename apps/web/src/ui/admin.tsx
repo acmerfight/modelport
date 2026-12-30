@@ -21,7 +21,7 @@ function Receipt({ data, close }: { data: Result; close: () => void }) {
     const fields = [
         [zh.email, data.email],
         [zh.loginAddress, data.password ? location.origin + "/" : null],
-        [zh.temp, data.password],
+        [zh.loginPassword, data.password],
         [zh.apiBase, data.key ? data.base : null],
         [zh.apiKey, data.key],
     ] as const;

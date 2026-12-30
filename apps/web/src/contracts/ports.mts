@@ -22,7 +22,6 @@ type Login = {
 };
 export type Actor = Account & { readonly token: string; readonly version: number };
 type Secret = { readonly cipher: string; readonly digest: string };
-type Reset = { readonly password: string; readonly expires: number };
 type Attempt = {
     readonly id: string;
     readonly text: string;
@@ -50,8 +49,8 @@ export type Store = {
             created: number;
         }[]
     >;
-    add(actor: Actor, name: string, email: string, password: string, expires: number, secret: Secret): Promise<boolean>;
-    reset(actor: Actor, name: string, change: Reset): Promise<boolean>;
+    add(actor: Actor, name: string, email: string, password: string, secret: Secret): Promise<boolean>;
+    reset(actor: Actor, name: string, password: string): Promise<boolean>;
     beginAccess(
         actor: Actor,
         name: string,

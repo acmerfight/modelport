@@ -6,7 +6,7 @@ import { renderAnswer } from "../src/ui/answer.mts";
 import { first, second, setup } from "./support/chat.mts";
 
 scenario(
-    "Given two members, When a search and an image complete, Then only the owner can revisit verified citations and private image bytes until deletion",
+    "Given two members, When searching two cities on one site and drawing, Then only the owner can revisit distinct city links and the private image until deletion",
     async (t) => {
         const { call, admin, create, peer } = setup(t);
         const owner = await admin();
@@ -24,9 +24,10 @@ scenario(
         assert.doesNotMatch(result, /base64|\/9j\//);
         const [search, picture] = history.parse(await (await call(a, "/chats/" + id)).json());
         assert.ok(search && picture?.image);
-        assert.equal(search.sources?.length, 1);
+        assert.equal(search.sources?.length, 2);
         const markup = renderToStaticMarkup(renderAnswer(search.answer, search.sources));
-        assert.match(markup, /href="https:\/\/example.org\/guide"/);
+        assert.match(markup, /href="https:\/\/example.org\/beijing"[^>]*>Beijing<\/a>/);
+        assert.match(markup, /href="https:\/\/example.org\/shanghai"[^>]*>Shanghai<\/a>/);
         assert.doesNotMatch(markup, /javascript:|<img|evil.invalid/);
         const path = "/images/" + picture.image;
         const image = await call(a, path);
@@ -39,6 +40,37 @@ scenario(
         assert.equal(peer.used(second), 0);
         assert.equal((await call(a, "/chats/" + id, undefined, {}, "DELETE")).status, 204);
         assert.equal((await call(a, path)).status, 404);
+    },
+);
+scenario(
+    "Given a private drawing, When its owner asks about it and requests an edit, Then the model gets the selected image and only the owner can open the new version",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const owner = await admin();
+        const a = await create(owner, "alice", first);
+        const b = await create(owner, "bob", second);
+        const id = crypto.randomUUID();
+        const draw = await call(a, "/chats", { id, revision: 0, text: "draw", mode: "image" });
+        assert.match(await draw.text(), /"done"/);
+        const [original] = history.parse(await (await call(a, "/chats/" + id)).json());
+        assert.ok(original?.image);
+        const bytes = await (await call(a, "/images/" + original.image)).arrayBuffer();
+        const images = ["data:image/jpeg;base64," + Buffer.from(bytes).toString("base64")];
+        const files = [{ name: "drawing.jpg", kind: "image", text: "", images }];
+        const ask = await call(a, "/chats", { id, revision: 1, text: "describe drawing", files, mode: "chat" });
+        assert.match(await ask.text(), /red crane/);
+        const edit = await call(a, "/chats", { id, revision: 2, text: "recolor", files, mode: "image" });
+        assert.match(await edit.text(), /"drawing"/);
+        const saved = await (await call(a, "/chats/" + id)).text();
+        assert.doesNotMatch(saved, /base64|image_url/);
+        const [old, reply, updated] = history.parse(JSON.parse(saved));
+        assert.equal(old?.image, original.image);
+        assert.equal(reply?.image, undefined);
+        assert.ok(updated?.image && updated.image !== original.image);
+        assert.equal((await call(a, "/images/" + updated.image)).status, 200);
+        assert.equal((await call(b, "/images/" + updated.image)).status, 404);
+        assert.equal(peer.used(first), 3);
+        assert.equal(peer.used(second), 0);
     },
 );
 scenario(

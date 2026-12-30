@@ -1,9 +1,12 @@
 import { z } from "zod";
-import { event } from "../contracts/api.mts";
+import { event, type Mode } from "../contracts/api.mts";
 import { errors, zh } from "../locale/zh.mts";
 
 class Problem extends Error {}
-export function notice(e: unknown) {
+export function notice(e: unknown, mode?: Mode) {
+    if (mode === "image" && e instanceof Problem && e.message === "request_exceeds_balance") {
+        return zh.imageBalance;
+    }
     return e instanceof Problem ? (errors[e.message] ?? zh.failure) : zh.failure;
 }
 export async function request(

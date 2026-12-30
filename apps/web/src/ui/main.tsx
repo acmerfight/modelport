@@ -1,7 +1,6 @@
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { z } from "zod";
 import { type Account, account, credentials } from "../contracts/api.mts";
 import { zh } from "../locale/zh.mts";
 import { Admin } from "./admin.tsx";
@@ -13,18 +12,10 @@ const channel = new BroadcastChannel("modelport-login");
 function Login({ onLogin, ended }: { onLogin: (user: Account) => void; ended: boolean }) {
     const [busy, setBusy] = useState(false),
         [error, fail] = useState("");
-    const [challenge, change] = useState<{ name: string; password: string }>();
     async function enter(form: HTMLFormElement) {
-        const data = new FormData(form);
-        if (challenge && data.get("newPassword") !== data.get("confirm")) {
-            fail(zh.mismatch);
-            return;
-        }
-        const input = credentials.safeParse(
-            challenge ? { ...challenge, newPassword: data.get("newPassword") } : Object.fromEntries(data),
-        );
+        const input = credentials.safeParse(Object.fromEntries(new FormData(form)));
         if (!input.success) {
-            fail(challenge ? zh.invalidPassword : zh.checkCredentials);
+            fail(zh.checkCredentials);
             return;
         }
         setBusy(true);
@@ -32,11 +23,6 @@ function Login({ onLogin, ended }: { onLogin: (user: Account) => void; ended: bo
         try {
             const res = await request("", "/login", input.data);
             const result: unknown = await res.json();
-            if (z.object({ change: z.literal(true) }).safeParse(result).success) {
-                change(input.data);
-                reveal(false);
-                return;
-            }
             onLogin(account.parse(result));
             channel.postMessage("login");
         } catch (e) {
@@ -53,103 +39,57 @@ function Login({ onLogin, ended }: { onLogin: (user: Account) => void; ended: bo
             <div className="print" aria-hidden="true" />
             <div className="panel">
                 <form
-                    key={challenge ? "new" : "start"}
                     onInput={() => fail("")}
                     onSubmit={(e) => {
                         e.preventDefault();
                         void enter(e.currentTarget);
                     }}
                 >
-                    <h1>{challenge ? zh.firstLogin : admin ? zh.adminTitle : zh.title}</h1>
+                    <h1>{admin ? zh.adminTitle : zh.title}</h1>
                     <p role={ended ? "status" : undefined}>
-                        {challenge ? zh.firstHelp : ended ? zh.sessionEnded : admin ? zh.adminIntro : zh.intro}
+                        {ended ? zh.sessionEnded : admin ? zh.adminIntro : zh.intro}
                     </p>
-                    {challenge ? (
-                        <>
-                            <label htmlFor="new">{zh.choosePassword}</label>
-                            <div className="control">
-                                <input
-                                    name="newPassword"
-                                    id="new"
-                                    type="password"
-                                    autoComplete="new-password"
-                                    placeholder={zh.passRule}
-                                    minLength={12}
-                                    maxLength={128}
-                                    required
-                                />
-                            </div>
-                            <label htmlFor="confirm">{zh.confirmPassword}</label>
-                            <div className="control">
-                                <input
-                                    name="confirm"
-                                    id="confirm"
-                                    type="password"
-                                    autoComplete="new-password"
-                                    minLength={12}
-                                    maxLength={128}
-                                    required
-                                />
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <label htmlFor="account">{admin ? zh.name : zh.email}</label>
-                            <div className="control">
-                                <input
-                                    id="account"
-                                    name="name"
-                                    autoComplete="username"
-                                    autoCapitalize="none"
-                                    spellCheck={false}
-                                    defaultValue={admin ? "admin" : ""}
-                                    required
-                                    type={admin ? "text" : "email"}
-                                    readOnly={admin}
-                                    maxLength={254}
-                                    placeholder={admin ? zh.signPrompt : "name@example.com"}
-                                />
-                            </div>
-                            <label htmlFor="password">{zh.password}</label>
-                            <div className="control">
-                                <input
-                                    id="password"
-                                    name="password"
-                                    type={visible ? "text" : "password"}
-                                    required
-                                    maxLength={128}
-                                    autoComplete="current-password"
-                                    placeholder={zh.passPrompt}
-                                />
-                                <button
-                                    type="button"
-                                    className="icon"
-                                    aria-label={visible ? zh.hidePass : zh.showPass}
-                                    onClick={() => reveal((x) => !x)}
-                                >
-                                    {visible ? <EyeOff /> : <Eye />}
-                                </button>
-                            </div>
-                        </>
-                    )}
-                    <Warning message={error} />
-                    <button className="solid" disabled={busy} type="submit">
-                        {busy ? zh.signing : challenge ? zh.firstLogin : zh.login}
-                        <ArrowRight />
-                    </button>
-                    {challenge && (
+                    <label htmlFor="account">{admin ? zh.name : zh.email}</label>
+                    <div className="control">
+                        <input
+                            id="account"
+                            name="name"
+                            autoComplete="username"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            defaultValue={admin ? "admin" : ""}
+                            required
+                            type={admin ? "text" : "email"}
+                            readOnly={admin}
+                            maxLength={254}
+                            placeholder={admin ? zh.signPrompt : "name@example.com"}
+                        />
+                    </div>
+                    <label htmlFor="password">{zh.password}</label>
+                    <div className="control">
+                        <input
+                            id="password"
+                            name="password"
+                            type={visible ? "text" : "password"}
+                            required
+                            maxLength={128}
+                            autoComplete="current-password"
+                            placeholder={zh.passPrompt}
+                        />
                         <button
                             type="button"
-                            className="backLogin"
-                            disabled={busy}
-                            onClick={() => {
-                                change(undefined);
-                                fail("");
-                            }}
+                            className="icon"
+                            aria-label={visible ? zh.hidePass : zh.showPass}
+                            onClick={() => reveal((x) => !x)}
                         >
-                            {zh.goBack}
+                            {visible ? <EyeOff /> : <Eye />}
                         </button>
-                    )}
+                    </div>
+                    <Warning message={error} />
+                    <button className="solid" disabled={busy} type="submit">
+                        {busy ? zh.signing : zh.login}
+                        <ArrowRight />
+                    </button>
                 </form>
             </div>
         </main>

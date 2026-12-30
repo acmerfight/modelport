@@ -54,9 +54,6 @@ async function route(r: Request, api: Service) {
     }
     if (path === "/login" && post) {
         const sessionData = await api.login(await body(r), r.headers.get("cf-connecting-ip") ?? "local");
-        if ("change" in sessionData) {
-            return Response.json({ change: true });
-        }
         return Response.json(sessionData.account, { headers: { "Set-Cookie": session(sessionData.value, secure) } });
     }
     const cookie = r.headers.get("Cookie")?.match(/(?:^|;\s*)mpchat=([a-f0-9]{64})(?:;|$)/)?.[1] ?? "";

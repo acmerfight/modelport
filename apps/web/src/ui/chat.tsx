@@ -37,7 +37,7 @@ import { Brand, Logout, modelLabel, useBalance, useConfirmation, Warning } from 
 import { EffortPicker } from "./effort.tsx";
 import { Matches, type ReadingMatch } from "./matches.tsx";
 import { accepted, mediaMessage, prepare } from "./media.mts";
-import { FileChip, Messages } from "./messages.tsx";
+import { FileChip, type ImageChoice, Messages } from "./messages.tsx";
 
 const compact = matchMedia("(max-width: 760px)");
 const suggestions = [
@@ -76,14 +76,23 @@ export function Chat({ name, label }: { name: string; label: string }) {
         [away, setAway] = useState(false),
         [listStatus, report] = useState(""),
         [intent, chooseIntent] = useState<(typeof suggestions)[number]>();
-    const [tool, chooseTool] = useState<Mode>("auto");
+    const [selection, chooseTool] = useState<Mode | ImageChoice>("auto");
     const [activity, showActivity] = useState("");
-    const [files, attach] = useState<Attachment[]>([]),
+    const [draft, attach] = useState<{ file: Attachment; imageId?: string | undefined }[]>([]),
         [processing, progress] = useState(""),
         [drag, over] = useState(false);
+    const files = draft.map((item) => item.file);
+    // 从图片进入的工具只在原图仍被选中时生效。用户手动选择的工具独立于附件。
+    const tool =
+        typeof selection === "string"
+            ? selection
+            : draft.some((item) => item.imageId === selection.id)
+              ? selection.mode
+              : "auto";
     const active = useRef<AbortController | null>(null);
     const writes = useRef(Promise.resolve());
     const log = useRef<HTMLDivElement>(null),
+        content = useRef<HTMLDivElement>(null),
         field = useRef<HTMLTextAreaElement>(null),
         follow = useRef(true),
         input = useRef<HTMLInputElement>(null),
@@ -97,7 +106,13 @@ export function Chat({ name, label }: { name: string; label: string }) {
     const model = catalog.find((item) => item.id === preferred) ?? catalog[0];
     const selected = model?.id ?? "";
     const tools = model?.hosted_tools;
+    const unavailable =
+        (tool === "search" && !tools?.includes("web_search")) ||
+        (tool === "image" && !tools?.includes("image_generation"));
     const hasFiles = files.length > 0 || rows.some((t) => t.files?.length);
+    const autoTools = tool === "auto" && Boolean(tools?.length);
+    const opening =
+        autoTools && tools?.includes("web_search") && tools.includes("image_generation") ? zh.prompt : zh.chatHint;
     const ModeIcon = { auto: Compass, search: Globe, image: ImageIcon, chat: MessageCircle }[tool];
     const level = model?.reasoning_efforts.find((v) => v === model.preferred_effort && v !== model.default_effort);
     const balance = useBalance(name, "/usage", version);
@@ -122,16 +137,24 @@ export function Chat({ name, label }: { name: string; label: string }) {
     }, [busy, saved, name, id]);
     const dirty = Boolean(text.trim() || files.length || pending || processing);
     const question = [intent?.prompt, text.trim()].filter(Boolean).join("\n\n") || (files.length ? zh.fileAsk : "");
-    const needsPhoto = intent?.kind === "photo" && !files.some((file) => file.images.length);
+    const hasImage = files.some((file) => file.images.length);
+    const needsPhoto = intent?.kind === "photo" && !hasImage;
+    const fileOnly = files.length > 0 && tool !== "image" && tool !== "search";
+    const followUp = rows.at(-1)?.image ? zh.imageFollowUp : zh.followUp;
+    const chatHint = files.length ? zh.extra : (intent?.hint ?? (empty ? opening : followUp));
+    const hint = { auto: chatHint, chat: chatHint, search: zh.webHint, image: hasImage ? zh.editHint : zh.drawHint }[
+        tool
+    ];
     const tooLong = question.length > messageLimit;
     const ready = Boolean(
         selected &&
+            !unavailable &&
             !balance.inactive &&
             !locked &&
             rows.length < 100 &&
             !tooLong &&
             !needsPhoto &&
-            (text.trim() || files.length || intent?.kind === "inspire"),
+            (text.trim() || fileOnly || intent?.kind === "inspire"),
     );
     useEffect(() => {
         if (dirty) {
@@ -229,8 +252,12 @@ export function Chat({ name, label }: { name: string; label: string }) {
         if (log.current) {
             observer.observe(log.current);
         }
+        // 图片解码会改变内容高度，此时滚动容器的尺寸可能没有变化。
+        if (!empty && content.current) {
+            observer.observe(content.current);
+        }
         return () => observer.disconnect();
-    }, [align]);
+    }, [align, empty]);
     function latest() {
         locate(undefined);
         follow.current = true;
@@ -259,7 +286,6 @@ export function Chat({ name, label }: { name: string; label: string }) {
     }
     function prefer(change: Preference) {
         if (change.model !== selected) {
-            chooseTool("auto");
             fail("");
         }
         pick(change.model);
@@ -344,42 +370,57 @@ export function Chat({ name, label }: { name: string; label: string }) {
             setBusy(false);
         }
     }
-    async function add(items: File[]) {
-        if (!items.length || active.current) {
-            return;
-        }
-        const all = [...files];
-        if (items.length + all.length > 4) {
-            fail(zh.fileTooMany);
-            return;
-        }
-        if (new Set([...files, ...items].map((f) => f.name)).size !== files.length + items.length) {
-            fail(zh.duplicateFile);
-            return;
-        }
-        const c = new AbortController();
-        active.current = c;
-        fail("");
-        progress(zh.reading);
-        try {
-            for (const f of items) {
-                all.push(await prepare(f, c.signal, progress));
+    const add = useCallback(
+        async (items: File[], reference?: ImageChoice) => {
+            if (!items.length || active.current) {
+                return;
             }
-            if (!attachments.safeParse(all).success) {
+            if (reference && draft.some((item) => item.imageId === reference.id)) {
+                chooseTool(reference);
+                fail("");
+                field.current?.focus();
+                return;
+            }
+            const all = [...draft];
+            if (items.length + all.length > 4) {
                 fail(zh.fileTooMany);
                 return;
             }
-            attach(all);
-        } catch (e) {
-            if (!c.signal.aborted) {
-                fail(mediaMessage(e));
+            const names = [...draft.map(({ file }) => file.name), ...items.map((file) => file.name)];
+            if (new Set(names).size !== names.length) {
+                fail(zh.duplicateFile);
+                return;
             }
-        } finally {
-            progress("");
-            active.current = null;
-            field.current?.focus();
-        }
-    }
+            const c = new AbortController();
+            active.current = c;
+            fail("");
+            progress(zh.reading);
+            try {
+                for (const f of items) {
+                    all.push({ file: await prepare(f, c.signal, progress), imageId: reference?.id });
+                }
+                c.signal.throwIfAborted();
+                if (!attachments.safeParse(all.map((item) => item.file)).success) {
+                    fail(zh.fileTooMany);
+                    return;
+                }
+                attach(all);
+                if (reference) {
+                    chooseTool(reference);
+                    chooseIntent(undefined);
+                }
+            } catch (e) {
+                if (!c.signal.aborted) {
+                    fail(mediaMessage(e));
+                }
+            } finally {
+                progress("");
+                active.current = null;
+                field.current?.focus();
+            }
+        },
+        [draft],
+    );
     async function ask() {
         if (!ready || active.current) {
             return;
@@ -433,7 +474,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
                     fail(zh.cut);
                 }
             } else if (!c.signal.aborted) {
-                fail(notice(e));
+                fail(notice(e, tool));
             }
         } finally {
             active.current = null;
@@ -562,9 +603,15 @@ export function Chat({ name, label }: { name: string; label: string }) {
                 </header>
                 <div className="scroll" ref={log} onScroll={position}>
                     {!empty && (
-                        <div className="content" role="log">
+                        <div className="content" role="log" ref={content}>
                             {rows.map((turn) => (
-                                <Messages name={name} key={id + "-" + turn.seq} turn={turn} />
+                                <Messages
+                                    name={name}
+                                    key={id + "-" + turn.seq}
+                                    turn={turn}
+                                    onUse={turn.image && !locked ? add : undefined}
+                                    canEdit={Boolean(turn.image && tools?.includes("image_generation"))}
+                                />
                             ))}
                             {pending && <Messages name={name} activity={activity} turn={pending} streaming />}
                         </div>
@@ -602,6 +649,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                 ? zh.fullDraft
                                 : error ||
                                   (!balance.inactive && modelError) ||
+                                  (unavailable && zh.unavailableMode) ||
                                   preferenceError ||
                                   (rows.length >= 100 ? zh.tooLong : "")
                         }
@@ -631,7 +679,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                         file={f}
                                         remove={() => {
                                             if (!active.current) {
-                                                attach(files.filter((x) => x !== f));
+                                                attach(draft.filter((x) => x.file !== f));
                                                 fail("");
                                             }
                                         }}
@@ -672,20 +720,8 @@ export function Chat({ name, label }: { name: string; label: string }) {
                         <textarea
                             ref={field}
                             rows={2}
-                            aria-label={zh.prompt}
-                            placeholder={
-                                drag
-                                    ? zh.drop
-                                    : needsPhoto
-                                      ? zh.addPhoto
-                                      : files.length
-                                        ? zh.extra
-                                        : tool === "search"
-                                          ? zh.webHint
-                                          : tool === "image"
-                                            ? zh.drawHint
-                                            : (intent?.hint ?? (empty ? zh.prompt : zh.followUp))
-                            }
+                            aria-label={zh.messageLabel}
+                            placeholder={drag ? zh.drop : needsPhoto ? zh.addPhoto : hint}
                             value={text}
                             readOnly={busy || Boolean(pending)}
                             aria-invalid={tooLong}
@@ -732,13 +768,15 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                 <Paperclip />
                                 <span>{zh.upload}</span>
                             </button>
-                            {tools?.length ? (
+                            {tools?.length || unavailable ? (
                                 <label
-                                    className={"toolMode " + tool}
-                                    title={tool === "auto" ? zh.toolHint : zh.modes[tool]}
+                                    className="toolMode"
+                                    data-mode={tool}
+                                    title={autoTools ? (hasFiles ? zh.privateHint : zh.toolHint) : zh.modes[tool]}
                                 >
                                     <ModeIcon size={17} />
-                                    <span>{zh.modes[tool]}</span>
+                                    <span className="modeName">{zh.modes[tool]}</span>
+                                    <span className="modeShort">{zh.shortModes[tool]}</span>
                                     <ChevronDown size={14} />
                                     <select
                                         aria-label={zh.tools}
@@ -751,10 +789,15 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                         }}
                                     >
                                         <option value="auto">{zh.modes.auto}</option>
-                                        {tools.includes("web_search") && (
+                                        {unavailable && (
+                                            <option value={tool} disabled>
+                                                {zh.modes[tool]}
+                                            </option>
+                                        )}
+                                        {tools?.includes("web_search") && (
                                             <option value="search">{zh.modes.search}</option>
                                         )}
-                                        {tools.includes("image_generation") && (
+                                        {tools?.includes("image_generation") && (
                                             <option value="image">{zh.modes.image}</option>
                                         )}
                                         <option value="chat">{zh.modes.chat}</option>
@@ -774,6 +817,11 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                 </button>
                             ) : (
                                 <label className="picker" title={catalog.length === 1 ? zh.oneModel : zh.pick}>
+                                    {selected && (
+                                        <span className="compactModel" aria-hidden="true">
+                                            {modelLabel(selected).replace(/^GPT-/, "")}
+                                        </span>
+                                    )}
                                     <select
                                         value={selected}
                                         aria-label={zh.pick}
@@ -827,7 +875,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
                         </div>
                     </form>
                     {!pending && tool === "search" && <small className="fileHint">{zh.searchWarning}</small>}
-                    {!pending && hasFiles && tool === "auto" && <small className="fileHint">{zh.privateHint}</small>}
+                    {!pending && hasFiles && autoTools && <small className="fileHint">{zh.privateHint}</small>}
                     {files.length > 0 && !pending && (
                         <small className="fileHint">
                             {files.length} {zh.draftFiles} · {zh.fileHint}
@@ -845,7 +893,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                     onClick={() => {
                                         const next = intent === option ? undefined : option;
                                         chooseIntent(next);
-                                        if (next?.kind === "photo" && !files.some((file) => file.images.length)) {
+                                        if (next?.kind === "photo" && !hasImage) {
                                             input.current?.click();
                                         } else {
                                             field.current?.focus();

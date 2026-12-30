@@ -5,7 +5,7 @@ import { z } from "zod";
 import { history, threads } from "../src/contracts/api.mts";
 import { zh } from "../src/locale/zh.mts";
 import { renderAnswer } from "../src/ui/answer.mts";
-import { first, password, second, setup, signIn } from "./support/chat.mts";
+import { first, password, type Session, second, setup, signIn } from "./support/chat.mts";
 
 scenario(
     "Given an anonymous visitor, When reading conversations, Then the data is private and never cached",
@@ -48,24 +48,19 @@ scenario(
         const { call, admin, create, peer } = setup(t);
         const owner = await admin();
         const a = await create(owner, "alice", first);
-        const reset = async () =>
-            z
-                .object({ password: z.string() })
-                .parse(await (await call(owner, "/members/" + a.name, { reset: true })).json()).password;
         const name = "alice@example.test";
-        const expired = await reset();
+        const reset = await call(owner, "/members/" + a.name, { reset: true });
+        const issued = z.object({ password: z.string() }).parse(await reset.json()).password;
         assert.equal((await call(a, "/usage")).status, 401);
-        clock.tick(86400000);
-        assert.equal((await call(null, "/login", { name, password: expired })).status, 401);
-        const newOwner = await admin();
-        const update = await call(newOwner, "/members/" + a.name, { reset: true });
-        const temp = z.object({ password: z.string() }).parse(await update.json()).password;
-        const next = password + "x";
-        assert.equal((await call(null, "/login", { name, password })).status, 401);
-        assert.equal((await call(null, "/login", { name, password: temp, newPassword: next })).status, 200);
-        const current = await signIn(call, name, next);
-        assert.equal((await call(current, "/password", { password: next, newPassword: password })).status, 204);
+        assert.equal((await call(null, "/login", { name, password: a.password })).status, 401);
+        clock.tick(2 * 86400000);
+        const current = await signIn(call, name, issued);
+        const secondDevice = await signIn(call, name, issued);
+        assert.equal((await call(current, "/password", { password: a.password, newPassword: password })).status, 400);
+        assert.equal((await call(current, "/password", { password: issued, newPassword: password })).status, 204);
         assert.equal((await call(current, "/me")).status, 401);
+        assert.equal((await call(secondDevice, "/me")).status, 401);
+        assert.equal((await call(null, "/login", { name, password: issued })).status, 401);
         const changed = await signIn(call, name, password);
         assert.match(
             await (await call(changed, "/chats", { id: crypto.randomUUID(), revision: 0, text: "hello" })).text(),
@@ -187,7 +182,7 @@ scenario(
         const owner = await admin();
         const a = await create(owner, "alice", first);
         const b = await create(owner, "bob", second);
-        const other = await signIn(call, "alice", password);
+        const other = await signIn(call, "alice", a.password);
         const id = crypto.randomUUID();
         const old = { id, revision: 0, request_id: crypto.randomUUID() };
         const fresh = { id, revision: 0, text: "replacement" };
@@ -300,7 +295,7 @@ scenario(
         const { admin, create, call, peer } = setup(t);
         const a = await create(await admin(), "alice", first);
         const b = await create(await admin(), "bob", second);
-        const details = async (user: typeof a) => (await call(user, "/models?details=1")).json();
+        const details = async (user: Session) => (await call(user, "/models?details=1")).json();
         const base = {
             id: "test-model",
             hosted_tools: ["web_search", "image_generation"],
@@ -347,7 +342,7 @@ scenario(
         const owner = await admin();
         const a = await create(owner, "alice", first);
         const b = await create(owner, "bob", second);
-        const details = async (user: typeof a) => (await call(user, "/models?details=1")).json();
+        const details = async (user: Session) => (await call(user, "/models?details=1")).json();
         const base = await details(b);
         const sol = { model: "test-model", reasoning_effort: "medium" };
         const vision = { model: "vision", reasoning_effort: "persistent" };
@@ -359,7 +354,7 @@ scenario(
         assert.deepEqual(await details(b), base);
         await call(a, "/logout", {});
         assert.equal((await call(a, "/preferences", sol)).status, 401);
-        const next = await signIn(call, "alice", password);
+        const next = await signIn(call, "alice", a.password);
         const one = {
             id: "test-model",
             hosted_tools: ["web_search", "image_generation"],
@@ -451,7 +446,7 @@ scenario(
         assert.match(new TextDecoder().decode((await reader.read()).value), /intro/);
         assert.equal((await call(owner, "/members/" + a.name, { active: false })).status, 204);
         assert.equal((await call(owner, "/members/" + a.name, { active: true })).status, 204);
-        const next = await signIn(call, "alice", password);
+        const next = await signIn(call, "alice", a.password);
         assert.equal((await call(next, "/chats/" + data.id)).status, 404);
         peer.streamPause = undefined;
         const fresh = await call(next, "/chats", { ...data, text: "continue" });
@@ -492,7 +487,7 @@ scenario(
             assert.equal(result.status, 401);
             assert.deepEqual(await result.json(), { error: "login_required" });
         }
-        assert.equal((await call(null, "/login", { name: "alice@example.test", password })).status, 401);
+        assert.equal((await call(null, "/login", { name: "alice@example.test", password: a.password })).status, 401);
     },
 );
 scenario(
@@ -553,6 +548,26 @@ scenario(
     },
 );
 scenario(
+    "Given an answer with a comparison and CSV, When reopening it, Then the table has headers and the code block can be copied separately",
+    async (t) => {
+        const { admin, create, call } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const text =
+            "Results\n\n| City | Seats |\n| --- | ---: |\n| Dublin | **900** |\n| York | 780 |\n\n```csv\nCity,Seats\nDublin,900\nYork,780\n```";
+        assert.match(await (await call(member, "/chats", { id, revision: 0, text })).text(), /done/);
+        const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
+        assert.ok(turn);
+        const html = renderToStaticMarkup(renderAnswer(turn.answer));
+        assert.match(html, /<table[\s>]/);
+        assert.match(html, /<th[^>]*>City<\/th>/);
+        assert.match(html, /<td[^>]*><strong>900<\/strong><\/td>/);
+        assert.ok(html.includes(`aria-label="${zh.copyCode}"`));
+        assert.ok(html.includes(`aria-label="${zh.copyTable}"`));
+        assert.match(html, /<code[^>]*>City,Seats\nDublin,900\nYork,780/);
+    },
+);
+scenario(
     "Given a Chinese reply with inline code and untrusted markup, When opening the saved chat, Then emphasis renders and only safe formatting survives",
     async (t) => {
         const { admin, create, call } = setup(t);
@@ -572,8 +587,8 @@ scenario(
 );
 
 scenario(
-    "Given an invited email, When using its temporary password, Then private data requires a one-time password change and an API rotation preserves the session",
-    async (t) => {
+    "Given an invited member, When first signing in after a week, Then the issued password works directly and independently of API key rotation",
+    async (t, clock) => {
         const { call, admin } = setup(t);
         const owner = await admin();
         const email = "Carol+home@EXAMPLE.org";
@@ -581,17 +596,14 @@ scenario(
         assert.equal(invite.status, 201);
         const invitation = z.object({ key: z.string(), password: z.string() }).parse(await invite.json());
         assert.match(invitation.key, /^sk-month-/);
-        const credentials = { name: email.toLowerCase(), password: invitation.password };
-        const firstLogin = await call(null, "/login", credentials);
-        assert.equal(firstLogin.headers.get("set-cookie"), null);
-        assert.deepEqual(await firstLogin.json(), { change: true });
-        const set = await call(null, "/login", { ...credentials, newPassword: password });
-        assert.equal(set.status, 200);
-        assert.equal((await call(null, "/login", credentials)).status, 401);
-        const user = await signIn(call, credentials.name, password);
-        assert.equal((await call(owner, "/members/" + user.name, { api: "rotate" })).status, 200);
+        clock.tick(7 * 86400000);
+        const user = await signIn(call, email.toLowerCase(), invitation.password);
+        const updated = await call(await admin(), "/members/" + user.name, { api: "rotate" });
+        assert.equal(updated.status, 200);
         assert.equal((await call(user, "/usage")).status, 200);
         assert.equal((await call(user, "/members/" + user.name, { api: "rotate" })).status, 403);
+        assert.equal((await call(user, "/logout", {})).status, 204);
+        assert.equal((await signIn(call, email, invitation.password)).name, user.name);
     },
 );
 
@@ -603,9 +615,8 @@ scenario(
         const email = "plain@example.test";
         const invite = await call(owner, "/members", { email, verified: true, api: false });
         const receipt = z.object({ password: z.string(), api: z.literal(false) }).parse(await invite.json());
-        const login = await call(null, "/login", { name: email, password: receipt.password, newPassword: password });
-        const path = "/members/" + z.object({ name: z.string() }).parse(await login.json()).name;
-        const member = await signIn(call, email, password);
+        const member = await signIn(call, email, receipt.password);
+        const path = "/members/" + member.name;
         const status = async () => (await call(owner, path + "/key")).json();
         assert.deepEqual(await status(), { api: false });
         assert.equal((await call(member, path + "/key")).status, 403);
@@ -623,11 +634,16 @@ scenario(
     async (t, clock) => {
         const { call, admin, create } = setup(t);
         const owner = await admin();
-        await create(owner, "alice", first);
+        const alice = await create(owner, "alice", first);
         const other = await create(owner, "bob", second);
         clock.tick(60000);
         const login = (name: string, network: number) =>
-            call(null, "/login", { name, password }, { "CF-Connecting-IP": "192.0.2." + network });
+            call(
+                null,
+                "/login",
+                { name, password: name === "bob@example.test" ? other.password : alice.password },
+                { "CF-Connecting-IP": "192.0.2." + network },
+            );
         for (let i = 1; i <= 20; i++) {
             assert.equal((await login(i % 2 ? "ALICE@EXAMPLE.TEST" : "alice@example.test", i)).status, 200);
         }
@@ -656,7 +672,7 @@ scenario(
         const stop = await call(owner, path, { active: false });
         assert.equal(stop.status, 502);
         assert.equal((await call(a, "/chats")).status, 401);
-        assert.equal((await call(null, "/login", { name: "alice@example.test", password })).status, 401);
+        assert.equal((await call(null, "/login", { name: "alice@example.test", password: a.password })).status, 401);
         assert.equal((await call(b, "/usage")).status, 200);
         assert.deepEqual(await state(), { name: a.name, active: false, pending: true });
         assert.equal((await call(owner, path + "/key")).status, 403);
@@ -668,7 +684,7 @@ scenario(
         assert.deepEqual(await state(), { name: a.name, active: false, pending: false });
         assert.equal((await call(owner, path, { active: true })).status, 204);
         assert.equal((await call(a, "/me")).status, 401);
-        const fresh = await signIn(call, "alice", password);
+        const fresh = await signIn(call, "alice", a.password);
         assert.equal((await call(fresh, "/usage")).status, 200);
         peer.lostDisableReplies = 1;
         assert.equal((await call(owner, path, { active: false })).status, 204);
