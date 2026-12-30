@@ -188,6 +188,9 @@ export function normalize(body: Body, catalog: ReadonlyMap<string, Model>, id?: 
         }
         if (i.type === "additional_tools") {
             checkTools(i.tools);
+            if (i.tools?.some((tool) => hostedTools.has(tool.type))) {
+                invalid("unsupported_tool_scope", "input");
+            }
             return i;
         }
         if (i.type === "compaction") {
@@ -302,8 +305,24 @@ export function normalize(body: Body, catalog: ReadonlyMap<string, Model>, id?: 
         instructions: body.instructions || "Follow the client instructions. Use available tools when needed.",
     });
     const b = req.body;
-    // Native Codex owns its ordered tool blocks, instructions and history.
-    if (native) {
+    // Hosted tools require full Responses even when the model advertises Lite.
+    // A later tool block changes scope mid-history and cannot be promoted safely.
+    const hosted = tools.some((tool) => hostedTools.has(tool.type));
+    if (
+        hosted &&
+        native &&
+        (messages[0]?.type !== "additional_tools" || messages.slice(1).some((item) => item.type === "additional_tools"))
+    ) {
+        invalid("unsupported_tool_scope", "input");
+    }
+    if (hosted || (!spec.lite && !native)) {
+        b.input = native ? messages.slice(1) : messages;
+        if (!b.input.length) {
+            invalid("empty_input", "input");
+        }
+        b.tools = native ? [...(messages[0]?.tools ?? []), ...tools] : tools;
+        b.instructions = body.instructions || "Follow the client instructions.";
+    } else if (native) {
         b.input = messages;
         if (tools.length) {
             b.tools = tools;
@@ -311,31 +330,17 @@ export function normalize(body: Body, catalog: ReadonlyMap<string, Model>, id?: 
         if (body.instructions) {
             b.instructions = body.instructions;
         }
-    } else if (spec.lite) {
+    } else {
         b.input = [...b.input.slice(0, 2), ...messages];
-        // Hosted tools use the top-level Responses field, separate from client functions.
-        const hosted = tools.filter((t) => hostedTools.has(t.type));
-        if (hosted.length) {
-            b.tools = hosted;
-            const first = b.input[0];
-            if (!first) {
-                invalid("empty_input");
-            }
-            b.input = [{ ...first, tools: tools.filter((t) => !hostedTools.has(t.type)) }, ...b.input.slice(1)];
-        }
         req.syntheticPrefix = true;
         stabilizePrefix(req);
-    } else {
-        b.input = messages;
-        b.tools = tools;
-        b.instructions = body.instructions || "Follow the client instructions.";
-    }
-    if (!spec.lite) {
-        delete req.headers["x-openai-internal-codex-responses-lite"];
-        delete b.reasoning?.context;
     }
     if (body.reasoning) {
         b.reasoning = { ...b.reasoning, ...body.reasoning, effort };
+    }
+    if (hosted || !spec.lite) {
+        delete req.headers["x-openai-internal-codex-responses-lite"];
+        delete b.reasoning?.context;
     }
     for (const k of [
         "text",

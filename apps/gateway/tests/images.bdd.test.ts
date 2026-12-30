@@ -30,10 +30,19 @@ async function server(t: TestContext) {
         report: (r) => rows.push(r),
         async *send(q) {
             calls++;
-            if (lastText(q.body) === "lookup") {
+            if (
+                q.headers["x-openai-internal-codex-responses-lite"] ||
+                q.body.reasoning?.context ||
+                q.body.input.some((i) => i.type === "additional_tools")
+            ) {
+                throw failure("unsupported_value", 400);
+            }
+            if (lastText(q.body)?.startsWith("lookup")) {
                 const first = q.body.input[0];
                 if (
                     !q.body.tools?.some((t) => t.type === "web_search") ||
+                    (lastText(q.body) === "lookup with function" &&
+                        !q.body.tools?.some((t) => t.name === "local_read")) ||
                     first?.id ||
                     first?.tools?.some((t) => t.type === "web_search")
                 ) {
@@ -42,7 +51,15 @@ async function server(t: TestContext) {
                 const search = { type: "web_search_call", id: "ws_1", status: "completed", action: { type: "search" } };
                 yield { type: "response.web_search_call.searching", item_id: "ws_1" };
                 yield { type: "response.output_item.done", item: search };
-                yield { type: "response.completed", response: { status: "completed", output: [search], usage } };
+                yield {
+                    type: "response.completed",
+                    response: {
+                        status: "completed",
+                        output: [search],
+                        usage,
+                        tool_usage: { web_search: { num_requests: 0 } },
+                    },
+                };
                 return;
             }
             if (lastText(q.body) === "reject") {
@@ -51,7 +68,7 @@ async function server(t: TestContext) {
             yield { type: "response.image_generation_call.partial_image", partial_image_b64: "YQ==" };
             yield { type: "response.output_item.done", item: img };
             const status = lastText(q.body) === "truncated" ? "incomplete" : "completed";
-            yield { type: "response." + status, response: { status, output: [img], usage, tool_usage } };
+            yield { type: `response.${status}`, response: { status, output: [img], usage, tool_usage } };
         },
     });
     const link = await startLink({ base: gw.url });
@@ -61,7 +78,7 @@ async function server(t: TestContext) {
         db.close();
     });
     function call(path: string, data?: object, member = a, idem = "case1") {
-        const headers = { authorization: "Bearer " + member.key, "idempotency-key": idem };
+        const headers = { authorization: `Bearer ${member.key}`, "idempotency-key": idem };
         return fetch(link.url + path, {
             headers,
             method: data ? "POST" : "GET",
@@ -129,5 +146,47 @@ scenario(
         assert.equal(calls(), 2);
         assert.equal(db.info(a.id).used_points, 7.0432);
         assert.equal(db.info(a.id).reserved_points, 0);
+    },
+);
+
+scenario(
+    "Given an agent with a native tool block, When it requests hosted search alongside local tools, Then it gets a metered search and can keep using its own functions",
+    async (t) => {
+        const { call, db, a } = await server(t);
+        const lookup = await call("/responses", {
+            model,
+            stream: true,
+            reasoning: { effort: "low", context: "all_turns" },
+            input: [
+                {
+                    type: "additional_tools",
+                    role: "developer",
+                    tools: [{ type: "function", name: "local_read", parameters: { type: "object" } }],
+                },
+                { role: "user", content: "lookup with function" },
+            ],
+            tools: [{ type: "web_search", external_web_access: true }],
+        });
+        assert.equal(lookup.status, 200);
+        assert.match(await lookup.text(), /response.web_search_call.searching/);
+        assert.equal(db.info(a.id).web_search.count, 1);
+    },
+);
+scenario(
+    "Given a mid-conversation change in available tools, When the caller mixes it with hosted search, Then the gateway rejects the ambiguous scope without any charge",
+    async (t) => {
+        const { call, db, a } = await server(t);
+        const result = await call("/responses", {
+            model,
+            input: [
+                { role: "user", content: "earlier" },
+                { type: "additional_tools", role: "developer", tools: [] },
+                { role: "user", content: "lookup" },
+            ],
+            tools: [{ type: "web_search" }],
+        });
+        assert.equal(result.status, 400);
+        assert.equal(replies.failure.parse(await result.json()).error.code, "unsupported_tool_scope");
+        assert.equal(db.info(a.id).used_points, 0);
     },
 );

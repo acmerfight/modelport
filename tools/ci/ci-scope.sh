@@ -29,6 +29,7 @@ report() {
 if [[ -z "$base" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     case "$target" in
         gateway) gateway=true; fly=true ;;
+        verify-tools) gateway=true ;;
         web) web=true; d1=true; worker=true ;;
         check) gateway=true; web=true; relay=true; image=true; bundle=true; d1=true ;;
         *) exit 1 ;;
