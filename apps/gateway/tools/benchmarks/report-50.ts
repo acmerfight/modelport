@@ -39,7 +39,11 @@ if (files.length !== 1) {
     throw Error("Expected one isolated DSH session");
 }
 const trace = lines(
-    execFileSync("zstd", ["-dc", join(sessions, files[0] ?? "")], { encoding: "utf8", maxBuffer: 64000000 }),
+    execFileSync("zstd", ["-dc", join(sessions, files[0] ?? "")], {
+        encoding: "utf8",
+        timeout: 30000,
+        maxBuffer: 64000000,
+    }),
 );
 const events = (type: string) => trace.filter((e) => e.type === type).map((e) => e.data);
 const messages = events("assistant/message");

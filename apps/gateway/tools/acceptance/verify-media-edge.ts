@@ -10,6 +10,7 @@ const g = await sharedGateway(),
 async function op(name: string, path: string, body: unknown, expect: number, method = "POST") {
     const multi = body instanceof FormData;
     const r = await fetch(url + path, {
+        signal: AbortSignal.timeout(180000),
         method,
         headers: { authorization: "Bearer " + g.token, ...(multi ? {} : { "content-type": "application/json" }) },
         body: multi ? body : JSON.stringify(body),

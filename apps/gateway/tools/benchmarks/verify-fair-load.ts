@@ -57,6 +57,7 @@ async function exercise(name: string, who: number[]) {
     });
     async function run(u: number, n: number) {
         const res = await fetch(gw.url + "/responses", {
+            signal: AbortSignal.timeout(180000),
             method: "POST",
             headers: { authorization: "Bearer " + expectValue(users.get(u)).key },
             body: JSON.stringify({ input: String(n), model, max_output_tokens: 128 }),
@@ -76,7 +77,12 @@ async function exercise(name: string, who: number[]) {
         let info: ReturnType<typeof replies.status.parse>["scheduling"] | undefined;
         for (let n = 0; n < 150; n++) {
             const status = replies.status.parse(
-                await (await fetch(gw.url + "/status", { headers: { authorization: "Bearer " + key } })).json(),
+                await (
+                    await fetch(gw.url + "/status", {
+                        signal: AbortSignal.timeout(10000),
+                        headers: { authorization: "Bearer " + key },
+                    })
+                ).json(),
             );
             info = status.scheduling;
             if (info && info.running + info.waiting + metrics.length === who.length) {

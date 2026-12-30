@@ -15,7 +15,8 @@ const gw = await startGateway({
     expectedAccount: currentAccount(),
 });
 const headers = { authorization: "Bearer " + key, "content-type": "application/json" };
-const get = async () => replies.plan.parse(await (await fetch(gw.url + "/usage", { headers })).json());
+const get = async () =>
+    replies.plan.parse(await (await fetch(gw.url + "/usage", { signal: AbortSignal.timeout(10000), headers })).json());
 try {
     const before = await get();
     const res = await fetch(gw.url + "/chat/completions", {

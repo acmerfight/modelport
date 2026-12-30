@@ -40,6 +40,8 @@ for (const client of selected) {
             return post(req, ...args);
         },
     });
+    const lifetime = new AbortController();
+    const limit = AbortSignal.any([lifetime.signal, AbortSignal.timeout(1200000)]);
     const workers = ["A", "B"].map((name) => {
         const member = monthly.issue(name, name + "@example.test");
         const tag = "REF-" + randomBytes(6).toString("hex");
@@ -59,7 +61,11 @@ for (const client of selected) {
             }
         });
         p.send({ url: gw.url, key: member.key, tag });
-        return { p, member, ready: once(p, "message"), done: once(p, "exit") };
+        return {
+            p,
+            member,
+            ready: once(p, "message", { signal: AbortSignal.any([limit, AbortSignal.timeout(120000)]) }),
+        };
     });
     try {
         const ready = await Promise.all(workers.map((x) => x.ready));
@@ -69,7 +75,9 @@ for (const client of selected) {
         for (const x of workers) {
             x.p.send({ start: true });
         }
-        const responses = await Promise.all(workers.map((x) => once(x.p, "message").then((x) => x[0])));
+        const responses = await Promise.all(
+            workers.map((x) => once(x.p, "message", { signal: limit }).then((x) => x[0])),
+        );
         const accounts = workers.map(({ member }, i) => {
             const r = reports.filter((x) => x.member === member.id);
             const info = monthly.info(member.id);
@@ -101,8 +109,13 @@ for (const client of selected) {
             join(process.env["ACCEPTANCE_ROOT"] || ".local/four", client + ".concurrent.json"),
             JSON.stringify(result, null, 2),
         );
-        await Promise.all(workers.map((x) => x.done));
+        await Promise.all(
+            workers.map(({ p }) =>
+                p.exitCode === null && p.signalCode === null ? once(p, "exit", { signal: limit }) : undefined,
+            ),
+        );
     } finally {
+        lifetime.abort();
         gw.close();
         monthly.close();
         for (const w of workers) {

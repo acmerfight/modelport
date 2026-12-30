@@ -121,11 +121,8 @@ for (const path of files) {
                 }
             }
         }
-        if (contract && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
+        if (!test && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
             const name = node.expression.getText();
-            if (name === "Error") {
-                issue(node, "Construct a typed error with a stable code");
-            }
             if (
                 /^(?:(?:globalThis|window|self)\.)?fetch$/.test(name) ||
                 (ts.isNewExpression(node) && /^(?:globalThis\.)?Request$/.test(name))
@@ -133,6 +130,12 @@ for (const path of files) {
                 if (!hasSignal(node.arguments?.[1])) {
                     issue(node, "Pass a cancellation signal with a deadline to fetch");
                 }
+            }
+        }
+        if (contract && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
+            const name = node.expression.getText();
+            if (name === "Error") {
+                issue(node, "Construct a typed error with a stable code");
             }
             if (name === "Promise.reject" && literalFailure(node.arguments?.[0])) {
                 issue(node, "Reject with a typed error");
