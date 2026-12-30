@@ -68,6 +68,18 @@ async function route(r: Request, api: Service) {
     if (!expected) {
         throw new Fault(409, "account_changed");
     }
+    const image = /^\/images\/([^/]+)$/.exec(path);
+    if (image && get) {
+        const bytes = await api.image(a, image[1] ?? "");
+        return new Response(bytes, {
+            headers: {
+                "Content-Type": "image/jpeg",
+                "Content-Disposition": 'inline; filename="modelport.jpg"',
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+            },
+        });
+    }
     if (path === "/password" && post) {
         await api.password(a, await body(r, 1024));
         return new Response(null, { status: 204, headers: { "Set-Cookie": session("", secure) } });
@@ -126,7 +138,7 @@ async function route(r: Request, api: Service) {
                 async pull(controller) {
                     const event = await generation.next();
                     controller.enqueue(encoder.encode("data: " + JSON.stringify(event) + "\n\n"));
-                    if (event.type !== "text") {
+                    if (event.type === "done" || event.type === "error") {
                         controller.close();
                     }
                 },

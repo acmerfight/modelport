@@ -47,6 +47,7 @@ export async function receive(
     body: object,
     signal: AbortSignal,
     append: (v: string) => void,
+    progress: (value: "searching" | "drawing") => void,
 ) {
     const response = await request(name, "/chats", body, signal, { requestId });
     if (!response.body) {
@@ -68,12 +69,16 @@ export async function receive(
                 }
                 const data = event.parse(JSON.parse(frame.slice(6)));
                 if (data.type === "done") {
-                    return;
+                    return { image: data.image, sources: data.sources };
                 }
                 if (data.type === "error") {
                     throw new Problem(data.code);
                 }
-                append(data.value);
+                if (data.type === "status") {
+                    progress(data.value);
+                } else {
+                    append(data.value);
+                }
             }
         }
     } catch (error) {

@@ -70,6 +70,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             const preferred = info.default_effort ?? profile?.default_effort;
             return {
                 id,
+                hosted_tools: profile?.hosted_tools,
                 reasoning_efforts: levels,
                 default_effort: levels.find((level) => level === preferred) ?? null,
             };
@@ -273,6 +274,14 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             const { q } = parse(z.strictObject({ q: z.string().trim().min(1).max(90) }), body);
             return store.threads(a, q);
         },
+        async image(a: Actor, id: string) {
+            role(a, false);
+            const jpeg = await store.image(a, parse(z.uuid(), id));
+            if (!jpeg) {
+                throw new Fault(404, "missing");
+            }
+            return Uint8Array.from(atob(jpeg), (c) => c.charCodeAt(0));
+        },
         async history(a: Actor, id: string) {
             role(a, false);
             const rows = await store.turns(a, parse(z.uuid(), id));
@@ -335,7 +344,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 }
                 signal.throwIfAborted();
                 const key = await secret(a, a.name);
-                const { info, allowed, choices } = await catalog(key, signal, Boolean(input.reasoning_effort));
+                const { info, allowed, choices } = await catalog(key, signal, true);
                 if (info.status !== "active") {
                     throw info.status === "expired" ? new Fault(403, "plan") : new Fault(402, "quota");
                 }
@@ -353,15 +362,41 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                     throw new Fault(403, "forbidden");
                 }
                 signal.throwIfAborted();
-                const source = await port.send(
-                    key,
-                    model,
-                    input.files,
-                    turns,
-                    input.text,
-                    signal,
-                    input.reasoning_effort,
-                );
+                const tools = choices.find((item) => item.id === model)?.hosted_tools ?? [];
+                // 有附件的对话不自动发起外部检索，用户可逐轮明确选择。
+                const auto = input.mode === "auto" && !input.files.length && !turns.some((t) => t.files?.length);
+                const search = tools.includes("web_search") && (auto || input.mode === "search");
+                const image = tools.includes("image_generation") && (auto || input.mode === "image");
+                if ((input.mode === "search" && !search) || (input.mode === "image" && !image)) {
+                    throw new Fault(400, "tool_unavailable");
+                }
+                const send = (image: boolean) =>
+                    port.send(key, model, input.files, turns, input.text, signal, {
+                        effort: input.reasoning_effort,
+                        requestId: input.requestId,
+                        mode: input.mode,
+                        search,
+                        image,
+                    });
+                // 仅当网关明确在预留阶段拒绝时，去掉可选生图。沿用幂等键，绝不重放已开始的生成。
+                const source = await send(image).catch(async (error: unknown) => {
+                    if (
+                        !(
+                            auto &&
+                            image &&
+                            error instanceof Fault &&
+                            error.status === 402 &&
+                            error.message === "request_exceeds_balance"
+                        )
+                    ) {
+                        throw error;
+                    }
+                    if (!(await store.pending(a, input))) {
+                        throw new Fault(403, "forbidden");
+                    }
+                    signal.throwIfAborted();
+                    return send(false);
+                });
                 let answer = "";
                 let sealed = false;
                 let checkAt = 0;
@@ -369,7 +404,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                     if (!sealed) {
                         await release();
                     }
-                    await source.return(undefined);
+                    await source.return({ sources: [] });
                 };
                 return {
                     async next(): Promise<EventData> {
@@ -385,21 +420,28 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                                     signal.throwIfAborted();
                                     checkAt = Date.now() + 2000;
                                 }
-                                answer += item.value;
+                                if (item.value.type === "status") {
+                                    return item.value;
+                                }
+                                answer += item.value.value;
                                 if (answer.length > 200000) {
                                     throw new Fault(502, "incomplete");
                                 }
-                                return { type: "text", value: item.value };
+                                return item.value;
                             }
-                            if (!answer.trim()) {
+                            if (!answer.trim() && !item.value.jpeg) {
                                 throw new Fault(502, "interrupted");
                             }
-                            if (!(await store.commit(a, input, answer, model, input.files))) {
+                            if (!(await store.commit(a, input, answer, model, input.files, item.value))) {
                                 throw new Fault(409, "changed");
                             }
                             sealed = true;
                             finish();
-                            return { type: "done" };
+                            return {
+                                type: "done",
+                                sources: item.value.sources.length ? item.value.sources : undefined,
+                                image: item.value.jpeg ? unique : undefined,
+                            };
                         } catch (error) {
                             await close();
                             return {

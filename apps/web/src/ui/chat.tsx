@@ -2,7 +2,11 @@ import {
     ArrowDown,
     ArrowUp,
     ChevronDown,
+    Compass,
+    Globe,
+    Image as ImageIcon,
     LoaderCircle,
+    MessageCircle,
     PanelLeft,
     Paperclip,
     Plus,
@@ -19,8 +23,10 @@ import {
     attachments,
     catalogResponse,
     history,
+    type Mode,
     type ModelDetails,
     messageLimit,
+    mode,
     type Preference,
     type Turn,
     threads,
@@ -70,6 +76,8 @@ export function Chat({ name, label }: { name: string; label: string }) {
         [away, setAway] = useState(false),
         [listStatus, report] = useState(""),
         [intent, chooseIntent] = useState<(typeof suggestions)[number]>();
+    const [tool, chooseTool] = useState<Mode>("auto");
+    const [activity, showActivity] = useState("");
     const [files, attach] = useState<Attachment[]>([]),
         [processing, progress] = useState(""),
         [drag, over] = useState(false);
@@ -88,6 +96,9 @@ export function Chat({ name, label }: { name: string; label: string }) {
     const preferred = choice || catalog.find((item) => item.selected)?.id || rows.at(-1)?.model;
     const model = catalog.find((item) => item.id === preferred) ?? catalog[0];
     const selected = model?.id ?? "";
+    const tools = model?.hosted_tools;
+    const hasFiles = files.length > 0 || rows.some((t) => t.files?.length);
+    const ModeIcon = { auto: Compass, search: Globe, image: ImageIcon, chat: MessageCircle }[tool];
     const level = model?.reasoning_efforts.find((v) => v === model.preferred_effort && v !== model.default_effort);
     const balance = useBalance(name, "/usage", version);
     const { confirm, dialog } = useConfirmation();
@@ -235,6 +246,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
         save(data);
         preview(undefined);
         if (next !== id) {
+            chooseTool("auto");
             chooseIntent(undefined);
             write("");
             attach([]);
@@ -247,6 +259,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
     }
     function prefer(change: Preference) {
         if (change.model !== selected) {
+            chooseTool("auto");
             fail("");
         }
         pick(change.model);
@@ -386,17 +399,28 @@ export function Chat({ name, label }: { name: string; label: string }) {
         latest();
         preview({ ...base, answer });
         try {
-            await receive(
+            const result = await receive(
                 name,
                 attempt.request_id,
-                { id, revision: attempt.revision, text: question, model: selected, reasoning_effort: level, files },
+                {
+                    id,
+                    revision: attempt.revision,
+                    mode: tool,
+                    text: question,
+                    model: selected,
+                    reasoning_effort: level,
+                    files,
+                },
                 c.signal,
                 (v) => {
+                    showActivity("");
                     answer += v;
                     preview({ ...base, answer });
                 },
+                (value) => showActivity(value === "searching" ? zh.webSearching : zh.drawing),
             );
-            save((prev) => [...prev, { ...base, answer }]);
+            save((prev) => [...prev, { ...base, answer, ...result }]);
+            chooseTool("auto");
             chooseIntent(undefined);
             attach([]);
         } catch (e) {
@@ -414,6 +438,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
         } finally {
             active.current = null;
             preview(undefined);
+            showActivity("");
             refresh((x) => x + 1);
             field.current?.focus();
         }
@@ -539,9 +564,9 @@ export function Chat({ name, label }: { name: string; label: string }) {
                     {!empty && (
                         <div className="content" role="log">
                             {rows.map((turn) => (
-                                <Messages key={id + "-" + turn.seq} turn={turn} />
+                                <Messages name={name} key={id + "-" + turn.seq} turn={turn} />
                             ))}
-                            {pending && <Messages turn={pending} streaming />}
+                            {pending && <Messages name={name} activity={activity} turn={pending} streaming />}
                         </div>
                     )}
                 </div>
@@ -655,7 +680,11 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                       ? zh.addPhoto
                                       : files.length
                                         ? zh.extra
-                                        : (intent?.hint ?? (empty ? zh.prompt : zh.followUp))
+                                        : tool === "search"
+                                          ? zh.webHint
+                                          : tool === "image"
+                                            ? zh.drawHint
+                                            : (intent?.hint ?? (empty ? zh.prompt : zh.followUp))
                             }
                             value={text}
                             readOnly={busy || Boolean(pending)}
@@ -703,6 +732,35 @@ export function Chat({ name, label }: { name: string; label: string }) {
                                 <Paperclip />
                                 <span>{zh.upload}</span>
                             </button>
+                            {tools?.length ? (
+                                <label
+                                    className={"toolMode " + tool}
+                                    title={tool === "auto" ? zh.toolHint : zh.modes[tool]}
+                                >
+                                    <ModeIcon size={17} />
+                                    <span>{zh.modes[tool]}</span>
+                                    <ChevronDown size={14} />
+                                    <select
+                                        aria-label={zh.tools}
+                                        value={tool}
+                                        disabled={locked}
+                                        onChange={(e) => {
+                                            chooseTool(mode.parse(e.target.value));
+                                            fail("");
+                                            field.current?.focus();
+                                        }}
+                                    >
+                                        <option value="auto">{zh.modes.auto}</option>
+                                        {tools.includes("web_search") && (
+                                            <option value="search">{zh.modes.search}</option>
+                                        )}
+                                        {tools.includes("image_generation") && (
+                                            <option value="image">{zh.modes.image}</option>
+                                        )}
+                                        <option value="chat">{zh.modes.chat}</option>
+                                    </select>
+                                </label>
+                            ) : null}
                             {modelError ? (
                                 <button
                                     type="button"
@@ -768,6 +826,8 @@ export function Chat({ name, label }: { name: string; label: string }) {
                             )}
                         </div>
                     </form>
+                    {!pending && tool === "search" && <small className="fileHint">{zh.searchWarning}</small>}
+                    {!pending && hasFiles && tool === "auto" && <small className="fileHint">{zh.privateHint}</small>}
                     {files.length > 0 && !pending && (
                         <small className="fileHint">
                             {files.length} {zh.draftFiles} · {zh.fileHint}

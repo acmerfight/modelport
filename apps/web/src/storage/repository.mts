@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { history, labels, preferences, threads } from "../contracts/api.mts";
+import { history, labels, preferences, sources, threads } from "../contracts/api.mts";
 import type { Actor, Store } from "../contracts/ports.mts";
 import { conversationTitle } from "../locale/zh.mts";
 
@@ -251,15 +251,23 @@ export function repository(db: Database): Store {
         },
         async turns(a, id) {
             const data = await stmt(
-                `SELECT seq,question,answer,model,attachments FROM turns WHERE owner=? AND chat=? AND answer IS NOT NULL AND ${live} ORDER BY seq`,
+                `SELECT seq,question,answer,model,attachments,sources,CASE WHEN jpeg IS NOT NULL THEN attempt END image FROM turns WHERE owner=? AND chat=? AND answer IS NOT NULL AND ${live} ORDER BY seq`,
                 a.name,
                 id,
                 ...auth(a),
             ).all();
             return history.parse(
                 data.results.map((item) => {
-                    const row = z.object({ attachments: z.string() }).passthrough().parse(item);
-                    return { ...row, files: labels.parse(JSON.parse(row.attachments)) };
+                    const row = z
+                        .object({ attachments: z.string(), sources: z.string(), image: z.string().nullable() })
+                        .passthrough()
+                        .parse(item);
+                    return {
+                        ...row,
+                        image: row.image ?? undefined,
+                        sources: row.sources === "[]" ? undefined : sources.parse(JSON.parse(row.sources)),
+                        files: labels.parse(JSON.parse(row.attachments)),
+                    };
                 }),
             );
         },
@@ -306,13 +314,24 @@ export function repository(db: Database): Store {
                 ).first()) !== null
             );
         },
-        commit(a, t, answer, model, files) {
+        async image(a, id) {
+            const row = await stmt(
+                `SELECT jpeg FROM turns WHERE owner=? AND attempt=? AND answer IS NOT NULL AND jpeg IS NOT NULL AND ${live}`,
+                a.name,
+                id,
+                ...auth(a),
+            ).first();
+            return z.object({ jpeg: z.string() }).nullable().parse(row)?.jpeg ?? null;
+        },
+        commit(a, t, answer, model, files, result) {
             return changed(
                 stmt(
-                    `UPDATE turns SET answer=?,model=?,attachments=?,pending_session=NULL,pending_request=NULL WHERE owner=? AND attempt=? AND answer IS NULL AND ${live}`,
+                    `UPDATE turns SET answer=?,model=?,attachments=?,sources=?,jpeg=NULLIF(?,''),pending_session=NULL,pending_request=NULL WHERE owner=? AND attempt=? AND answer IS NULL AND ${live}`,
                     answer,
                     model,
                     JSON.stringify(files.map(({ name, kind }) => ({ name, kind }))),
+                    JSON.stringify(result.sources),
+                    result.jpeg ?? "",
                     a.name,
                     t.unique,
                     ...auth(a),

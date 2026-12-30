@@ -1,5 +1,17 @@
 import type { MemberCommand, MemberGrant } from "@modelport/contracts";
-import type { Account, Attachment, Effort, ModelDetails, Preference, Preferences, Turn, Usage } from "./api.mts";
+import type {
+    Account,
+    Attachment,
+    Effort,
+    EventData,
+    Mode,
+    ModelDetails,
+    Preference,
+    Preferences,
+    Source,
+    Turn,
+    Usage,
+} from "./api.mts";
 
 type Login = {
     readonly name: string;
@@ -18,6 +30,8 @@ type Attempt = {
     readonly unique: string;
     readonly requestId: string;
 };
+export type Result = { readonly sources: Source[]; readonly jpeg?: string };
+export type Progress = Extract<EventData, { type: "text" | "status" }>;
 export type Store = {
     limit(scope: string, max: number): Promise<boolean>;
     allowsAccess(name: string, digest: string): Promise<boolean>;
@@ -56,7 +70,15 @@ export type Store = {
     remove(actor: Actor, id: string): Promise<boolean>;
     claim(actor: Actor, input: Attempt): Promise<boolean>;
     pending(actor: Actor, input: Attempt): Promise<boolean>;
-    commit(actor: Actor, input: Attempt, answer: string, model: string, files: Attachment[]): Promise<boolean>;
+    image(actor: Actor, id: string): Promise<string | null>;
+    commit(
+        actor: Actor,
+        input: Attempt,
+        answer: string,
+        model: string,
+        files: Attachment[],
+        result: Result,
+    ): Promise<boolean>;
     release(input: Attempt): Promise<void>;
     cancel(actor: Actor, id: string, revision: number, requestId: string): Promise<void>;
     clean(): Promise<void>;
@@ -74,7 +96,7 @@ export type Provider = {
         turns: Turn[],
         question: string,
         signal: AbortSignal,
-        effort?: Effort,
-    ): Promise<AsyncGenerator<string>>;
+        options: { requestId: string; mode: Mode; search: boolean; image: boolean; effort: Effort | undefined },
+    ): Promise<AsyncGenerator<Progress, Result>>;
 };
 export type Settings = { readonly admin: string; readonly secret: string; readonly management?: string | undefined };
