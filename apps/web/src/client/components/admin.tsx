@@ -178,7 +178,20 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
             </header>
             <main>
                 <section className="pageTitle">
-                    <h1>{zh.users}</h1>
+                    <div className="row">
+                        <h1>{zh.users}</h1>
+                        {users && users.length > 0 && (
+                            <button
+                                type="button"
+                                className="addMember"
+                                disabled={busy}
+                                onClick={() => address.current?.focus()}
+                            >
+                                <Plus />
+                                {zh.openUser}
+                            </button>
+                        )}
+                    </div>
                     <p>{zh.bindTip}</p>
                 </section>
                 <div ref={feedback}>

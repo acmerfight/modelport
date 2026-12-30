@@ -13,6 +13,7 @@ type Props = {
 };
 export function ToolPicker({ autoTools, tool, tools, locked, hasFiles, unavailable, onChange }: Props) {
     const ModeIcon = { auto: Compass, search: Globe, image: ImageIcon, chat: MessageCircle }[tool];
+    const manual = autoTools && hasFiles;
 
     return tools.visible ? (
         <label
@@ -21,8 +22,8 @@ export function ToolPicker({ autoTools, tool, tools, locked, hasFiles, unavailab
             title={autoTools ? (hasFiles ? zh.privateHint : zh.toolHint) : zh.modes[tool]}
         >
             <ModeIcon size={17} />
-            <span className="modeName">{zh.modes[tool]}</span>
-            <span className="modeShort">{zh.shortModes[tool]}</span>
+            <span className="modeName">{manual ? zh.manualTools : zh.modes[tool]}</span>
+            <span className="modeShort">{manual ? zh.manualTools : zh.shortModes[tool]}</span>
             <ChevronDown size={14} />
             <select
                 aria-label={zh.tools}
@@ -32,7 +33,7 @@ export function ToolPicker({ autoTools, tool, tools, locked, hasFiles, unavailab
                     onChange(e.target.value);
                 }}
             >
-                <option value="auto">{zh.modes.auto}</option>
+                <option value="auto">{hasFiles ? zh.manualTools : zh.modes.auto}</option>
                 {unavailable && (
                     <option value={tool} disabled>
                         {zh.modes[tool]}

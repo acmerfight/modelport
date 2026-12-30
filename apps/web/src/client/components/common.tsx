@@ -22,17 +22,13 @@ export function modelLabel(id: string) {
 
 function Password({ profile, dirty }: { readonly profile: Profile; readonly dirty: boolean }) {
     const dialog = useRef<HTMLDialogElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
     const { passwordError: error, submitting: busy, clearPassword } = profile;
     return (
         <>
-            <button
-                type="button"
-                className="icon"
-                aria-label={zh.changePassword}
-                title={zh.changePassword}
-                onClick={() => dialog.current?.showModal()}
-            >
+            <button ref={trigger} type="button" className="accountAction" onClick={() => dialog.current?.showModal()}>
                 <KeyRound />
+                {zh.changePassword}
             </button>
             <dialog
                 ref={dialog}
@@ -41,6 +37,7 @@ function Password({ profile, dirty }: { readonly profile: Profile; readonly dirt
                 onClose={(e) => {
                     clearPassword();
                     e.currentTarget.querySelector("form")?.reset();
+                    trigger.current?.focus();
                 }}
             >
                 <h2>{zh.changePassword}</h2>
@@ -59,14 +56,13 @@ function Password({ profile, dirty }: { readonly profile: Profile; readonly dirt
                         <input type="password" name="password" autoComplete="current-password" required />
                     </label>
                     <label>
-                        {zh.choosePassword}
+                        {zh.choosePassword} <small>{zh.passRule}</small>
                         <input
                             type="password"
                             name="newPassword"
                             minLength={12}
                             maxLength={128}
                             autoComplete="new-password"
-                            placeholder={zh.passRule}
                             required
                         />
                     </label>
@@ -101,21 +97,35 @@ export function Logout({
     readonly beforeExit?: (leave: () => void) => void;
 }) {
     const { logout, logoutError: error } = profile;
+    const at = label.lastIndexOf("@");
     return (
         <div className="profile">
             <div className="row">
-                <span className="avatar">{label[0]?.toUpperCase()}</span>
-                <strong title={label}>{label}</strong>
+                <div className="identity">
+                    <span className="avatar">{label[0]?.toUpperCase()}</span>
+                    <strong>
+                        {at > 0 ? (
+                            <>
+                                {label.slice(0, at)}
+                                <wbr />
+                                {label.slice(at)}
+                            </>
+                        ) : (
+                            label
+                        )}
+                    </strong>
+                </div>
                 {beforeExit && <Password profile={profile} dirty={dirty} />}
                 <button
                     type="button"
-                    className="icon"
-                    title={zh.signout}
+                    className={beforeExit ? "accountAction" : "icon"}
+                    title={beforeExit ? undefined : zh.signout}
                     aria-label={zh.signout}
                     disabled={profile.submitting}
                     onClick={() => (beforeExit ? beforeExit(logout) : void logout())}
                 >
                     <LogOut />
+                    {beforeExit && zh.signout}
                 </button>
             </div>
             <Warning message={error} />

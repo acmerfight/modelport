@@ -1,8 +1,8 @@
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { zh } from "../../shared/locale/zh.ts";
-import { Brand, Warning } from "./common.tsx";
+import { Brand } from "./common.tsx";
 
 type Props = {
     readonly message: string;
@@ -14,6 +14,15 @@ type Props = {
 };
 export function Login({ admin, message, busy, error, clear, enter }: Props) {
     const [visible, reveal] = useState(false);
+    const password = useRef<HTMLInputElement>(null);
+    useEffect(() => {
+        if (
+            error &&
+            (document.activeElement === document.body || document.activeElement instanceof HTMLButtonElement)
+        ) {
+            password.current?.focus();
+        }
+    }, [error]);
     return (
         <main className="login">
             <Brand />
@@ -23,11 +32,14 @@ export function Login({ admin, message, busy, error, clear, enter }: Props) {
                     onInput={() => clear()}
                     onSubmit={(e) => {
                         e.preventDefault();
+                        reveal(false);
                         enter(new FormData(e.currentTarget));
                     }}
                 >
                     <h1>{admin ? zh.adminTitle : zh.title}</h1>
-                    <p role={message ? "status" : undefined}>{message || (admin ? zh.adminIntro : zh.intro)}</p>
+                    <p id="login-help" role={error ? "alert" : message ? "status" : undefined}>
+                        {error || message || (admin ? zh.adminIntro : zh.intro)}
+                    </p>
                     <label htmlFor="account">{admin ? zh.name : zh.email}</label>
                     <div className="control">
                         <input
@@ -40,6 +52,7 @@ export function Login({ admin, message, busy, error, clear, enter }: Props) {
                             required
                             type={admin ? "text" : "email"}
                             readOnly={admin}
+                            tabIndex={admin ? -1 : undefined}
                             maxLength={254}
                             placeholder={admin ? zh.signPrompt : "name@example.com"}
                         />
@@ -47,8 +60,10 @@ export function Login({ admin, message, busy, error, clear, enter }: Props) {
                     <label htmlFor="password">{zh.password}</label>
                     <div className="control">
                         <input
+                            ref={password}
                             id="password"
                             name="password"
+                            aria-describedby={error ? "login-help" : undefined}
                             type={visible ? "text" : "password"}
                             required
                             maxLength={128}
@@ -64,7 +79,6 @@ export function Login({ admin, message, busy, error, clear, enter }: Props) {
                             {visible ? <EyeOff /> : <Eye />}
                         </button>
                     </div>
-                    <Warning message={error} />
                     <button className="solid" disabled={busy} type="submit">
                         {busy ? zh.signing : zh.login}
                         <ArrowRight />
