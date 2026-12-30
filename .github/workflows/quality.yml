@@ -65,17 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api graphql -F owner='{owner}' -F repo='{repo}' -f query='
-            query($owner: String!, $repo: String!) {
-              repository(owner: $owner, name: $repo) {
-                gateway: deployments(environments:["gateway-production"], first:30, orderBy:{field:CREATED_AT, direction:DESC}) {
-                  nodes { commitOid latestStatus { state } }
-                }
-                web: deployments(environments:["web-production"], first:30, orderBy:{field:CREATED_AT, direction:DESC}) {
-                  nodes { commitOid latestStatus { state } }
-                }
-              }
-            }' | jq -er '.data.repository | to_entries[] |
+          gh api graphql -F owner='{owner}' -F repo='{repo}' -F query=@tools/ci/deployments.graphql | jq -er '.data.repository | to_entries[] |
               (.value.nodes | map(select(.latestStatus.state == "SUCCESS")) | first.commitOid) as $sha |
               if ($sha // "" | test("^[0-9a-f]{40}$")) then "\(.key | ascii_upcase)_BASE=\($sha)"
               else error("No verified deployment for " + .key + ". Dispatch that service first.") end' >> "$GITHUB_ENV"
