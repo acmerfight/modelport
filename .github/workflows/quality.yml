@@ -16,11 +16,19 @@ on:
 permissions:
   contents: read
 
+# Serialize the full production run, including scope selection and both health checks.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'production' || github.run_id }}
+  queue: max
+
 jobs:
   # The repository ruleset requires this exact check on every pull request.
   gateway:
+    permissions:
+      contents: read
+      deployments: read
     concurrency:
-      group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target || 'check' }}
+      group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       fly: ${{ steps.scope.outputs.fly }}
@@ -33,6 +41,30 @@ jobs:
           persist-credentials: false
           # A PR checks out the merge result and its parents. Pushes can span multiple commits.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || github.event_name == 'workflow_dispatch' && 1 || 0 }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Find last successful production revisions
+        if: github.event_name == 'push' && github.ref_protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api graphql -F owner='{owner}' -F repo='{repo}' -f query='
+            query($owner: String!, $repo: String!) {
+              repository(owner: $owner, name: $repo) {
+                gateway: deployments(environments:["gateway-production"], first:30, orderBy:{field:CREATED_AT, direction:DESC}) {
+                  nodes { commitOid latestStatus { state } }
+                }
+                web: deployments(environments:["web-production"], first:30, orderBy:{field:CREATED_AT, direction:DESC}) {
+                  nodes { commitOid latestStatus { state } }
+                }
+              }
+            }' | jq -er '.data.repository | to_entries[] |
+              (.value.nodes | map(select(.latestStatus.state == "SUCCESS")) | first.commitOid) as $sha |
+              if ($sha // "" | test("^[0-9a-f]{40}$")) then "\(.key | ascii_upcase)_BASE=\($sha)"
+              else error("No verified deployment for " + .key + ". Dispatch that service first.") end' >> "$GITHUB_ENV"
       - name: Select affected workspaces
         id: scope
         env:
@@ -41,11 +73,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         shell: bash
         run: bash scripts/ci-scope.sh "$BASE" "$TARGET" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.scope.outputs.apps != 'none'
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
       - name: Install and check selected workspaces
         if: steps.scope.outputs.apps != 'none'
         env:
@@ -91,15 +118,12 @@ jobs:
   deploy-gateway:
     needs: gateway
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       needs.gateway.outputs.fly == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: gateway-production
-    concurrency:
-      group: gateway-production
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,7 +136,7 @@ jobs:
           echo '7827114d49d24f76ddc1c2cfd41cf84e93c2a3e3c74607aea171efd9cd364992  flyctl.tar.gz' | sha256sum -c -
           tar xzf flyctl.tar.gz flyctl
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Verify approved revision
+      - name: Verify current main revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
@@ -139,16 +163,13 @@ jobs:
     needs: [gateway, deploy-gateway]
     if: >-
       !cancelled() && needs.gateway.result == 'success' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       needs.gateway.outputs.worker == 'true' &&
       (needs.gateway.outputs.fly != 'true' || needs.deploy-gateway.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: web-production
-    concurrency:
-      group: web-production
-      cancel-in-progress: false
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
@@ -164,7 +185,7 @@ jobs:
           npm ci --workspace apps/web --ignore-scripts --no-audit --no-fund
           npm run setup:voice --workspace apps/web
           npm run build --workspace apps/web
-      - name: Verify approved revision
+      - name: Verify current main revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
@@ -179,9 +200,7 @@ jobs:
           MODELPORT_URL: ${{ vars.MODELPORT_URL }}
           WEB_HOST: ${{ vars.WEB_HOST }}
         run: bash deploy/web/release.sh --publish
-      - name: Verify login page and protected API
+      - name: Verify published assets and protected API
         env:
           WEB_HOST: ${{ vars.WEB_HOST }}
-        run: |
-          curl -fsS --retry 5 --retry-all-errors --max-time 15 "https://$WEB_HOST/" -o /dev/null
-          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://$WEB_HOST/api/me")" = 401
+        run: bash deploy/web/verify.sh
