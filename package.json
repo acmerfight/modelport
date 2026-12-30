@@ -39,7 +39,7 @@
             "fflate": "0.8.4"
         },
         "@deepseek-ai/dsh-upstream-skills": {
-            "tar": "8.2.1"
+            "tar": "~8.2.3"
         }
     }
 }
