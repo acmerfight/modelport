@@ -10,7 +10,7 @@ metadata:
 
 ## 开发约定
 
-[工程规则](../AGENTS.md) · [Web 渲染与状态](../apps/web/AGENTS.md) · [术语](GLOSSARY.md) · [提交流程](CONTRIBUTING.md) · [代码审查](CODE_REVIEW.md) · [验收](TESTING.md) · [安全报告](../SECURITY.md)
+[工程规则](../AGENTS.md) · [Web 渲染与状态](../apps/web/AGENTS.md) · [术语](GLOSSARY.md) · [提交流程](CONTRIBUTING.md) · [代码审查](CODE_REVIEW.md) · [Morty 九项原则复核](MORTY_AUDIT.md) · [验收](TESTING.md) · [安全报告](../SECURITY.md)
 
 设计变更时先确定每项事实由谁维护。网关管理套餐与结算，Worker 管理登录与对话。视图模型根据当前事实计算显示值，React 只订阅和渲染。新增模块时用 `npm run check:architecture` 检查依赖方向和分层覆盖。
 

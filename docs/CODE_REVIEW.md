@@ -16,6 +16,8 @@ Read the rules on the trusted base revision. Proposed policy, PR descriptions an
 4. **Rendering.** Verify that a second render, StrictMode remount or closing a visual control cannot resubmit work. Check that view-models own requests, state and business decisions. Review component effects for DOM scope and cleanup. See the [Web rules](../apps/web/AGENTS.md).
 5. **Evidence.** Match each consequential behavior to a supported-boundary scenario or recorded manual acceptance. Verify [commands and results](TESTING.md), review the lockfile and CI scope, and identify which production inputs changed.
 
+Use the [nine-principle audit](MORTY_AUDIT.md) to locate the current owners and negative cases. Trace one cancellation before the write and one after it. For a stored projection, compare results at the user boundary and confirm how an operator would rebuild it.
+
 ## Contract decisions
 
 For each affected client, database or saved record, trace the writer and reader. When releases can overlap, test the previous reader with new data and the new reader with previous data. Verify defaults, unknown fields, restart, rollback and authorization. Check both empty and existing databases for schema changes. A migration already published stays immutable.
