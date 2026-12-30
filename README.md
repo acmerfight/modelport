@@ -1,3 +1,9 @@
+---
+metadata:
+  change-policy: >-
+    Keep Markdown changes in a separate documentation-only pull request for review and approval.
+---
+
 # ModelPort
 
 English · [简体中文](README.zh-CN.md)
@@ -75,4 +81,4 @@ Run `npm test` offline without signing in, or `npm run ci:check` for the full pr
 
 **Guides in Chinese** · [API](docs/guides/API.md) · [Clients and troubleshooting](docs/guides/GUIDE.zh-CN.md) · [Media](docs/guides/API.md#多模态实测) · [Usage and quotas](docs/guides/MONTHLY.md)
 
-[Developer guide in Chinese](docs/README.md) · [MIT License](LICENSE)
+[Contributing](docs/CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md) · [Developer guide in Chinese](docs/README.md) · [MIT License](LICENSE)

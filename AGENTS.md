@@ -6,25 +6,41 @@ metadata:
 
 # Engineering rules
 
-These rules adapt [Morty's engineering guidance](https://github.com/portalcrew/morty/blob/887914f7cb1028a64d1dbf2d8d9723e3073dfd8a/AGENTS.md) to a local Node gateway with SQLite.
+These repository rules adapt [Morty's engineering guidance](https://github.com/portalcrew/morty/blob/887914f7cb1028a64d1dbf2d8d9723e3073dfd8a/AGENTS.md) to ModelPort. Apply the [Web rules](apps/web/AGENTS.md) in that workspace. Read [contributing](docs/CONTRIBUTING.md) before proposing a change and follow [review](docs/CODE_REVIEW.md) and [acceptance](docs/TESTING.md) during delivery.
 
-## Boundaries
+## State
 
-- Give each persisted record and process one owner. Store historical facts and derive current views. Keep pricing, quota decisions, scheduling feedback and outcome classification pure.
-- Compose transports, credentials and stores at startup. HTTP and WebSocket handlers translate protocols and call services. Services own validation and transactions. Only storage opens SQLite and issues SQL. Shared contracts cannot depend on implementations.
-- Treat incoming messages, tool arguments, files, cached state and configuration as untrusted. Validate and normalize before authorization. Authorize the resolved resource and principal at execution, including after queueing. Keep credentials, prompt contents and upstream error messages out of diagnostics.
-- Preserve existing protocols, limits, account isolation, local entry points and stored data. Keep historical migrations immutable. Verify old and new readers in both directions for a changed storage or wire contract.
-- Propagate cancellation, bound retries and release timers, connections, reservations and slots on every exit. Never replay an ambiguous generation. Use stable error codes and retain internal causes without returning secrets.
-- Prefer readonly values and discriminated outcomes in typed code. Narrow unknown input. Avoid type assertions, non-null assertions and Partial. Explain only non-obvious constraints in comments.
+- Start with the facts needed to reproduce the outcome. Derive labels, totals, eligibility and other projections from those facts. Persist a snapshot only when its historical value matters, as with the price applied to an earlier charge.
+- Separate data that changes for different reasons, expires independently, has different owners or requires different access. A single screen can display many records. It does not own those records.
+- Give each rule and writable record one owner. The gateway owns quota, scheduling and settlement. The Worker owns Web accounts and conversations. React renders state owned by view-models. An upstream usage report and a local estimate must remain distinguishable.
+- Use discriminated variants for mutually exclusive states. Name the permitted transitions and the facts each needs. Avoid collections of optional fields or flags that admit contradictory outcomes. A draft can outlive a stream.
+- Normalize persistent data and enforce invariants with keys, constraints and transactions at the owning database. Every derived index or cache needs an invalidation and rebuild path. Never use a stale cache to extend access.
 
-## Pull requests and production
+## Computation
 
-- Keep `main` protected. Open a pull request for every change. When authorized to merge a ready code PR, use GitHub native auto-merge with `gh pr merge <number> --auto --squash --match-head-commit <verified-head-sha>` while the required `gateway` check is pending. Never bypass checks or automatically approve reviews. Keep documentation-only PRs separate for review and approval.
-- Merging production inputs into `main` automatically releases the affected services. Confirm release scope before requesting a merge. If deployment is outside the user's authorization, keep the PR unmerged. Verify the main workflow and the affected service health after merge. Dispatch a specific production target only for an authorized bootstrap or recovery.
+- Keep pricing, quota decisions, scheduling feedback, validation and outcome classification deterministic. Pass time, identity, configuration and observations in as values. Separate calculation from I/O, mutation and reporting.
+- Compose dependencies once at the application boundary. An HTTP, WebSocket or CLI adapter decodes the request and translates the outcome. A service coordinates an operation. Providers implement external I/O. Only storage opens the database and issues SQL. Shared contracts and domain rules stay independent of implementations.
+- Prefer small functions with clear inputs. Extract a shared rule when callers must agree. Keep unrelated behavior independent even if it happens to look similar.
 
-## Acceptance
+## Interfaces
 
-- For a behavior change, first write one failing Given, When, Then scenario at the nearest user-visible boundary. Keep scenarios only for consequential and distinct behavior. Refactors without behavior changes can rely on existing scenarios.
-- Keep only BDD in the automated suite. Use the shared scenario runner, actual protocol or client connections and a disposable ledger. Use a stateful peer at the external provider port. Check client-visible effects and wire contracts. Avoid unit tests, spies, global patches and tests of repository tooling.
-- Every scenario uses the same explicit virtual start time. Advance the clock for deadlines and use events for synchronization. Never wait for elapsed wall time or poll with sleeps. No external inference, production credentials or persistent user data in CI.
-- Use the pinned Node version and locked npm dependencies. Run `npm run ci:check` before delivery. Keep localized product copy in locale resources. Keep Markdown changes in separate commits and documentation-only pull requests.
+- Expose a business action such as reserving points or revoking a key. Specify its preconditions, authority, observable success, failure after a possible write, concurrency and safe retry behavior. Protect invariants atomically where the state lives, even when the UI disables an action.
+- Give ports the minimum capability needed. Use readonly fields on protocol messages and domain values. Declare callback and port operations as readonly function properties so strict parameter variance applies. Narrow unknown input with a schema or guard. Avoid any, Partial, type assertions and non-null assertions. Const assertions are allowed.
+- Use ordinary TypeScript ESM modules and explicit source extensions. Reserve TSX for React and CTS for the VS Code host. Avoid parallel entry points, compatibility wrappers and unused exports.
+- For a change to a wire format, storage layout or supported client behavior, identify the affected peers and the rollout order. Verify both directions when versions can overlap. An explicit decision to break compatibility applies only to the named contract. Protect account isolation, stored data and in-flight settlements. Keep published migrations immutable. Append a new migration and test both upgrade and empty initialization.
+
+## Trust and failure handling
+
+- Treat client, model, tool, configuration, file and persisted inputs as untrusted. Decode, validate, normalize and resolve sensitive destinations. Check the requested and resolved targets, capability and current principal at execution, including after waiting in a queue. A previous decision or UI confirmation cannot grant access.
+- Keep authentication, administration and inference privileges separate. Record a request identifier and safe outcome for diagnosis. Never log keys, cookies, authorization links, private prompts, attachments or raw upstream errors. Return only sanitized messages.
+- Branch on stable error codes or typed failures. Retain internal causes when translating errors. Distinguish cancellation, timeout, known refusal and uncertain completion. Never replay an ambiguous generation or debit. Reconcile it through the owning service.
+- Propagate cancellation through external work. Bound connection setup, finite requests, stream liveness and retries. Repeat only operations safe to retry. The owner releases listeners, timers, child processes, locks, connections, slots and reservations on every exit. Discard late results from cancelled work.
+
+## Verification and delivery
+
+- Use pinned Node and locked npm dependencies. Before delivery run `npm run ci:check` and the relevant acceptance checks. Every behavior change starts with a failing Given, When, Then example at a supported user boundary. Keep the automated suite behavioral. Do not test repository tooling, private state or collaborator call counts. Mechanical refactors may rely on existing scenarios.
+- Keep fixtures disposable. Use the shared scenario runner, one virtual start time, event-driven synchronization and real product boundaries. Replace only an external provider through a stateful port. No wall-clock sleeps, spies, global patches, request interception, production credentials or external inference in CI.
+- Keep product copy in locale resources. Prefer self-explanatory code. Comments should explain a non-obvious constraint or decision. Preserve attribution, license notices and necessary directives.
+- Put the change policy from this file in the YAML frontmatter of every Markdown document except SKILL.md. Submit Markdown additions, deletions and renames separately from code, in documentation-only commits and PRs for review and approval. Discuss proposed changes to a documented constraint separately before relying on the new policy.
+- Protect main. Use a PR for every change. Confirm authorization and release scope before pushing, merging or deploying. Use GitHub native auto-merge for authorized ready code PRs while required checks are pending. Pin the reviewed head with `gh pr merge <number> --auto --squash --match-head-commit <sha>`. Never bypass checks or automate approvals.
+- A merge to main can deploy both services. Verify the main workflow and affected public health checks before advancing main again. Dispatch a specific production target only for an authorized bootstrap or recovery.

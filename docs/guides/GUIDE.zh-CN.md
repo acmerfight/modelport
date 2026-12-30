@@ -1,3 +1,9 @@
+---
+metadata:
+  change-policy: >-
+    Keep Markdown changes in a separate documentation-only pull request for review and approval.
+---
+
 # ModelPort 客户端与排障指南
 
 [快速开始](../../README.zh-CN.md) · [接口与错误码](API.md) · [并发与调度](../archive/CONCURRENCY.md) · [缓存](../archive/CACHE-OPTIMIZATION.md) · [计费与隔离](../archive/FAIRNESS.md)
