@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { startLink } from "../src/client-link.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import type { Report } from "../src/http/server.ts";
-import { openMonthly } from "../src/monthly.ts";
-import { failure } from "../src/streaming.ts";
+import { failure } from "../src/domain/streaming.ts";
+import { startLink } from "../src/http/client-link.ts";
+import type { Report } from "../src/http/types.ts";
+import { newToken, startGateway } from "../src/main.ts";
+import { openMonthly } from "../src/service/monthly.ts";
+import { replies } from "../tools/support/responses.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, scenario } from "./support/scenario.ts";
 
@@ -81,7 +82,7 @@ scenario(
         assert.deepEqual(responses.map((x) => x.status).sort(), [200, 409]);
         assert.equal((await run(b)).status, 200);
         assert.equal(calls(), 3);
-        const info = await (await call("/usage")).json();
+        const info = replies.plan.parse(await (await call("/usage")).json());
         assert.equal(info.used_points, 4.5984);
         assert.equal(info.image_generation.measured_points, 2.1536);
         assert.equal(info.pending, 0);
@@ -117,7 +118,7 @@ scenario(
         });
         assert.equal(lookup.status, 200);
         assert.match(await lookup.text(), /response.web_search_call.searching/);
-        const bill = await (await call("/usage")).json();
+        const bill = replies.plan.parse(await (await call("/usage")).json());
         assert.equal(bill.web_search.count, 1);
         assert.equal(bill.used_points, 2.4448);
         const prompt = "square";

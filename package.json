@@ -8,23 +8,30 @@
     "workspaces": [
         "apps/*",
         "packages/*",
-        "scripts"
+        "tools/quality"
     ],
     "scripts": {
-        "start": "node shared.ts",
+        "start": "node apps/gateway/src/cli/shared.ts",
+        "dsh": "node apps/gateway/src/cli/dsh.ts",
+        "codex-local": "node apps/gateway/src/cli/codex-local.ts",
+        "pi-local": "node apps/gateway/src/cli/pi-local.ts",
+        "client-link": "node apps/gateway/src/cli/client-link.ts",
+        "media-upload": "node apps/gateway/src/cli/media-upload.ts",
+        "monthly": "node apps/gateway/src/cli/monthly.ts",
+        "direct": "node apps/gateway/src/cli/direct.ts",
         "dev": "npm run dev --workspace apps/web",
         "setup:local": "npm run setup:local --workspace apps/web",
         "build": "npm run build --workspace apps/web",
         "test": "npm run test --workspaces --if-present",
         "typecheck": "npm run typecheck --workspaces --if-present",
         "lint": "node --run check:shared && npm run lint --workspaces --if-present",
-        "format": "biome check --write biome.json knip.json package.json tsconfig.base.json scripts packages && npm run format --workspaces --if-present",
+        "format": "biome check --write biome.json knip.json package.json tools packages && npm run format --workspaces --if-present",
         "check:static": "node --run check:shared && npm run check:static --workspaces --if-present",
         "ci:check": "node --run check:shared && npm run ci:check --workspaces --if-present",
-        "check:shared": "biome ci --error-on-warnings --diagnostic-level=warn biome.json knip.json package.json tsconfig.base.json scripts packages && knip --workspace scripts --workspace packages/testing --workspace packages/contracts",
+        "check:shared": "biome ci --error-on-warnings --diagnostic-level=warn biome.json knip.json package.json tools packages && knip --workspace tools/quality --workspace packages/testing --workspace packages/contracts",
         "check:architecture": "npm run check:architecture --workspaces --if-present",
         "check:policy": "npm run check:policy --workspaces --if-present",
-        "knip": "knip --workspace scripts --workspace packages/testing --workspace packages/contracts && npm run knip --workspaces --if-present"
+        "knip": "knip --workspace tools/quality --workspace packages/testing --workspace packages/contracts && npm run knip --workspaces --if-present"
     },
     "devDependencies": {
         "@deepseek-ai/dsh": "0.3.0-rc.4"

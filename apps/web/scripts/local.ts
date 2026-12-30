@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 
-import { localSetup } from "../src/locale/zh.ts";
+import { localSetup } from "../src/shared/locale/zh.ts";
 
 const file = new URL("../.dev.vars", import.meta.url);
 if (!existsSync(file)) {

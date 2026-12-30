@@ -1,4 +1,4 @@
-import { failure } from "../streaming.ts";
+import { failure } from "./streaming.ts";
 
 export const unit = 1_000_000;
 export const plan = Object.freeze({ price_fen: 9900, currency: "CNY", points: 1000 });

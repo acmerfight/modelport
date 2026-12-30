@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
-import { failure } from "../streaming.ts";
+import { failure } from "../domain/streaming.ts";
 
 export type Tokens = {
     readonly access: string;

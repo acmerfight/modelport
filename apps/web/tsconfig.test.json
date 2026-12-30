@@ -1,0 +1,7 @@
+{
+    "extends": "../../packages/tsconfig/node.json",
+    "include": ["tests/**/*"],
+    "compilerOptions": {
+        "lib": ["ES2024", "DOM", "DOM.Iterable"]
+    }
+}

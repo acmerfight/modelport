@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "@modelport/testing";
 import { z } from "zod";
-import { handle } from "../../src/http/routes.ts";
-import { modelPort } from "../../src/provider/modelport.ts";
-import { chatService } from "../../src/service/chat.ts";
-import { retrySuspensions } from "../../src/service/suspensions.ts";
-import { type Database, repository } from "../../src/storage/repository.ts";
+import { handle } from "../../src/worker/http/routes.ts";
+import { modelPort } from "../../src/worker/provider/modelport.ts";
+import { chatService } from "../../src/worker/service/chat.ts";
+import { retrySuspensions } from "../../src/worker/service/suspensions.ts";
+import { type Database, repository } from "../../src/worker/storage/repository.ts";
 
 const manager = "mp-admin-" + "e".repeat(64);
 export const first = "sk-month-" + "a".repeat(64),

@@ -2,84 +2,16 @@ import { createHash, randomBytes } from "node:crypto";
 import type { MemberGrant } from "@modelport/contracts";
 import { memberError } from "../contracts/member-error.ts";
 import { isRecord } from "../contracts/wire.ts";
-import { defaultCapacity, defaultPerUser } from "../domain/concurrency.ts";
+import { defaultPerUser } from "../domain/concurrency.ts";
 import { issuePolicy, type KeyOptions, readPolicy } from "../domain/key-policy.ts";
-import type { Usage } from "../domain/pricing.ts";
-import { imageMicroPoints, meteredModel, microPoints, nextMonth, plan, unit } from "../domain/pricing.ts";
+import { address, checkedAllowance, type Limits } from "../domain/membership.ts";
+import { imageMicroPoints, meteredModel, nextMonth, plan, unit } from "../domain/pricing.ts";
 import { quote } from "../domain/reservation.ts";
+import { failure } from "../domain/streaming.ts";
 import { openLedger } from "../storage/ledger.ts";
-import { failure } from "../streaming.ts";
+import { settlement } from "./settlement.ts";
 
-type Limits = { readonly points?: number; readonly concurrency?: number };
-
-function checkedAllowance({ points, concurrency }: Limits) {
-    if (
-        (points !== undefined &&
-            (!Number.isSafeInteger(points) || points < 1 || !Number.isSafeInteger(points * unit))) ||
-        (concurrency !== undefined &&
-            (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > defaultCapacity))
-    ) {
-        throw memberError("invalid_limits");
-    }
-    return points === undefined ? undefined : points * unit;
-}
-
-function address(raw: unknown) {
-    if (typeof raw !== "string") {
-        throw memberError("invalid_email");
-    }
-    const email = raw.trim().toLowerCase();
-    const [local, domain, ...tail] = email.split("@");
-    if (
-        email.length > 254 ||
-        !local ||
-        local.length > 64 ||
-        !/^[a-z0-9_+%'-]+(?:\.[a-z0-9_+%'-]+)*$/.test(local) ||
-        !domain ||
-        tail.length ||
-        !/[.][a-z]{2,63}$/.test(domain) ||
-        !domain.split(".").every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))
-    ) {
-        throw memberError("invalid_email");
-    }
-    return email;
-}
 const personalKey = () => "sk-month-" + randomBytes(32).toString("hex");
-function verifiedUsage(value: object): Usage {
-    if (!("input" in value) || !("cached" in value) || !("output" in value)) {
-        throw memberError("invalid_usage");
-    }
-    const { input, cached, output } = value;
-    if (typeof input !== "number" || typeof cached !== "number" || typeof output !== "number") {
-        throw memberError("invalid_usage");
-    }
-    const keys = Object.keys(value);
-    if (keys.length === 3) {
-        return { input, cached, output };
-    }
-    if (
-        keys.length === 7 &&
-        "images" in value &&
-        "imageInput" in value &&
-        "imageTokens" in value &&
-        "imageSource" in value
-    ) {
-        const { images, imageInput, imageTokens, imageSource } = value;
-        if (
-            typeof images === "number" &&
-            Number.isSafeInteger(images) &&
-            images > 0 &&
-            typeof imageInput === "number" &&
-            typeof imageTokens === "number" &&
-            imageTokens > 0 &&
-            (imageSource === "included" || imageSource === "reported")
-        ) {
-            return { input, cached, output, images, imageInput, imageTokens, imageSource };
-        }
-    }
-    throw memberError("invalid_usage");
-}
-
 const leaseMs = 120000;
 const hash = (k: string) => createHash("sha256").update(k).digest("hex");
 // Readers without credential expiry support must reject trial keys.
@@ -88,7 +20,6 @@ const directory = new URL("../../.local/", import.meta.url);
 export async function openMonthly(path: URL | string = new URL("monthly.sqlite", directory), now = Date.now) {
     const ledger = await openLedger(path);
     const { transaction, latest } = ledger;
-    const retries = new Map<string, NodeJS.Timeout>();
     function member(name: string) {
         const m = name.includes("@") ? ledger.emailOwner(address(name)) : ledger.findMember(name);
         if (!m || m.revoked) {
@@ -143,6 +74,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         return p;
     }
     const held = (period: number, except = "") => ledger.held(period, now(), except);
+    const { stopRetries, ...billing } = settlement(ledger, now, held);
     function info(id: number, fallback = defaultPerUser) {
         const p = latest(id);
         if (!p) {
@@ -174,18 +106,6 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                 measured_points: imageMicroPoints(images.tokens, images.input_tokens) / unit,
             },
         };
-    }
-    function postDebit(
-        request: string,
-        period: number,
-        usage: Usage | null | undefined,
-        measured: number,
-        state: "settled" | "rejected" | "waived",
-    ) {
-        const p = ledger.balance(period);
-        const charged = Math.min(Math.max(0, p.allowance - p.used - held(period, request)), measured);
-        ledger.settle(request, period, usage, measured, charged, state);
-        return charged / unit;
     }
     function create(
         name: string,
@@ -363,62 +283,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             return resolveKey(header)?.identity ?? null;
         },
         info,
-        reviewCount: () => ledger.reviewCount(now()),
-        listPending(name?: string) {
-            return ledger.pending(name, now());
-        },
-        reconcile(name: string, request: string, resolution: "waive" | object) {
-            return transaction(() => {
-                const at = now();
-                const debit = ledger.reviewable(name, request, at);
-                if (!debit) {
-                    throw memberError("not_reviewable");
-                }
-                const decision = resolution === "waive" ? "waived" : "settled";
-                const usage = resolution === "waive" ? null : verifiedUsage(resolution);
-                const measured = decision === "waived" ? 0 : microPoints(debit.model, usage);
-                if (measured === null) {
-                    throw memberError("invalid_usage");
-                }
-                const charged = postDebit(request, debit.period, usage, measured, decision);
-                ledger.recordReview(request, decision, at);
-                return {
-                    request,
-                    period: debit.period,
-                    decision,
-                    measured_points: measured / unit,
-                    charged_points: charged,
-                };
-            });
-        },
-        retrySettlement(
-            request: string,
-            usage: Usage | null | undefined,
-            rejected: boolean,
-            notify?: (id: string, points: number | undefined) => void,
-        ) {
-            if (retries.has(request) || retries.size >= 128) {
-                return;
-            }
-            const attempt = (n: number) => {
-                const timer = setTimeout(() => {
-                    retries.delete(request);
-                    let points: number | undefined;
-                    try {
-                        points = this.settle(request, usage, rejected);
-                    } catch {
-                        if (n < 2) {
-                            attempt(n + 1);
-                            return;
-                        }
-                    }
-                    notify?.(request, points);
-                }, [250, 1500, 5000][n]);
-                timer.unref();
-                retries.set(request, timer);
-            };
-            attempt(0);
-        },
+        ...billing,
         checkActive,
         status(name: string) {
             return info(member(name));
@@ -466,25 +331,8 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         refresh(request: string) {
             return ledger.refresh(request, now() + leaseMs, now());
         },
-        settle(request: string, usage: Usage | null | undefined, rejected = false) {
-            return transaction(() => {
-                const d = ledger.debit(request);
-                if (d?.state !== "pending") {
-                    return;
-                }
-                const measured = rejected ? 0 : microPoints(d.model, usage);
-                if (measured === null) {
-                    ledger.release(request);
-                    return;
-                }
-                return postDebit(request, d.period, usage, measured, rejected ? "rejected" : "settled");
-            });
-        },
         close() {
-            for (const timer of retries.values()) {
-                clearTimeout(timer);
-            }
-            retries.clear();
+            stopRetries();
             ledger.close();
         },
     };

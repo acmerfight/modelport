@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
+import { localRequire as require } from "../src/config/dependencies.ts";
 import type { Item, ProviderEvent, Upstream } from "../src/contracts/wire.ts";
-import { localRequire as require } from "../src/dependencies.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import type { Report } from "../src/http/server.ts";
+import type { Report } from "../src/http/types.ts";
+import { newToken, startGateway } from "../src/main.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { required, scenario } from "./support/scenario.ts";
 

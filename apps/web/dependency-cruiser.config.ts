@@ -1,13 +1,13 @@
 import { checkArchitecture } from "@modelport/quality/architecture";
 
 const layers = {
-    composition: "^src/worker\\.ts$",
-    http: "^src/http/",
-    service: "^src/service/",
-    storage: "^src/storage/",
-    provider: "^src/provider/",
-    domain: "^src/(domain|locale|contracts)/",
-    ui: "^src/ui/",
+    composition: "^src/worker/main\\.ts$",
+    http: "^src/worker/http/",
+    service: "^src/worker/service/",
+    storage: "^src/worker/storage/",
+    provider: "^src/worker/provider/",
+    domain: "^src/(shared/|worker/(domain|contracts)/)",
+    ui: "^src/client/",
 };
 const boundaries: [keyof typeof layers, (keyof typeof layers)[], boolean][] = [
     ["ui", ["service", "storage", "provider", "http", "composition"], true],
@@ -30,7 +30,7 @@ const rules = {
             name: "no-production-tooling",
             severity: "error" as const,
             from: { path: "^src/" },
-            to: { path: "@modelport/(testing|quality)|packages/testing/|^\\.\\./\\.\\./scripts/" },
+            to: { path: "@modelport/(testing|quality)|packages/testing/|^\\.\\./\\.\\./tools/" },
         },
         { name: "no-cycles", severity: "error" as const, from: {}, to: { circular: true } },
         { name: "no-unresolved", severity: "error" as const, from: {}, to: { couldNotResolve: true } },
@@ -58,19 +58,25 @@ const rules = {
         {
             name: "contracts-are-independent",
             severity: "error" as const,
-            from: { path: "^src/contracts/" },
-            to: { path: "^src/", pathNot: "^src/contracts/" },
+            from: { path: "^src/(shared|worker)/contracts/" },
+            to: { path: "^src/", pathNot: "^src/(shared|worker)/contracts/" },
+        },
+        {
+            name: "shared-code-never-imports-worker",
+            severity: "error" as const,
+            from: { path: "^src/shared/" },
+            to: { path: "^src/worker/" },
         },
         {
             name: "browser-uses-only-public-contracts",
             severity: "error" as const,
             from: { path: layers.ui },
-            to: { path: "^src/(domain/|contracts/ports\\.ts$)", reachable: true },
+            to: { path: "^src/worker/", reachable: true },
         },
         {
-            name: "browser-never-imports-node",
+            name: "web-never-imports-node",
             severity: "error" as const,
-            from: { path: "^src/(ui|contracts|domain|locale)/" },
+            from: { path: "^src/(client|shared|worker)/" },
             to: { dependencyTypes: ["core" as const] },
         },
         ...boundaries.map(([name, targets, reachable]) => ({
@@ -83,7 +89,7 @@ const rules = {
     options: {
         doNotFollow: { path: "node_modules" },
         tsPreCompilationDeps: true,
-        tsConfig: { fileName: "tsconfig.json" },
+        tsConfig: { fileName: "tsconfig.client.json" },
         enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
     },
 };

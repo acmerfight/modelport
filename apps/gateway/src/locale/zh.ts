@@ -11,7 +11,7 @@ export const labels = Object.freeze({
     period_expired: "本期已结束，请在续期时设置额度和并发数",
     not_reviewable: "用户或请求不匹配，或该请求不处于待核对状态",
     invalid_usage: '请明确指定 --waive 或 --usage \'{"input":1000,"cached":500,"output":50}\'，仅填写已核实的用量',
-    usage: "node monthly.ts plan | issue 用户名 邮箱 [--days 天数] [--models 模型1,模型2] [--default-model 模型] [--effort 强度] [--points 积分] [--concurrency 并发数] [--trial] | (set|renew) 用户名 [--points 积分] [--concurrency 并发数] | (status|revoke) 用户名或邮箱 | rotate 用户名或邮箱 [--trial] | pending [用户名] | reconcile 用户名 请求ID (--waive | --usage 用量JSON)",
+    usage: "npm run monthly -- plan | issue 用户名 邮箱 [--days 天数] [--models 模型1,模型2] [--default-model 模型] [--effort 强度] [--points 积分] [--concurrency 并发数] [--trial] | (set|renew) 用户名 [--points 积分] [--concurrency 并发数] | (status|revoke) 用户名或邮箱 | rotate 用户名或邮箱 [--trial] | pending [用户名] | reconcile 用户名 请求ID (--waive | --usage 用量JSON)",
     terminalOnly: "请从交互式终端开通，避免凭证写入日志",
     trial: "体验 Key 仅显示一次，24 小时后失效，测试结束请立即撤销。",
     save: "请保存此一次性显示的套餐 Key。",

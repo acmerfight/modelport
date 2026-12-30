@@ -1,12 +1,12 @@
 import { checkArchitecture } from "@modelport/quality/architecture";
 
 const layers = {
-    composition: "^src/(gateway|monthly|shared|codex-local|dsh|pi-local|media-upload|oauth|oauth-login)\\.ts$",
-    http: "^src/(http/|(?:inbound|messages|chat|protocol|capabilities|client-link|monitor)\\.ts$)",
-    service: "^src/(service/|(?:response-state|resume|health|fair-scheduler|token-rate|media|affinity)\\.ts$)",
-    storage: "^src/(storage/|restart-state\\.ts$)",
-    provider: "^src/(?:direct|models|client-profiles|web-access)\\.ts$",
-    domain: "^src/(domain/|locale/|contracts/|(?:streaming|image-usage|api-errors|dependencies)\\.ts$)",
+    composition: "^src/(main\\.ts$|cli/|auth/)",
+    http: "^src/http/",
+    service: "^src/service/",
+    storage: "^src/storage/",
+    provider: "^src/provider/",
+    domain: "^src/(domain|locale|contracts|config)/",
 };
 const boundaries: [keyof typeof layers, (keyof typeof layers)[], boolean][] = [
     ["storage", ["service", "composition", "http", "provider"], true],
@@ -28,7 +28,7 @@ const rules = {
             name: "no-production-tooling",
             severity: "error" as const,
             from: { path: "^src/" },
-            to: { path: "@modelport/(testing|quality)|packages/testing/|^\\.\\./\\.\\./scripts/" },
+            to: { path: "@modelport/(testing|quality)|packages/testing/|^\\.\\./\\.\\./tools/" },
         },
         { name: "no-cycles", severity: "error" as const, from: {}, to: { circular: true } },
         { name: "no-unresolved", severity: "error" as const, from: {}, to: { couldNotResolve: true } },
@@ -57,7 +57,7 @@ const rules = {
     options: {
         doNotFollow: { path: "node_modules" },
         tsPreCompilationDeps: true,
-        tsConfig: { fileName: "tsconfig.json" },
+        tsConfig: { fileName: "tsconfig.node.json" },
         enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
     },
 };

@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { modelPortAuth } from "../../src/auth/oauth.ts";
 import { portOf } from "../../src/contracts/network.ts";
 import type { Body } from "../../src/contracts/wire.ts";
-import { newToken, startGateway } from "../../src/gateway.ts";
-import { openMonthly } from "../../src/monthly.ts";
-import { modelPortAuth } from "../../src/oauth.ts";
+import { newToken, startGateway } from "../../src/main.ts";
+import { openMonthly } from "../../src/service/monthly.ts";
 import type { TestContext } from "./scenario.ts";
 import { required } from "./scenario.ts";
 

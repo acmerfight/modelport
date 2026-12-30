@@ -2,17 +2,18 @@
     "workspaces": {
         "apps/gateway": {
             "entry": [
-                "src/{gateway,shared,direct,dsh,client-link,monthly,media-upload,codex-local,pi-local}.ts",
-                "scripts/*.ts",
-                "scripts/vscode-acceptance/extension.cts",
+                "src/main.ts",
+                "src/cli/*.ts",
+                "tools/{acceptance,audits,benchmarks}/*.ts",
+                "tools/acceptance/vscode-acceptance/extension.cts",
                 "tests/**/*.bdd.test.ts"
             ],
-            "project": ["{src,scripts,tests}/**/*.{ts,cts}"],
+            "project": ["{src,tools,tests}/**/*.{ts,cts}"],
             "ignoreBinaries": ["codex"],
             "ignoreDependencies": ["vscode"]
         },
         "apps/web": {
-            "entry": ["scripts/*.ts", "tests/**/*.bdd.test.ts"],
+            "entry": ["scripts/*.ts", "tests/**/*.bdd.test.ts", "src/client/speech.ts"],
             "project": ["{src,scripts,tests}/**/*.{ts,tsx}"]
         },
         "packages/contracts": {
@@ -21,7 +22,7 @@
         "packages/testing": {
             "project": ["*.ts"]
         },
-        "scripts": {
+        "tools/quality": {
             "entry": ["*.ts"],
             "project": ["*.ts"]
         }

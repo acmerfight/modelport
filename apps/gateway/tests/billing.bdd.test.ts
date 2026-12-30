@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { RawData, WebSocket } from "ws";
+import { localRequire as require } from "../src/config/dependencies.ts";
 import type { Upstream } from "../src/contracts/wire.ts";
-import { localRequire as require } from "../src/dependencies.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import { openMonthly } from "../src/monthly.ts";
-import { failure } from "../src/streaming.ts";
+import { failure } from "../src/domain/streaming.ts";
+import { newToken, startGateway } from "../src/main.ts";
+import { openMonthly } from "../src/service/monthly.ts";
+import { replies } from "../tools/support/responses.ts";
 import { accessPeer, testManagementKey } from "./support/access.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, required, scenario } from "./support/scenario.ts";
@@ -93,12 +94,12 @@ scenario(
             stream: true,
         });
         assert.match(await stream.text(), /DONE/);
-        assert.equal((await (await call(a.key, "/usage")).json()).used_points, 1.86);
+        assert.equal(replies.plan.parse(await (await call(a.key, "/usage")).json()).used_points, 1.86);
         assert.equal(db.info(b.id).used_points, 0.62);
         assert.equal((await call(a.key, "/status")).status, 403);
-        assert.equal((await (await call(a.key, "/models")).json()).data.length, 1);
-        assert.equal((await (await call(owner, "/models")).json()).data.length, 2);
-        assert.equal((await (await call(owner, "/usage")).json()).plan, "local_owner");
+        assert.equal(replies.models.parse(await (await call(a.key, "/models")).json()).data.length, 1);
+        assert.equal(replies.models.parse(await (await call(owner, "/models")).json()).data.length, 2);
+        assert.equal(replies.owner.parse(await (await call(owner, "/usage")).json()).plan, "local_owner");
         db.revoke("alice");
         assert.equal((await call(a.key, "/usage")).status, 401);
     },
@@ -118,7 +119,7 @@ scenario(
         assert.equal(r.status, 402);
         assert.equal(r.headers.get("x-local-quota-remaining"), "0");
         assert.equal(r.headers.get("x-should-retry"), "false");
-        assert.equal((await r.json()).error.code, "insufficient_quota");
+        assert.equal(replies.failure.parse(await r.json()).error.code, "insufficient_quota");
         assert.equal((await run("repeat")).headers.get("x-local-quota-blocked"), "1");
         assert.equal((await call(a.key, "/usage")).status, 200);
         assert.equal(sent.length, 2);
@@ -170,7 +171,7 @@ scenario(
     async (t, clock) => {
         const { db, a, call } = await fixture(t);
         const key = db.issue("custom", "custom@example.test", { points: 10, concurrency: 1 }).key;
-        const usageFor = async (token: string) => (await call(token, "/usage")).json();
+        const usageFor = async (token: string) => replies.plan.parse(await (await call(token, "/usage")).json());
         const initial = await usageFor(key);
         assert.equal(initial.included_points, 10);
         assert.equal(initial.max_concurrency, 1);
@@ -249,7 +250,7 @@ scenario(
         clock.tick(3000);
         const denied = await request;
         assert.equal(denied.status, 503);
-        assert.equal((await denied.json()).error.code, "access_unavailable");
+        assert.equal(replies.failure.parse(await denied.json()).error.code, "access_unavailable");
         assert.equal(sent.length, 0);
         assert.equal(db.info(a.id).pending, 0);
         state.stall = false;
@@ -286,7 +287,7 @@ scenario(
         const issue = { ...act, action: "issue" };
         const firstIssue = await manage(issue);
         assert.equal(firstIssue.status, 200);
-        const fresh = await firstIssue.json();
+        const fresh = replies.key.parse(await firstIssue.json());
         assert.equal((await manage(issue)).status, 409);
         assert.equal((await call(fresh.key, "/usage")).status, 200);
         assert.deepEqual(db.info(personal.id), total);
@@ -325,16 +326,17 @@ scenario(
             api: true,
         };
         const grants = await Promise.all([manage(command), manage(command)]);
-        const records = await Promise.all(grants.map((r) => r.json()));
+        const records = replies.grants.parse(await Promise.all(grants.map((r) => r.json())));
         assert.equal(records[0].id, records[1].id);
         assert.equal(records.filter((r) => r.key).length, 1);
         assert.equal((await manage({ ...command, email: "other@example.test" })).status, 409);
         assert.equal((await manage({ ...command, web: "sk-web-" + "9".repeat(64) })).status, 409);
-        const first = await (await call(command.web, "/usage")).json();
+        const first = replies.plan.parse(await (await call(command.web, "/usage")).json());
         assert.equal(first.remaining_points, 12);
         const issued = records.find((r) => r.key);
+        assert.ok(issued?.key);
         const rotate = await manage({ action: "rotate", id: issued.id, web: command.web });
-        const key = (await rotate.json()).key;
+        const key = replies.key.parse(await rotate.json()).key;
         assert.equal((await call(issued.key, "/usage")).status, 401);
         assert.deepEqual(await (await call(key, "/usage")).json(), first);
     },
@@ -346,7 +348,7 @@ scenario(
         const { db, call } = await fixture(t);
         const email = "trial@example.test";
         const t1 = db.issue("trial", email, { points: 5, trial: true });
-        const before = await (await call(t1.key, "/usage")).json();
+        const before = replies.plan.parse(await (await call(t1.key, "/usage")).json());
         assert.equal(before.included_points, 5);
         clock.tick(86400000);
         assert.equal((await call(t1.key, "/usage")).status, 401);
@@ -364,7 +366,7 @@ scenario(
         const { db, owner, a, b, call } = await fixture(t);
         assert.equal((await call(a.key, "/responses", { input: "missing" })).status, 502);
         db.begin(b.id, "live", model);
-        const reviews = async () => (await (await call(owner, "/status")).json()).pending_review;
+        const reviews = async () => replies.reviews.parse(await (await call(owner, "/status")).json()).pending_review;
         assert.equal(await reviews(), 1);
         const row = required(db.listPending()[0]);
         assert.equal(row["name"], "alice");
@@ -483,7 +485,7 @@ scenario(
                 headers: { authorization: "Bearer " + key, connection: "close" },
                 body: body ? JSON.stringify(body) : null,
             });
-        const list = await (await call("/models")).json();
+        const list = replies.models.parse(await (await call("/models")).json());
         assert.deepEqual(
             list.data.map((m: { id: string }) => m.id),
             [model, sol],
@@ -493,9 +495,9 @@ scenario(
             [model, sol],
         );
         assert.equal((await call("/models/" + other)).status, 404);
-        assert.equal((await (await call("/capabilities")).json()).data.length, 2);
-        assert.equal((await (await call("/models", undefined, regular.key)).json()).data.length, 3);
-        const balance = await (await call("/usage")).json();
+        assert.equal(replies.capabilities.parse(await (await call("/capabilities")).json()).data.length, 2);
+        assert.equal(replies.models.parse(await (await call("/models", undefined, regular.key)).json()).data.length, 3);
+        const balance = replies.plan.parse(await (await call("/usage")).json());
         assert.equal(balance.included_points, 10000);
         assert.equal(balance.default_model, model);
         assert.equal(balance.default_effort, "medium");

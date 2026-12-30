@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { scenario } from "@modelport/testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { z } from "zod";
-import { history, threads } from "../src/contracts/api.ts";
-import { zh } from "../src/locale/zh.ts";
-import { renderAnswer } from "../src/ui/answer.ts";
+import { renderAnswer } from "../src/client/answer.ts";
+import { history, threads } from "../src/shared/contracts/api.ts";
+import { zh } from "../src/shared/locale/zh.ts";
 import { first, password, type Session, second, setup, signIn } from "./support/chat.ts";
 
 scenario(

@@ -1,4 +1,4 @@
-import { failure } from "../streaming.ts";
+import { failure } from "../domain/streaming.ts";
 
 // One minute of burst capacity. Book estimated work, reconcile once on terminal
 // usage. Independent of monthly points, including for the unmetered local owner.

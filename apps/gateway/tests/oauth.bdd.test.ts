@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, statSync } from "node:fs";
+import { replies } from "../tools/support/responses.ts";
 import { oauthPeer } from "./support/oauth.ts";
 import { required, scenario } from "./support/scenario.ts";
 
@@ -80,7 +81,7 @@ scenario(
         p.errors.push([503, "invalid_grant"]);
         const r = await g.ask();
         assert.equal(r.status, 503);
-        assert.equal((await r.json()).error.code, "oauth_temporarily_unavailable");
+        assert.equal(replies.failure.parse(await r.json()).error.code, "oauth_temporarily_unavailable");
         assert.equal((await g.ask()).status, 503);
         assert.equal(p.posts.length, 0);
         await clock.tickAsync(5001);
@@ -89,7 +90,7 @@ scenario(
         p.errors.push([400, "invalid_grant"]);
         const denied = await g.ask();
         assert.equal(denied.status, 503);
-        assert.equal((await denied.json()).error.code, "upstream_authentication_failed");
+        assert.equal(replies.failure.parse(await denied.json()).error.code, "upstream_authentication_failed");
         assert.equal(p.auth.status().state, "signed_out");
         await assert.rejects(p.start(), { code: "upstream_authentication_failed" });
         assert.equal(p.posts.length, 1);
@@ -183,7 +184,7 @@ scenario(
         p.replies.push(400);
         const rejected = await g.ask({ instructions: "stable ".repeat(1500) });
         assert.equal(rejected.status, 400);
-        assert.equal((await rejected.json()).error.code, "unsupported_parameter");
+        assert.equal(replies.failure.parse(await rejected.json()).error.code, "unsupported_parameter");
         assert.equal(g.balance().used_points, (1800 * 800 + 3000 * 40 + 48 * 4000) / 1e6);
         assert.equal(g.balance().pending + g.balance().reserved_points, 0);
         p.workspace = "other";
@@ -201,7 +202,7 @@ scenario(
         p.errors.push([503, "temporarily_unavailable"]);
         const failed = await g.ask();
         assert.equal(failed.status, 503);
-        assert.equal((await failed.json()).error.code, "oauth_temporarily_unavailable");
+        assert.equal(replies.failure.parse(await failed.json()).error.code, "oauth_temporarily_unavailable");
         assert.equal(p.posts.length, 0);
         const bill = g.balance();
         assert.equal(bill.pending, 0);

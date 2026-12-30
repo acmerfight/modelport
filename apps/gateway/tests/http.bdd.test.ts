@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import type { Item, Send, Upstream } from "../src/contracts/wire.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import type { Report } from "../src/http/server.ts";
+import type { Report } from "../src/http/types.ts";
+import { newToken, startGateway } from "../src/main.ts";
+import { replies } from "../tools/support/responses.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { scenario } from "./support/scenario.ts";
 
@@ -86,9 +87,10 @@ scenario(
             if (status === 405) {
                 assert.equal(r.headers.get("allow"), "POST");
             }
-            const { error } = await r.json();
+            const { error } = replies.failure.parse(await r.json());
             assert.deepEqual(Object.keys(error).sort(), ["code", "message", "param", "type"]);
-            assert.ok(error.message.includes(r.headers.get("x-request-id")));
+            const requestId = r.headers.get("x-request-id");
+            assert.ok(requestId && error.message.includes(requestId));
         }
         assert.equal(seen.length, 0);
     },
@@ -122,7 +124,7 @@ scenario(
         ] as const) {
             const r = await chat(params);
             assert.equal(r.status, 400, field);
-            assert.equal((await r.json()).error.param, field);
+            assert.equal(replies.failure.parse(await r.json()).error.param, field);
         }
         for (const bad of [
             { reasoning: 42 },

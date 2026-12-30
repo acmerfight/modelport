@@ -1,0 +1,52 @@
+import { handle } from "./http/routes.ts";
+import { modelPort } from "./provider/modelport.ts";
+import { chatService } from "./service/chat.ts";
+import { retrySuspensions } from "./service/suspensions.ts";
+import { repository } from "./storage/repository.ts";
+
+interface Bindings extends Omit<Env, "MODELPORT_MANAGEMENT_KEY"> {
+    ADMIN_PASSWORD: string;
+    API_KEY_ENCRYPTION_KEY: string;
+    MODELPORT_MANAGEMENT_KEY?: string;
+}
+export default {
+    async fetch(request: Request, env: Bindings, ctx: ExecutionContext) {
+        const url = new URL(request.url);
+        if (url.pathname.startsWith("/api/")) {
+            const api = chatService(
+                repository(env.DB),
+                modelPort(env.MODELPORT_URL, (r) => fetch(r), env.MODELPORT_MANAGEMENT_KEY),
+                {
+                    admin: env.ADMIN_PASSWORD,
+                    secret: env.API_KEY_ENCRYPTION_KEY,
+                    management: env.MODELPORT_MANAGEMENT_KEY,
+                },
+                (task) => ctx.waitUntil(task),
+            );
+            return handle(request, api);
+        }
+        const asset = await env.ASSETS.fetch(request);
+        const headers = new Headers(asset.headers);
+        headers.set(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+        );
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Referrer-Policy", "no-referrer");
+        if (headers.get("content-type")?.includes("text/html")) {
+            headers.set("Cache-Control", "no-store");
+        }
+        return new Response(asset.body, { status: asset.status, headers });
+    },
+    async scheduled(event: ScheduledController, env: Bindings) {
+        const store = repository(env.DB);
+        if (event.cron === "15 3 * * *") {
+            await store.clean();
+            return;
+        }
+        const port = modelPort(env.MODELPORT_URL, (r) => fetch(r), env.MODELPORT_MANAGEMENT_KEY);
+        if (!(await retrySuspensions(store, port, env.API_KEY_ENCRYPTION_KEY, event.scheduledTime))) {
+            throw new Error("access_pending");
+        }
+    },
+} satisfies ExportedHandler<Bindings>;

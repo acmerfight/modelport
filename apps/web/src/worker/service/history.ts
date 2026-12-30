@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { cancellation } from "../../shared/contracts/api.ts";
+import type { Actor, Store } from "../contracts/ports.ts";
+import { Fault } from "../domain/error.ts";
+
+import { parse, role } from "./access.ts";
+export function history(store: Store) {
+    return {
+        threads(a: Actor) {
+            role(a, false);
+            return store.threads(a);
+        },
+        search(a: Actor, body: unknown) {
+            role(a, false);
+            const { q } = parse(z.strictObject({ q: z.string().trim().min(1).max(90) }), body);
+            return store.threads(a, q);
+        },
+        async image(a: Actor, id: string) {
+            role(a, false);
+            const jpeg = await store.image(a, parse(z.uuid(), id));
+            if (!jpeg) {
+                throw new Fault(404, "missing");
+            }
+            return Uint8Array.from(atob(jpeg), (c) => c.charCodeAt(0));
+        },
+        async history(a: Actor, id: string) {
+            role(a, false);
+            const rows = await store.turns(a, parse(z.uuid(), id));
+            if (!rows.length) {
+                throw new Fault(404, "missing");
+            }
+            return rows;
+        },
+        async remove(a: Actor, id: string) {
+            role(a, false);
+            if (!(await store.remove(a, parse(z.uuid(), id)))) {
+                throw new Fault(404, "missing");
+            }
+        },
+        async cancel(a: Actor, body: unknown) {
+            role(a, false);
+            const { id, revision, request_id } = parse(cancellation, body);
+            await store.cancel(a, id, revision, request_id);
+        },
+    };
+}

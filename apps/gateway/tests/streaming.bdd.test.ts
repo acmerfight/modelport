@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { events } from "../src/contracts/events.ts";
 import type { Send } from "../src/contracts/wire.ts";
-import { events } from "../src/direct.ts";
-import { newToken, startGateway } from "../src/gateway.ts";
-import type { Report } from "../src/http/server.ts";
+import type { Report } from "../src/http/types.ts";
+import { newToken, startGateway } from "../src/main.ts";
+import { replies } from "../tools/support/responses.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, required, scenario } from "./support/scenario.ts";
 
@@ -86,7 +87,7 @@ scenario(
         const before = await h.post();
         assert.equal(before.status, 504);
         const id = before.headers.get("x-local-request-id");
-        assert.match((await before.json()).error.message, new RegExp(required(id)));
+        assert.match(replies.failure.parse(await before.json()).error.message, new RegExp(required(id)));
         const after = await h.post({ input: "after" });
         assert.equal(after.status, 200);
         const parsed = [];
