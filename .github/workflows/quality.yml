@@ -98,7 +98,7 @@ jobs:
           if [[ "$BUNDLE" == true ]]; then
             (cd apps/web && node --run ci:check)
           elif [[ "$APPS" == web || "$APPS" == both ]]; then
-            (cd apps/web && node ../../scripts/ci-check.mts)
+            (cd apps/web && node ../../scripts/ci-check.ts)
           fi
       - name: Verify Worker migrations on an empty local D1 database
         if: steps.scope.outputs.d1 == 'true'

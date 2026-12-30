@@ -1,0 +1,1 @@
+apps/gateway/src/shared.ts

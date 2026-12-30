@@ -2,28 +2,28 @@
     "workspaces": {
         "apps/gateway": {
             "entry": [
-                "src/{gateway,shared,direct,dsh,client-link,monthly,media-upload,codex-local,pi-local}.mts",
-                "scripts/*.mts",
+                "src/{gateway,shared,direct,dsh,client-link,monthly,media-upload,codex-local,pi-local}.ts",
+                "scripts/*.ts",
                 "scripts/vscode-acceptance/extension.cts",
-                "tests/**/*.bdd.test.mts"
+                "tests/**/*.bdd.test.ts"
             ],
-            "project": ["{src,scripts,tests}/**/*.{mts,cts}"],
+            "project": ["{src,scripts,tests}/**/*.{ts,cts}"],
             "ignoreBinaries": ["codex"],
             "ignoreDependencies": ["vscode"]
         },
         "apps/web": {
-            "entry": ["scripts/*.mts", "tests/**/*.bdd.test.mts"],
-            "project": ["{src,scripts,tests}/**/*.{mts,ts,tsx,cts}"]
+            "entry": ["scripts/*.ts", "tests/**/*.bdd.test.ts"],
+            "project": ["{src,scripts,tests}/**/*.{ts,tsx}"]
         },
         "packages/contracts": {
-            "project": ["*.mts"]
+            "project": ["*.ts"]
         },
         "packages/testing": {
-            "project": ["*.mts"]
+            "project": ["*.ts"]
         },
         "scripts": {
-            "entry": ["*.mts"],
-            "project": ["*.mts"]
+            "entry": ["*.ts"],
+            "project": ["*.ts"]
         }
     }
 }

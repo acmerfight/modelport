@@ -8,7 +8,7 @@
             "tests/**",
             "config/**",
             "*.json",
-            "dependency-cruiser.config.mts",
+            "dependency-cruiser.config.ts",
             "!!package-lock.json",
             "!!**/node_modules",
             "!!**/.local",

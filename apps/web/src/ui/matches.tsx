@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { type RefObject, useLayoutEffect, useState } from "react";
-import { zh } from "../locale/zh.mts";
+import { zh } from "../locale/zh.ts";
 
 // 与历史搜索的 SQLite lower() 一致，避免改变文本节点的字符偏移。
 function fold(text: string) {

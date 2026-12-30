@@ -1,10 +1,10 @@
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type Account, account, credentials } from "../contracts/api.mts";
-import { zh } from "../locale/zh.mts";
+import { type Account, account, credentials } from "../contracts/api.ts";
+import { zh } from "../locale/zh.ts";
 import { Admin } from "./admin.tsx";
-import { notice, read, request } from "./api.mts";
+import { notice, read, request } from "./api.ts";
 import { Chat, warnBeforeLeaving } from "./chat.tsx";
 import { Brand, Warning } from "./common.tsx";
 

@@ -30,13 +30,13 @@ import {
     type Preference,
     type Turn,
     threads,
-} from "../contracts/api.mts";
-import { conversationTitle, zh } from "../locale/zh.mts";
-import { hasCode, notice, read, receive, request } from "./api.mts";
+} from "../contracts/api.ts";
+import { conversationTitle, zh } from "../locale/zh.ts";
+import { hasCode, notice, read, receive, request } from "./api.ts";
 import { Brand, Logout, modelLabel, useBalance, useConfirmation, Warning } from "./common.tsx";
 import { EffortPicker } from "./effort.tsx";
 import { Matches, type ReadingMatch } from "./matches.tsx";
-import { accepted, mediaMessage, prepare } from "./media.mts";
+import { accepted, mediaMessage, prepare } from "./media.ts";
 import { FileChip, type ImageChoice, Messages } from "./messages.tsx";
 
 const compact = matchMedia("(max-width: 760px)");

@@ -5,7 +5,7 @@
     "license": "MIT",
     "type": "module",
     "exports": {
-        "./architecture": "./check-architecture.mts"
+        "./architecture": "./check-architecture.ts"
     },
     "devDependencies": {
         "dependency-cruiser": "18.7.2",

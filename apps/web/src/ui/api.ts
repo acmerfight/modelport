@@ -1,0 +1,99 @@
+import { z } from "zod";
+import { event, type Mode } from "../contracts/api.ts";
+import { errors, zh } from "../locale/zh.ts";
+
+class Problem extends Error {}
+export function hasCode(error: unknown, code: string) {
+    return error instanceof Problem && error.message === code;
+}
+export function notice(e: unknown, mode?: Mode) {
+    if (mode === "image" && hasCode(e, "request_exceeds_balance")) {
+        return zh.imageBalance;
+    }
+    return e instanceof Problem ? (errors[e.message] ?? zh.failure) : zh.failure;
+}
+export async function request(
+    name: string,
+    path: string,
+    body?: object,
+    signal?: AbortSignal,
+    options: { remove?: boolean; requestId?: string } = {},
+) {
+    const res = await fetch("/api" + path, {
+        method: options.remove ? "DELETE" : body ? "POST" : "GET",
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+        keepalive: path === "/preferences",
+        headers: {
+            ...(options.requestId ? { "X-Request-ID": options.requestId } : {}),
+            "X-Chat": "1",
+            "X-Account": name,
+            "Content-Type": "application/json",
+        },
+        body: body ? JSON.stringify(body) : null,
+        signal: signal ?? null,
+    });
+    if (!res.ok) {
+        const raw = z.object({ error: z.string() }).safeParse(await res.json().catch(() => null));
+        const code = raw.success ? raw.data.error : "unavailable";
+        if (name && (res.status === 401 || code === "account_changed")) {
+            window.dispatchEvent(new Event("session-ended"));
+        }
+        throw new Problem(code);
+    }
+    return res;
+}
+export async function read<T>(name: string, path: string, schema: z.ZodType<T>, signal?: AbortSignal, body?: object) {
+    return schema.parse(await (await request(name, path, body, signal)).json());
+}
+export async function receive(
+    name: string,
+    requestId: string,
+    body: object,
+    signal: AbortSignal,
+    append: (v: string) => void,
+    progress: (value: "searching" | "drawing") => void,
+) {
+    // 响应头返回前断网也可能已经完成生成，不能按普通请求失败提示重发。
+    const response = await request(name, "/chats", body, signal, { requestId }).catch((error: unknown) => {
+        throw error instanceof Problem ? error : new Problem("interrupted");
+    });
+    if (!response.body) {
+        throw new Problem("interrupted");
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    try {
+        for (;;) {
+            const item = await reader.read();
+            if (item.done) {
+                throw new Problem("interrupted");
+            }
+            const frames = (pending + item.value).split("\n\n");
+            pending = frames.pop() ?? "";
+            for (const frame of frames) {
+                if (!frame.startsWith("data: ")) {
+                    throw new Problem("interrupted");
+                }
+                const data = event.parse(JSON.parse(frame.slice(6)));
+                if (data.type === "done") {
+                    return { image: data.image, sources: data.sources };
+                }
+                if (data.type === "error") {
+                    throw new Problem(data.code);
+                }
+                if (data.type === "status") {
+                    progress(data.value);
+                } else {
+                    append(data.value);
+                }
+            }
+        }
+    } catch (error) {
+        throw error instanceof Problem ? error : new Problem("interrupted");
+    } finally {
+        await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+    }
+}

@@ -6,20 +6,20 @@
     "license": "MIT",
     "type": "module",
     "scripts": {
-        "test": "node --test \"tests/**/*.bdd.test.mts\"",
+        "test": "node --test \"tests/**/*.bdd.test.ts\"",
         "format": "biome check --write",
-        "check:architecture": "node dependency-cruiser.config.mts",
-        "check:policy": "node ../../scripts/check-policy.mts web",
+        "check:architecture": "node dependency-cruiser.config.ts",
+        "check:policy": "node ../../scripts/check-policy.ts web",
         "knip": "cd ../.. && knip --workspace apps/web",
         "lint": "biome ci --error-on-warnings --diagnostic-level=warn && node --run check:policy && node --run check:architecture && node --run knip",
         "typecheck": "tsc --project tsconfig.json",
         "check:static": "npm run typecheck && npm run lint",
-        "ci:check": "node ../../scripts/ci-check.mts build && bash ../../deploy/web/release.sh --dry-run",
-        "build": "vite build && node scripts/assets.mts",
+        "ci:check": "node ../../scripts/ci-check.ts build && bash ../../deploy/web/release.sh --dry-run",
+        "build": "vite build && node scripts/assets.ts",
         "db:local": "wrangler d1 migrations apply DB --local",
         "dev": "npm run build && npm run db:local && X_LOCAL_EXPLORER=false X_LOCAL_OBSERVABILITY=false wrangler dev --ip 127.0.0.1 --port 8787 --local --no-show-interactive-dev-session",
-        "setup:local": "node scripts/local.mts && npm run setup:voice",
-        "setup:voice": "node scripts/assets.mts --download"
+        "setup:local": "node scripts/local.ts && npm run setup:voice",
+        "setup:voice": "node scripts/assets.ts --download"
     },
     "dependencies": {
         "@huggingface/transformers": "4.4.0",
