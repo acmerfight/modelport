@@ -141,9 +141,9 @@ def decode(blob, kind):
         require((video is None or frames) and (audio is None or samples))
     segments = []
     if samples:
-        from faster_whisper import WhisperModel
-
         try:
+            from faster_whisper import WhisperModel
+
             model = WhisperModel(
                 "small",
                 device="cpu",
@@ -151,21 +151,21 @@ def decode(blob, kind):
                 cpu_threads=3,
                 local_files_only=True,
             )
+            wave = np.frombuffer(samples, dtype="<i2").astype(np.float32) / 32768
+            if np.max(np.abs(wave)) > 0.002:
+                chunks, _ = model.transcribe(
+                    wave, beam_size=3, condition_on_previous_text=False, vad_filter=True
+                )
+                for s in chunks:
+                    segments.append(
+                        {
+                            "start": round(s.start, 2),
+                            "end": round(s.end, 2),
+                            "text": s.text.strip(),
+                        }
+                    )
         except Exception as exc:
             raise MediaFailure("transcriber_unavailable") from exc
-        wave = np.frombuffer(samples, dtype="<i2").astype(np.float32) / 32768
-        if np.max(np.abs(wave)) > 0.002:
-            chunks, _ = model.transcribe(
-                wave, beam_size=3, condition_on_previous_text=False, vad_filter=True
-            )
-            for s in chunks:
-                segments.append(
-                    {
-                        "start": round(s.start, 2),
-                        "end": round(s.end, 2),
-                        "text": s.text.strip(),
-                    }
-                )
     return {
         "seconds": round(max(duration, len(samples) / 32000), 2),
         "frames": frames,
