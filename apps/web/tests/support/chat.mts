@@ -251,12 +251,25 @@ class Gateway {
         this.totals.set(key, this.used(key) + 1);
         const message = data.input[0]?.content;
         const latest = data.input.at(-1)?.content;
-        if (Array.isArray(latest)) {
+        const prompt = Array.isArray(latest) ? latest.at(-1) : undefined;
+        const describe = prompt?.type === "input_text" && prompt.text === "describe drawing";
+        const edit = prompt?.type === "input_text" && prompt.text === "recolor";
+        if (describe || edit) {
+            assert.ok(Array.isArray(latest));
+            assert.ok(
+                latest.some(
+                    (part) =>
+                        part.type === "input_image" &&
+                        part.image_url === "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==",
+                ),
+            );
+        }
+        if (Array.isArray(latest) && !edit) {
             assert.equal(data.tools.length, 0);
         }
-        const image = latest === "draw" || latest === "unsafe";
+        const image = latest === "draw" || latest === "unsafe" || edit;
         const search = latest === "lookup";
-        if (search || latest === "draw") {
+        if (search || latest === "draw" || edit) {
             assert.equal(data.tool_choice, "required");
             assert.deepEqual(
                 data.tools.map((v) => v.type),
@@ -268,19 +281,22 @@ class Gateway {
         }
         const content = image
             ? ""
-            : search
-              ? "[Guide](https://example.org/guide) [other](https://evil.invalid/)"
-              : Array.isArray(message)
-                ? data.model +
-                  ":" +
-                  (message.some((p) => p.type === "input_text" && p.text.includes("orchid")) ? "orchid" : "none") +
-                  ":" +
-                  message.filter((p) => p.type === "input_image").length
-                : data.model + ":" + (data.reasoning ? data.reasoning.effort + ":" : "") + message;
+            : describe
+              ? "red crane"
+              : search
+                ? "[Beijing](https://example.org/beijing) [Shanghai](https://example.org/shanghai) [other](https://evil.invalid/)"
+                : Array.isArray(message)
+                  ? data.model +
+                    ":" +
+                    (message.some((p) => p.type === "input_text" && p.text.includes("orchid")) ? "orchid" : "none") +
+                    ":" +
+                    message.filter((p) => p.type === "input_image").length
+                  : data.model + ":" + (data.reasoning ? data.reasoning.effort + ":" : "") + message;
         const delta = JSON.stringify({ type: "response.output_text.delta", delta: content });
         const annotations = search
             ? [
-                  { type: "url_citation", url: "https://example.org/guide", title: "Guide" },
+                  { type: "url_citation", url: "https://example.org/beijing", title: "Beijing weather" },
+                  { type: "url_citation", url: "https://example.org/shanghai", title: "Shanghai weather" },
                   { type: "url_citation", url: "javascript:alert(1)", title: "X" },
               ]
             : [];
@@ -329,7 +345,7 @@ class Gateway {
         });
     }
 }
-type Session = { readonly name: string; readonly cookie: string };
+export type Session = { readonly name: string; readonly cookie: string };
 type Call = (
     s: Session | null,
     path: string,
@@ -387,12 +403,7 @@ export function setup(t: TestContext, management = manager) {
             assert.equal(created.status, 201);
             const issued = z.object({ password: z.string(), key: z.string() }).parse(await created.json());
             assert.equal(issued.key, key);
-            const login = await call(null, "/login", { name: email, password: issued.password, newPassword: password });
-            assert.equal(login.status, 200);
-            return {
-                name: z.object({ name: z.string() }).parse(await login.json()).name,
-                cookie: login.headers.get("set-cookie")?.split(";")[0] ?? "",
-            };
+            return { ...(await signIn(call, email, issued.password)), password: issued.password };
         },
     };
 }

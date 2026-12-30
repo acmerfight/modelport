@@ -296,7 +296,7 @@ textarea::placeholder {
     min-width: 0;
 }
 .profile strong,
-nav span,
+aside nav span,
 .chip b,
 .chat :where(header) strong {
     overflow: hidden;
@@ -648,14 +648,14 @@ aside > small {
     font-size: 12px;
     font-weight: 550;
 }
-nav {
+aside nav {
     flex: 1;
     min-height: 66px;
     overflow-y: auto;
     margin: 0 -4px;
     padding: 0 4px;
 }
-nav small {
+aside nav small {
     display: block;
     padding: 7px 12px;
     font-size: 14px;
@@ -669,7 +669,7 @@ nav small {
     font-weight: 400;
     line-height: 1.55;
 }
-nav span {
+aside nav span {
     display: block;
 }
 .chat :where(nav) button[aria-current="true"] {
@@ -859,6 +859,7 @@ nav button[aria-current="true"]::after {
     font-size: 17px;
 }
 .toolbar {
+    container-type: inline-size;
     margin-top: 9px;
     gap: 14px;
 }
@@ -1167,6 +1168,53 @@ nav button[aria-current="true"]::after {
     background: var(--rail);
     line-height: 1.6;
 }
+.answerBlock {
+    margin-block: 12px;
+}
+.answerBlock pre {
+    margin: 0;
+}
+.tableScroll {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.tableScroll table {
+    border-collapse: collapse;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.55;
+    min-width: 100%;
+    width: max-content;
+}
+.tableScroll :is(th, td) {
+    padding: 9px 12px;
+    max-width: min(22em, 65vw);
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+.tableScroll th {
+    text-align: left;
+    background: var(--rail);
+    font-weight: 600;
+}
+.tableScroll td {
+    border-top: 1px solid var(--line);
+}
+.copyAction {
+    color: var(--secondary);
+    font-size: 13px;
+    gap: 5px;
+    padding: 7px 9px;
+}
+.answerBlock .copyAction {
+    margin: 3px 0 0 auto;
+}
+.imageActions svg,
+.copyAction svg {
+    height: 16px;
+    width: 16px;
+}
 .answer pre code {
     padding: 0;
     background: none;
@@ -1189,7 +1237,7 @@ nav button[aria-current="true"]::after {
     color: var(--secondary);
     font-weight: 550;
 }
-.answer .icon {
+.answer > .icon {
     width: 32px;
     height: 32px;
     margin-left: -6px;
@@ -1733,11 +1781,6 @@ input[hidden] {
     justify-content: flex-end;
     margin: 0;
 }
-.backLogin {
-    margin-top: 14px;
-    color: var(--secondary);
-    width: 100%;
-}
 .toolMode {
     position: relative;
     display: inline-flex;
@@ -1750,9 +1793,13 @@ input[hidden] {
     font-size: 14px;
     color: var(--secondary);
 }
-.toolMode:is(.search, .image) {
+.toolMode:is([data-mode="search"], [data-mode="image"]) {
     color: var(--rust);
     background: var(--tint);
+}
+.modeShort,
+.compactModel {
+    display: none;
 }
 .toolMode:hover {
     background: var(--rail);
@@ -1769,6 +1816,7 @@ input[hidden] {
     font-size: 16px;
 }
 .generated {
+    container-type: inline-size;
     margin: 10px 0;
     max-width: 440px;
 }
@@ -1776,15 +1824,59 @@ input[hidden] {
     display: grid;
     place-items: center;
     aspect-ratio: 1;
+    max-height: 44dvh;
     background: var(--rail);
     border-radius: 14px;
 }
-.generated img {
+.preview {
+    display: block;
+    padding: 0;
+    max-width: 100%;
+    border-radius: 14px;
+    cursor: zoom-in;
+}
+.preview img {
     display: block;
     border-radius: 14px;
-    width: 100%;
-    height: auto;
+    max-width: 100%;
+    max-height: 44dvh;
+    object-fit: contain;
 }
+.viewer {
+    padding: 0;
+    border: none;
+    background: transparent;
+    max-width: 96vw;
+    max-height: 96dvh;
+}
+.viewer::backdrop {
+    background: #091822de;
+}
+.viewer img {
+    display: block;
+    max-width: 96vw;
+    max-height: 96dvh;
+    object-fit: contain;
+}
+.viewer .icon {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    background: var(--paper);
+    color: var(--ink);
+    width: 40px;
+    height: 40px;
+}
+.viewer .icon:enabled:hover {
+    background: var(--active);
+}
+.imageActions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.imageActions button,
 .generated a,
 .citations a {
     display: inline-flex;
@@ -1807,23 +1899,120 @@ input[hidden] {
     color: var(--muted);
     margin: 6px 0;
 }
+.citations:has(a + a) > span {
+    flex-basis: 100%;
+}
+.citations a {
+    max-width: 100%;
+}
+.citations b {
+    font-weight: 500;
+    color: var(--ink);
+    max-width: 14em;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.citations a span:first-child {
+    flex: none;
+    color: var(--rust);
+}
+.citations a span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 510px) {
+    .citations a:has(b) {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        width: 100%;
+        gap: 0 8px;
+        line-height: 1.55;
+    }
+    .citations b {
+        max-width: none;
+    }
+    .citations a:has(b) span:last-child {
+        grid-column: 2;
+        color: var(--muted);
+    }
+}
 .prose a {
     color: var(--rust);
     text-underline-offset: 3px;
 }
+.imageActions button:enabled:hover,
 .generated a:hover,
 .citations a:hover {
     background: var(--active);
 }
-@media (max-width: 620px) {
-    .toolMode span,
+@container (max-width: 280px) {
+    .imageActions a span {
+        display: none;
+    }
+    .imageActions button,
+    .imageActions a {
+        padding-inline: 8px;
+        min-height: 38px;
+    }
+}
+@container (max-width: 580px) {
     .effort span,
     .attach span {
         display: none;
     }
     .toolMode {
-        min-width: 38px;
-        padding: 0 2px;
+        padding: 0 4px;
+        gap: 3px;
+    }
+}
+@container (max-width: 460px) {
+    .compactModel {
+        display: block;
+        padding: 0 24px 0 4px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .compactModel + select {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        opacity: 0;
+    }
+    .picker:has(.compactModel):focus-within {
+        outline: 2px solid var(--sun);
+    }
+}
+@container (max-width: 410px) {
+    .toolMode .modeName {
+        display: none;
+    }
+    .modeShort {
+        display: inline;
+    }
+}
+@container (max-width: 357px) {
+    .toolMode svg:first-child {
+        display: none;
+    }
+    .toolMode {
         gap: 2px;
+    }
+}
+@container (max-width: 331px) {
+    .effort svg:first-child {
+        display: none;
+    }
+    .attach {
+        width: 34px;
+    }
+}
+@media (max-width: 369px) {
+    .toolbar {
+        gap: 2px;
+    }
+    .chat .draft {
+        padding-inline: 6px;
     }
 }

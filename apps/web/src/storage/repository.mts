@@ -114,14 +114,13 @@ export function repository(db: Database): Store {
                 .parse(data.results)
                 .map((m) => ({ ...m, active: m.active === 1, pending: m.pending === 1 }));
         },
-        add(a, name, email, password, expires, secret) {
+        add(a, name, email, password, secret) {
             return changed(
                 stmt(
-                    `INSERT INTO members(name,email,password,temporary_until,cipher,digest,created) SELECT ?,?,?,?,?,?,? WHERE ${live} ON CONFLICT DO NOTHING`,
+                    `INSERT INTO members(name,email,password,cipher,digest,created) SELECT ?,?,?,?,?,? WHERE ${live} ON CONFLICT DO NOTHING`,
                     name,
                     email,
                     password,
-                    expires,
                     secret.cipher,
                     secret.digest,
                     Date.now(),
@@ -129,12 +128,11 @@ export function repository(db: Database): Store {
                 ),
             );
         },
-        reset(a, name, c) {
+        reset(a, name, password) {
             return changed(
                 stmt(
-                    `UPDATE members SET password=?,temporary_until=?,version=version+1 WHERE name=? AND active=1 AND ${live}`,
-                    c.password,
-                    c.expires,
+                    `UPDATE members SET password=?,temporary_until=NULL,version=version+1 WHERE name=? AND active=1 AND ${live}`,
+                    password,
                     name,
                     ...auth(a),
                 ),

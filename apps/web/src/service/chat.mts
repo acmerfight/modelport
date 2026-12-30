@@ -77,7 +77,6 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
         });
         return { info, allowed, choices };
     }
-    const expires = () => Date.now() + 24 * 60 * 60 * 1000;
     return {
         async checkAccess(header: string | null, body: unknown) {
             const { id, digest } = parse(
@@ -113,17 +112,16 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 throw new Fault(401, "bad_login");
             }
             let version = user.version;
+            // 旧版签发的临时密码仅在原有效期内可转为登录密码，也兼容已打开的旧版改密页。
             if (user.temporary_until !== null) {
                 if (user.temporary_until <= Date.now()) {
                     throw new Fault(401, "expired_password");
                 }
-                if (!data.newPassword) {
-                    return { change: true } as const;
-                }
                 if (data.newPassword === data.password) {
                     throw new Fault(400, "different_password");
                 }
-                if (!(await store.replacePassword(user, await hashPassword(data.newPassword)))) {
+                const hash = data.newPassword ? await hashPassword(data.newPassword) : user.password;
+                if (!(await store.replacePassword(user, hash))) {
                     throw new Fault(401, "bad_login");
                 }
                 version++;
@@ -180,7 +178,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             }
             const result = await port.manage({ action: link ? "link" : "open", email, web, api, points }, signal);
             const name = "m-" + result.id;
-            if (!(await store.add(a, name, email, hash, expires(), await protect(config.secret, name, web)))) {
+            if (!(await store.add(a, name, email, hash, await protect(config.secret, name, web)))) {
                 throw new Fault(409, "bound");
             }
             return { email, password, key: result.key, api: result.api, base: port.base };
@@ -206,7 +204,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             }
             if ("reset" in action) {
                 const password = token().slice(0, 24);
-                if (!(await store.reset(a, name, { password: await hashPassword(password), expires: expires() }))) {
+                if (!(await store.reset(a, name, await hashPassword(password)))) {
                     throw new Fault(409, "bound");
                 }
                 return { password };

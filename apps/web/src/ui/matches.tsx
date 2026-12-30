@@ -15,6 +15,9 @@ function locate(log: HTMLElement, term: string, index: number) {
     for (const part of log.querySelectorAll(".question, .prose, .chip b")) {
         const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
         for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+            if (node.parentElement?.closest("button")) {
+                continue;
+            }
             const text = fold(node.textContent ?? "");
             for (
                 let offset = text.indexOf(needle);
@@ -61,6 +64,13 @@ export function Matches({
         }
         const rect = hit.getBoundingClientRect();
         box.scrollTop += rect.top - box.getBoundingClientRect().top - box.clientHeight * 0.36;
+        const scroller = hit.startContainer.parentElement?.closest("pre, .tableScroll");
+        if (scroller && scroller.scrollWidth > scroller.clientWidth) {
+            const bounds = scroller.getBoundingClientRect();
+            if (rect.left < bounds.left || rect.right > bounds.right) {
+                scroller.scrollLeft += rect.left - bounds.left - Math.max(0, (scroller.clientWidth - rect.width) / 2);
+            }
+        }
         return () => {
             CSS.highlights?.delete("found");
         };
