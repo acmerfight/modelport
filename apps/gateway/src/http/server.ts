@@ -35,7 +35,7 @@ export async function serveGateway({
     port = 0,
     send,
     report = () => {},
-    idleMs = 120_000,
+    idleMs,
     progressMs = 270_000,
     sockets = false,
     scheduling,
@@ -476,7 +476,13 @@ export async function serveGateway({
                     throw e;
                 }
             }
-            clock = idleClock(idleMs, abort.signal);
+            // A forced image can be silent until its first complete frame.
+            const { tool_choice, tools } = request.body;
+            const drawing =
+                typeof tool_choice === "object"
+                    ? tool_choice?.type === "image_generation"
+                    : tool_choice === "required" && tools?.length === 1 && tools[0]?.type === "image_generation";
+            clock = idleClock(idleMs ?? (drawing ? progressMs : undefined), abort.signal);
             progress = idleClock(progressMs, clock.signal, "upstream_no_progress");
             signal = progress.signal;
             toolResults = request.body.input.filter((i) =>

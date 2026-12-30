@@ -56,11 +56,11 @@ export function remoteMcp(models: Models, client: ToolClient) {
                 work.throwIfAborted();
                 const result = await client(base, key, model)(action, work, requestId);
                 work.throwIfAborted();
-                if (action.type === "web_search") {
-                    return { content: [{ type: "text", text: result }] };
-                }
                 if (!(await active(work))) {
                     return failed("access_denied");
+                }
+                if (action.type === "web_search") {
+                    return { content: [{ type: "text", text: result }] };
                 }
                 const saved = images.save(stateOwner, result, Date.now(), active);
                 if (!saved) {

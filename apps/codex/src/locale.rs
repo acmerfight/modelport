@@ -13,7 +13,7 @@ pub fn error(code: &str) -> &'static str {
         "catalog_unavailable" | "no_compatible_model" => {
             "当前套餐没有可用的完整 Responses 模型，请检查套餐和网关。"
         }
-        "mcp_unavailable" => "网关尚未提供远程工具，请检查网关版本。",
+        "mcp_unavailable" => "未能确认远程工具可用，请检查网关版本和代理设置。",
         "bad_arguments" => HELP,
         "rate_limited" => "请检查并发请求、预留点数和账户限额。",
         "insufficient_quota" => "请检查可用点数。",

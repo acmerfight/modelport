@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { WebSocket } from "ws";
+import { localRequire } from "../src/config/dependencies.ts";
 import { failure } from "../src/domain/streaming.ts";
 import { newToken, startGateway } from "../src/main.ts";
 import { openMonthly } from "../src/service/monthly.ts";
@@ -9,6 +12,18 @@ import { scenario, type TestContext } from "./support/scenario.ts";
 const model = "gpt-6.2-sol";
 const jpg = Buffer.from([255, 216, 255, 224, 1, 2, 3, 255, 217]);
 const picture = jpg.toString("base64");
+const attachmentTurn = {
+    model,
+    input: [
+        {
+            role: "user",
+            content: [
+                { type: "input_text", text: "edit this" },
+                { type: "input_image", image_url: "data:image/jpeg;base64," + picture },
+            ],
+        },
+    ],
+} as const;
 const usage = { input_tokens: 100, input_tokens_details: { cached_tokens: 0 }, output_tokens: 10, total_tokens: 110 };
 
 async function setup(t: TestContext, web?: Awaited<ReturnType<typeof accessPeer>>["options"]) {
@@ -21,6 +36,7 @@ async function setup(t: TestContext, web?: Awaited<ReturnType<typeof accessPeer>
     const owner = newToken();
     const gw = await startGateway({
         ...web,
+        sockets: true,
         models: [{ id: model, lite: true, input: ["text", "image"] }],
         monthly: db,
         token: owner,
@@ -110,11 +126,14 @@ async function setup(t: TestContext, web?: Awaited<ReturnType<typeof accessPeer>
                           result: picture,
                       },
                   ];
+            const reason =
+                prompt === "truncated" ? "max_output_tokens" : prompt === "filtered" ? "content_filter" : undefined;
             yield {
-                type: "response.completed",
+                type: reason ? "response.incomplete" : "response.completed",
                 response: {
                     id: "resp_qa",
-                    status: "completed",
+                    status: reason ? "incomplete" : "completed",
+                    ...(reason && { incomplete_details: { reason } }),
                     output,
                     usage,
                     ...(!lookup && { tool_usage: { image_gen: { input_tokens: 10, output_tokens: 100 } } }),
@@ -302,18 +321,7 @@ scenario(
                 "content-type": "application/json",
                 "x-modelport-image-references": "v1",
             },
-            body: JSON.stringify({
-                model,
-                input: [
-                    {
-                        role: "user",
-                        content: [
-                            { type: "input_text", text: "edit this" },
-                            { type: "input_image", image_url: "data:image/jpeg;base64," + picture },
-                        ],
-                    },
-                ],
-            }),
+            body: JSON.stringify(attachmentTurn),
         });
         const attachment = (await turn.text()).match(/img_[0-9a-f]+/)?.[0];
         assert.ok(attachment);
@@ -333,5 +341,123 @@ scenario(
         await denied.body?.cancel();
         assert.equal(denied.status, 404);
         assert.equal(usage().image_generation.count, 1);
+    },
+);
+
+scenario(
+    "Given a completed image, When the trailing text hits the output limit, Then the tool returns the charged image and withholds filtered results",
+    async (t) => {
+        const { url, key, usage } = await setup(t);
+        const client = await connect(t, url, key);
+        const request = {
+            name: "generate_image",
+            arguments: { prompt: "truncated", request_id: "00000000-0000-4000-8000-000000000002" },
+        };
+        const result = await client.callTool(request);
+        assert.equal(usage().image_generation.count, 1);
+        assert.ok(!result.isError && Array.isArray(result.content));
+        assert.deepEqual(result.content[1], { type: "image", data: picture, mimeType: "image/jpeg" });
+        assert.ok((await client.callTool(request)).isError);
+        assert.equal(usage().image_generation.count, 1);
+        assert.equal(usage().pending, 0);
+        assert.equal(usage().reserved_points, 0);
+        const blocked = await client.callTool({ name: "generate_image", arguments: { prompt: "filtered" } });
+        assert.ok(
+            blocked.isError &&
+                Array.isArray(blocked.content) &&
+                blocked.content.length === 1 &&
+                blocked.content[0]?.type === "text",
+        );
+    },
+);
+
+scenario(
+    "Given an opted-in WebSocket turn, When the user attaches a picture, Then its reference can edit that file through the remote tool",
+    async (t) => {
+        const { url, key, usage } = await setup(t);
+        const WS: typeof WebSocket = localRequire("ws");
+        const socket = new WS("ws://" + url.host + "/v1/responses", {
+            headers: { authorization: "Bearer " + key, "x-modelport-image-references": "v1" },
+        });
+        t.after(() => socket.terminate());
+        await once(socket, "open");
+        const message = once(socket, "message");
+        socket.send(JSON.stringify({ type: "response.create", ...attachmentTurn }));
+        const [frame] = await message;
+        assert.ok(Buffer.isBuffer(frame));
+        const reference = frame.toString().match(/img_[0-9a-f]{40}/)?.[0];
+        assert.ok(reference);
+        const client = await connect(t, url, key);
+        const edited = await client.callTool({ name: "edit_image", arguments: { prompt: "green", image: reference } });
+        assert.ok(!edited.isError && Array.isArray(edited.content));
+        assert.deepEqual(edited.content[1], { type: "image", mimeType: "image/jpeg", data: picture });
+        assert.equal(usage().image_generation.count, 1);
+    },
+);
+
+scenario(
+    "Given a search in progress, When the key is rotated before delivery, Then the result stays private and the completed search settles once",
+    async (t) => {
+        const { url, key, db, waiting, release, usage } = await setup(t);
+        const client = await connect(t, url, key);
+        const result = client.callTool({ name: "web_search", arguments: { query: "hold" } });
+        await waiting;
+        db.rotate("trial");
+        release();
+        const reply = await result;
+        assert.equal(usage().web_search.count, 1);
+        assert.equal(usage().pending, 0);
+        assert.ok(reply.isError && Array.isArray(reply.content) && reply.content[0]?.type === "text");
+        assert.match(reply.content[0].text, /access_denied/);
+    },
+);
+
+scenario(
+    "Given a remote image without upstream progress events, When rendering takes more than two minutes, Then the original arrives within the tool deadline and settles once",
+    async (t, clock) => {
+        const { url, key, usage, waiting, release } = await setup(t);
+        const client = await connect(t, url, key);
+        const drawing = client.callTool(
+            { name: "generate_image", arguments: { prompt: "hold" } },
+            { timeout: 300_000 },
+        );
+        await waiting;
+        await clock.tickAsync(135_000);
+        release();
+        const result = await drawing;
+        assert.ok(!result.isError && Array.isArray(result.content));
+        assert.deepEqual(result.content[1], { type: "image", mimeType: "image/jpeg", data: picture });
+        assert.equal(usage().image_generation.count, 1);
+        assert.equal(usage().pending, 0);
+        assert.equal(usage().reserved_points, 0);
+    },
+);
+
+scenario(
+    "Given an accepted generation with unknown usage, When the tool deadline expires, Then work stops and repeating the request cannot cause a second debit",
+    async (t, clock) => {
+        const { url, key, usage, waiting, cancelled } = await setup(t);
+        const client = await connect(t, url, key);
+        const draw = () =>
+            client.callTool(
+                {
+                    name: "generate_image",
+                    arguments: { prompt: "wait", request_id: "00000000-0000-4000-8000-000000000003" },
+                },
+                { timeout: 300_000 },
+            );
+        const pending = draw();
+        await waiting;
+        await clock.tickAsync(270_001);
+        const result = await pending;
+        assert.ok(result.isError && Array.isArray(result.content) && result.content[0]?.type === "text");
+        assert.match(result.content[0].text, /timeout/);
+        await cancelled;
+        const retry = await draw();
+        assert.ok(retry.isError && Array.isArray(retry.content) && retry.content[0]?.type === "text");
+        assert.match(retry.content[0].text, /duplicate_request/);
+        assert.equal(usage().pending, 1);
+        assert.equal(usage().used_points, 0);
+        assert.equal(usage().reserved_points, 0);
     },
 );

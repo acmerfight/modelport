@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{num::NonZeroU16, time::Duration};
 
+const MCP_VERSION: &str = "2025-11-25";
+
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 pub enum Endpoint {
     Hosted,
@@ -97,7 +99,8 @@ impl Client {
             .await
             .map_err(transport_error)?;
         match res.status() {
-            StatusCode::OK => Self::decode(res, 16 * 1024 * 1024).await,
+            StatusCode::OK => serde_json::from_slice(&Self::read(res, 16 * 1024 * 1024).await?)
+                .map_err(|_| "unexpected_response"),
             StatusCode::UNAUTHORIZED => Err("invalid_api_key"),
             StatusCode::FORBIDDEN => Err("access_denied"),
             StatusCode::PAYMENT_REQUIRED => Err("insufficient_quota"),
@@ -106,7 +109,7 @@ impl Client {
         }
     }
 
-    async fn decode(mut res: reqwest::Response, limit: usize) -> Result<Value> {
+    async fn read(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
         let mut data = Vec::new();
         while let Some(chunk) = res.chunk().await.map_err(transport_error)? {
             if data.len() + chunk.len() > limit {
@@ -114,7 +117,7 @@ impl Client {
             }
             data.extend_from_slice(&chunk);
         }
-        serde_json::from_slice(&data).map_err(|_| "unexpected_response")
+        Ok(data)
     }
 
     async fn check_mcp(&self, key: &str) -> Result<()> {
@@ -125,20 +128,46 @@ impl Client {
             .header("accept", "application/json, text/event-stream")
             .json(
                 &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-                    "protocolVersion":"2025-11-25","capabilities":{},
+                    "protocolVersion":MCP_VERSION,"capabilities":{},
                     "clientInfo":{"name":"modelport","version":env!("CARGO_PKG_VERSION")}
                 }}),
             )
             .send()
             .await
             .map_err(transport_error)?;
+        if res.status() != StatusCode::OK {
+            return Err("mcp_unavailable");
+        }
         let mime = res
             .headers()
             .get("content-type")
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.split(';').next());
-        if !res.status().is_success()
-            || !matches!(mime, Some("application/json" | "text/event-stream"))
+        let sse = match mime.map(str::trim) {
+            Some("text/event-stream") => true,
+            Some("application/json") => false,
+            _ => return Err("mcp_unavailable"),
+        };
+        let data = Self::read(res, 64 * 1024).await?;
+        // The stateless gateway sends a single initialize response, optionally
+        // preceded by SSE keepalive comments. A JSON-RPC error can also be HTTP 200.
+        let payload = if sse {
+            std::str::from_utf8(&data)
+                .map_err(|_| "mcp_unavailable")?
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:"))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into_bytes()
+        } else {
+            data
+        };
+        let reply: Value = serde_json::from_slice(&payload).map_err(|_| "mcp_unavailable")?;
+        if reply["jsonrpc"] != "2.0"
+            || reply["id"] != 1
+            || reply.get("error").is_some()
+            || reply["result"]["protocolVersion"] != MCP_VERSION
+            || !reply["result"]["capabilities"]["tools"].is_object()
         {
             return Err("mcp_unavailable");
         }

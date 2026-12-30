@@ -7,7 +7,8 @@ import type { Action } from "../contracts/tools.ts";
 export const productionBase = "https://api.strayhum.com/v1";
 const citation = z.object({ url: z.string().optional() });
 const responseSchema = z.object({
-    status: z.literal("completed"),
+    status: z.enum(["completed", "incomplete"]),
+    incomplete_details: z.object({ reason: z.string() }).nullish(),
     output: z.array(
         z.object({
             type: z.string(),
@@ -57,7 +58,14 @@ function body(model: string, action: Action) {
     };
 }
 function result(action: Action, raw: unknown) {
-    const { output } = responseSchema.parse(raw);
+    const { output, status, incomplete_details } = responseSchema.parse(raw);
+    // A completed image is billed even when the accompanying text runs out of tokens.
+    if (
+        status === "incomplete" &&
+        !(action.type === "image_generation" && incomplete_details?.reason === "max_output_tokens")
+    ) {
+        throw new GatewayError("incomplete_response", "Incomplete tool response");
+    }
     if (action.type === "image_generation") {
         const image = output.find(
             (item) => item.type === "image_generation_call" && item.status === "completed",
