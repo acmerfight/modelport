@@ -39,6 +39,9 @@ fn read_key() -> Result<Key> {
     };
     let input = Zeroizing::new(input);
     let key = input.trim();
+    if key.is_empty() && io::stdin().is_terminal() {
+        return Err("cancelled");
+    }
     if !key
         .strip_prefix("sk-month-")
         .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -65,16 +68,37 @@ fn run() -> Result<()> {
                 }
                 _ => return Err("bad_arguments"),
             };
-            let key = read_key()?;
             let client = api::Client::new(endpoint)?;
-            let model = tokio::runtime::Builder::new_current_thread()
+            let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
-                .map_err(|_| "runtime_unavailable")?
-                .block_on(client.model(&key))?;
+                .map_err(|_| "runtime_unavailable")?;
+            let interactive = io::stdin().is_terminal();
+            let verify = || {
+                let key = read_key()?;
+                if interactive {
+                    eprintln!("{}", locale::CHECKING);
+                }
+                let (model, plan) = runtime.block_on(async {
+                    tokio::time::timeout(std::time::Duration::from_secs(45), client.verify(&key))
+                        .await
+                        .map_err(|_| "timeout")?
+                })?;
+                Ok((key, model, plan))
+            };
+            let mut attempts = 0;
+            let (key, model, plan) = loop {
+                attempts += 1;
+                match verify() {
+                    Err("invalid_api_key" | "access_denied") if interactive && attempts < 3 => {
+                        eprintln!("{}", locale::RETRY);
+                    }
+                    result => break result?,
+                }
+            };
             let exe = env::current_exe().map_err(|_| "executable_unavailable")?;
-            config::setup(&home, &exe, endpoint, &model, &key)?;
-            println!("{} {model}\n{}", locale::READY, locale::RESTART);
+            let search = config::setup(&home, &exe, endpoint, &model, &key)?;
+            locale::ready(&model, &search, &plan);
         }
         ("uninstall", []) => {
             config::uninstall(&home)?;

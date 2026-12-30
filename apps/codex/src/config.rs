@@ -254,7 +254,13 @@ fn forget(home: &Path, b: &Binding) -> Result<()> {
     fs::remove_file(path(home, &b.id)).map_err(|_| "cleanup_failed")
 }
 
-pub fn setup(home: &Path, exe: &Path, endpoint: Endpoint, model: &str, key: &str) -> Result<()> {
+pub fn setup(
+    home: &Path,
+    exe: &Path,
+    endpoint: Endpoint,
+    model: &str,
+    key: &str,
+) -> Result<String> {
     let _lock = lock(home)?;
     let file = home.join("config.toml");
     let before = read(&file)?;
@@ -292,7 +298,7 @@ pub fn setup(home: &Path, exe: &Path, endpoint: Endpoint, model: &str, key: &str
     if let Some(old) = prior {
         forget(home, &old.binding)?;
     }
-    Ok(())
+    Ok(doc["web_search"].as_str().unwrap_or_default().to_owned())
 }
 
 pub fn uninstall(home: &Path) -> Result<()> {

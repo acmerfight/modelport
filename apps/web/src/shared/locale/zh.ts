@@ -323,3 +323,37 @@ export const localSetup = {
     connect:
         "开通账号前，请核对 MODELPORT_URL。Web 与网关的 MODELPORT_MANAGEMENT_KEY 必须一致。已有网关请沿用其管理凭证，新网关请配置为刚生成的管理凭证。修改配置后重启相应服务。",
 };
+export const setupText = {
+    entry: "已有个人 Key？配置 Codex",
+    address: "Codex 配置链接",
+    title: "配置 Codex",
+    intro: "请先完全退出 Codex。复制命令会覆盖剪贴板，请保留好个人 Key。",
+    system: "电脑系统",
+    choose: "请用安装了 Codex 的电脑打开本页，或选择电脑系统查看步骤。",
+    install: {
+        macOS: "在「终端」运行安装命令",
+        Windows: "在 PowerShell 运行安装命令",
+        Linux: "在 Bash 运行安装命令",
+    },
+    open: {
+        macOS: "按 ⌘ 空格，搜索并打开「终端」。复制下方命令，粘贴后按回车。自动识别 Apple 芯片和 Intel。",
+        Windows: "从开始菜单打开 PowerShell，粘贴下方命令并按回车。支持 Windows x64。",
+        Linux: "打开终端，粘贴下方命令并按回车。需要 x86-64、OpenSSL 3 和已解锁的 Secret Service。",
+    },
+    copy: "复制安装命令",
+    download: "正在下载 ModelPort…",
+    inspect: "查看命令",
+    loading: "正在检查安装包…",
+    failed: "新版安装包尚未发布或暂时无法验证。请稍后重试，无需输入 Key。",
+    retry: "重新检查",
+    key: "按提示粘贴个人 Key",
+    hidden: "等终端显示「ModelPort API Key」，再复制 Key，粘贴后按回车。输入时不会显示字符。无需在 Codex 里添加网关或填写环境变量。",
+    restart: "重新打开 Codex，新建对话",
+    verify: "看到「个人 Key 验证通过」后即可使用。试着问「请联网查北京今天的天气，附上来源」。配置检查不扣点，发送消息会消耗点数。",
+    manage: "换 Key 或移除配置",
+    change: "完全退出 Codex，在同一终端运行以下命令，按提示输入新 Key。",
+    uninstall: "移除本机凭据并恢复原设置。服务端的 Key 仍然有效。",
+    help: "查看使用指南与常见问题 ↗",
+    arch: "暂不支持这台电脑的系统或芯片。",
+    mismatch: "安装包校验失败，已停止。请重新复制安装命令。",
+} as const;

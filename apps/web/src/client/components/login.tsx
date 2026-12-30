@@ -1,7 +1,7 @@
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { zh } from "../../shared/locale/zh.ts";
+import { setupText, zh } from "../../shared/locale/zh.ts";
 import { Brand } from "./common.tsx";
 
 type Props = {
@@ -84,6 +84,11 @@ export function Login({ admin, message, busy, error, clear, enter }: Props) {
                         <ArrowRight />
                     </button>
                 </form>
+                {!admin && (
+                    <a className="setupLink" href="/setup">
+                        {setupText.entry}
+                    </a>
+                )}
             </div>
         </main>
     );

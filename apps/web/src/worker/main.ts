@@ -1,6 +1,8 @@
 import { Fault } from "./domain/error.ts";
 import { handle } from "./http/routes.ts";
+import { setupRelease } from "./http/setup.ts";
 import { modelPort } from "./provider/modelport.ts";
+import { githubRelease } from "./provider/release.ts";
 import { chatService } from "./service/chat.ts";
 import { retrySuspensions } from "./service/suspensions.ts";
 import { repository } from "./storage/repository.ts";
@@ -19,6 +21,9 @@ function storage(db: D1Database) {
 export default {
     async fetch(request: Request, env: Bindings, ctx: ExecutionContext) {
         const url = new URL(request.url);
+        if (url.pathname === "/api/setup") {
+            return setupRelease(request, githubRelease);
+        }
         if (url.pathname.startsWith("/api/")) {
             const api = chatService(
                 storage(env.DB),
