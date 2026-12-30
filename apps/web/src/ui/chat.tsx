@@ -32,7 +32,7 @@ import {
     threads,
 } from "../contracts/api.mts";
 import { conversationTitle, zh } from "../locale/zh.mts";
-import { notice, read, receive, request } from "./api.mts";
+import { hasCode, notice, read, receive, request } from "./api.mts";
 import { Brand, Logout, modelLabel, useBalance, useConfirmation, Warning } from "./common.tsx";
 import { EffortPicker } from "./effort.tsx";
 import { Matches, type ReadingMatch } from "./matches.tsx";
@@ -81,6 +81,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
     const [draft, attach] = useState<{ file: Attachment; imageId?: string | undefined }[]>([]),
         [processing, progress] = useState(""),
         [drag, over] = useState(false);
+    const [recovery, recover] = useState<"changed" | { question: string; draft: typeof draft; mode: Mode }>();
     const files = draft.map((item) => item.file);
     // 从图片进入的工具只在原图仍被选中时生效。用户手动选择的工具独立于附件。
     const tool =
@@ -150,6 +151,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
         selected &&
             !unavailable &&
             !balance.inactive &&
+            !recovery &&
             !locked &&
             rows.length < 100 &&
             !tooLong &&
@@ -264,7 +266,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
         setAway(false);
         align();
     }
-    function reset(next: string, data: Turn[]) {
+    function reset(next: string, data: Turn[], keepDraft = next === id) {
         const seek = data.length > 0 && Boolean(term);
         locate(seek ? { term, index: 0 } : undefined);
         setAway(false);
@@ -272,7 +274,8 @@ export function Chat({ name, label }: { name: string; label: string }) {
         select(next);
         save(data);
         preview(undefined);
-        if (next !== id) {
+        recover(undefined);
+        if (!keepDraft) {
             chooseTool("auto");
             chooseIntent(undefined);
             write("");
@@ -353,6 +356,7 @@ export function Chat({ name, label }: { name: string; label: string }) {
             return;
         }
         const c = new AbortController();
+        const syncing = !remove && recovery && target === id;
         active.current = c;
         setBusy(true);
         try {
@@ -361,11 +365,33 @@ export function Chat({ name, label }: { name: string; label: string }) {
                 reset(crypto.randomUUID(), []);
                 refresh((x) => x + 1);
             } else {
-                reset(target, await read(name, "/chats/" + target, history, c.signal));
+                const turns = await read(name, "/chats/" + target, history, c.signal);
+                // 只有首轮的对话编号由本页独占。后续轮次可能来自其他设备，不能清空本地草稿。
+                const restored =
+                    !saved &&
+                    recovery &&
+                    recovery !== "changed" &&
+                    recovery.draft === draft &&
+                    recovery.mode === tool &&
+                    recovery.question === question &&
+                    turns[0]?.question === question;
+                reset(target, turns, target === id && !restored);
+                if (syncing && turns.length === rows.length) {
+                    fail(zh.noNewReply);
+                }
             }
         } catch (e) {
-            fail(notice(e));
+            if (syncing && hasCode(e, "missing")) {
+                // 首轮尚未落库也会返回 404。保留对话编号，让服务端仍能拦截重复提交。
+                reset(saved ? crypto.randomUUID() : id, [], true);
+                fail(saved ? zh.deletedDraft : zh.noNewReply);
+            } else {
+                fail(notice(e));
+            }
         } finally {
+            if (syncing && !c.signal.aborted) {
+                refresh((x) => x + 1);
+            }
             active.current = null;
             setBusy(false);
         }
@@ -471,8 +497,12 @@ export function Chat({ name, label }: { name: string; label: string }) {
                     await request(name, "/chats/cancel", attempt, AbortSignal.timeout(5000));
                     fail(zh.stopped);
                 } catch {
-                    fail(zh.cut);
+                    recover({ question, draft, mode: tool });
                 }
+            } else if (hasCode(e, "changed")) {
+                recover("changed");
+            } else if (hasCode(e, "interrupted") || hasCode(e, "unavailable")) {
+                recover({ question, draft, mode: tool });
             } else if (!c.signal.aborted) {
                 fail(notice(e, tool));
             }
@@ -640,6 +670,14 @@ export function Chat({ name, label }: { name: string; label: string }) {
                             <span>{balance.error ? zh.refreshFailed : balance.inactive + "，" + zh.help}</span>
                             <button type="button" disabled={balance.busy} onClick={balance.reload}>
                                 {balance.busy ? zh.updating : zh.refresh}
+                            </button>
+                        </div>
+                    )}
+                    {recovery && (
+                        <div className="error limit" role="alert">
+                            <span>{recovery === "changed" ? zh.changedDraft : zh.uncertainReply}</span>
+                            <button type="button" disabled={locked} onClick={() => void open(id)}>
+                                {busy ? zh.updating : zh.syncChat}
                             </button>
                         </div>
                     )}

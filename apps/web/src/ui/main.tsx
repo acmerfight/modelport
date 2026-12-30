@@ -9,7 +9,7 @@ import { Chat, warnBeforeLeaving } from "./chat.tsx";
 import { Brand, Warning } from "./common.tsx";
 
 const channel = new BroadcastChannel("modelport-login");
-function Login({ onLogin, ended }: { onLogin: (user: Account) => void; ended: boolean }) {
+function Login({ onLogin, message }: { onLogin: (user: Account) => void; message: string }) {
     const [busy, setBusy] = useState(false),
         [error, fail] = useState("");
     async function enter(form: HTMLFormElement) {
@@ -46,9 +46,7 @@ function Login({ onLogin, ended }: { onLogin: (user: Account) => void; ended: bo
                     }}
                 >
                     <h1>{admin ? zh.adminTitle : zh.title}</h1>
-                    <p role={ended ? "status" : undefined}>
-                        {ended ? zh.sessionEnded : admin ? zh.adminIntro : zh.intro}
-                    </p>
+                    <p role={message ? "status" : undefined}>{message || (admin ? zh.adminIntro : zh.intro)}</p>
                     <label htmlFor="account">{admin ? zh.name : zh.email}</label>
                     <div className="control">
                         <input
@@ -97,7 +95,7 @@ function Login({ onLogin, ended }: { onLogin: (user: Account) => void; ended: bo
 }
 function App() {
     const [user, setUser] = useState<Account | null>(),
-        [ended, markEnded] = useState(false),
+        [message, inform] = useState(""),
         [error, fail] = useState("");
     const retry = useRef<() => void>(null);
     const workspace = useRef<HTMLDivElement>(null);
@@ -118,20 +116,21 @@ function App() {
             window.removeEventListener("beforeunload", warnBeforeLeaving);
             location.reload();
         }
-        function endSession(expired: boolean) {
+        function endSession(reason: string) {
             pending?.abort();
-            markEnded(expired);
+            inform(reason);
             fail("");
             setUser(null);
         }
         function out(event?: Event) {
-            const expired = event?.type !== "signed-out";
-            endSession(expired);
+            const changed = event?.type === "password-changed";
+            const expired = !changed && event?.type !== "signed-out";
+            endSession(changed ? zh.passwordChanged : expired ? zh.sessionEnded : "");
             channel.postMessage(expired ? "session-ended" : "logout");
         }
         function sync(event: MessageEvent<unknown>) {
             if (event.data === "session-ended") {
-                endSession(true);
+                endSession(zh.sessionEnded);
             } else {
                 reset();
             }
@@ -175,6 +174,7 @@ function App() {
             current();
         }
         window.addEventListener("signed-out", out);
+        window.addEventListener("password-changed", out);
         window.addEventListener("session-ended", out);
         window.addEventListener("pageshow", resume);
         if (user) {
@@ -185,6 +185,7 @@ function App() {
             retry.current = null;
             pending?.abort();
             window.removeEventListener("signed-out", out);
+            window.removeEventListener("password-changed", out);
             window.removeEventListener("session-ended", out);
             window.removeEventListener("pageshow", resume);
             window.removeEventListener("focus", current);
@@ -206,9 +207,9 @@ function App() {
                 {user === undefined ? (
                     <div className="center">{zh.wait}</div>
                 ) : !user ? (
-                    <Login onLogin={setUser} ended={ended} />
+                    <Login onLogin={setUser} message={message} />
                 ) : user.admin ? (
-                    <Admin name={user.name} />
+                    <Admin name={user.name} suspended={Boolean(error)} />
                 ) : (
                     <Chat key={user.name} name={user.name} label={user.email ?? user.name} />
                 )}

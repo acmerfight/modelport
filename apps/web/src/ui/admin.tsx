@@ -5,12 +5,14 @@ import { delivery, type Edit, enrollment, keyStatus, members } from "../contract
 import { errors, zh } from "../locale/zh.mts";
 import { notice, read, request } from "./api.mts";
 import { Balance, Brand, Logout, useConfirmation, Warning } from "./common.tsx";
+import { CopyAction } from "./copy.mts";
 
 type Person = z.infer<typeof members>[number];
 type Result = z.infer<typeof delivery>;
 type Change = Edit;
 function Receipt({ data, close }: { data: Result; close: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null);
+    const [closing, warn] = useState(false);
     useEffect(() => {
         dialog.current?.showModal();
     }, []);
@@ -26,20 +28,35 @@ function Receipt({ data, close }: { data: Result; close: () => void }) {
         [zh.apiKey, data.key],
     ] as const;
     return (
-        <dialog ref={dialog} className="decision secrets" aria-label={zh.deliver} onClose={close}>
+        <dialog
+            ref={dialog}
+            className="decision secrets"
+            aria-label={zh.deliver}
+            onClose={close}
+            onCancel={(event) => {
+                if (!closing) {
+                    event.preventDefault();
+                    warn(true);
+                }
+            }}
+        >
             <h2>{zh.deliver}</h2>
             <p>{zh.receipt}</p>
             {localAddress && <p className="localOnly">{zh.localLogin}</p>}
             {fields.map(
                 ([label, v]) =>
                     v && (
-                        <label key={label}>
-                            {label}
-                            <input readOnly value={v} autoComplete="off" onFocus={(e) => e.target.select()} />
-                        </label>
+                        <div className="deliveryField" key={label}>
+                            <label>
+                                {label}
+                                <input readOnly value={v} autoComplete="off" onFocus={(e) => e.target.select()} />
+                            </label>
+                            <CopyAction compact label={zh.copyField(label)} read={() => v} />
+                        </div>
                     ),
             )}
             {data.api && !data.key && <p>{zh.verifyHint}</p>}
+            {closing && <Warning message={zh.closeReceipt} />}
             <form method="dialog">
                 <button type="submit" value="apply">
                     {zh.finish}
@@ -166,20 +183,24 @@ function Member({
         </article>
     );
 }
-export function Admin({ name }: { name: string }) {
+export function Admin({ name, suspended }: { name: string; suspended: boolean }) {
     const [users, save] = useState<Person[]>(),
+        [listError, failList] = useState(""),
         [error, fail] = useState(""),
         [info, show] = useState(""),
         [receipt, give] = useState<Result>(),
         [busy, spin] = useState(false),
         [link, attach] = useState(false),
+        [verifiedEmail, verify] = useState<string>(),
         [version, refresh] = useState(0);
+    const address = useRef<HTMLInputElement>(null);
     const { confirm, dialog } = useConfirmation();
     const feedback = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const c = new AbortController();
         let timer: ReturnType<typeof setTimeout> | undefined;
         async function load() {
+            failList("");
             try {
                 const rows = await read(name, "/members?revision=" + version, members, c.signal);
                 if (c.signal.aborted) {
@@ -194,7 +215,8 @@ export function Admin({ name }: { name: string }) {
                 }
             } catch (e) {
                 if (!c.signal.aborted) {
-                    fail(notice(e));
+                    save(undefined);
+                    failList(notice(e));
                 }
             }
         }
@@ -224,6 +246,7 @@ export function Admin({ name }: { name: string }) {
             show(email + " " + success);
             if (form) {
                 form.reset();
+                verify(undefined);
                 attach(false);
             }
             refresh((n) => n + 1);
@@ -265,7 +288,7 @@ export function Admin({ name }: { name: string }) {
         const data = new FormData(form);
         const input = enrollment.safeParse({
             email: data.get("email"),
-            verified: data.has("verified"),
+            verified: data.has("verified") && data.get("email") === verifiedEmail,
             api: data.has("api"),
             link,
             ...(link ? {} : { points: Number(data.get("points")) }),
@@ -309,8 +332,11 @@ export function Admin({ name }: { name: string }) {
                         <label>
                             {zh.email}
                             <input
+                                ref={address}
                                 name="email"
                                 type="email"
+                                disabled={busy}
+                                onChange={() => verify(undefined)}
                                 maxLength={254}
                                 autoComplete="off"
                                 placeholder="name@example.com"
@@ -318,7 +344,15 @@ export function Admin({ name }: { name: string }) {
                             />
                         </label>
                         <label className="tick">
-                            <input type="checkbox" checked={link} onChange={(e) => attach(e.target.checked)} />
+                            <input
+                                type="checkbox"
+                                checked={link}
+                                disabled={busy}
+                                onChange={(e) => {
+                                    verify(undefined);
+                                    attach(e.target.checked);
+                                }}
+                            />
                             {zh.linkExisting}
                         </label>
                         {link ? (
@@ -332,18 +366,26 @@ export function Admin({ name }: { name: string }) {
                                         min="1"
                                         max="1000000"
                                         name="points"
+                                        disabled={busy}
                                         defaultValue={1000}
                                         required
                                     />
                                 </label>
                                 <label className="tick">
-                                    <input type="checkbox" name="api" />
+                                    <input type="checkbox" name="api" disabled={busy} />
                                     {zh.giveKey}
                                 </label>
                             </>
                         )}
                         <label className="tick">
-                            <input type="checkbox" name="verified" required />
+                            <input
+                                type="checkbox"
+                                name="verified"
+                                disabled={busy}
+                                checked={verifiedEmail !== undefined}
+                                onChange={(e) => verify(e.target.checked ? address.current?.value : undefined)}
+                                required
+                            />
                             {zh.verified}
                         </label>
                         <button className="solid" disabled={busy} type="submit">
@@ -355,7 +397,14 @@ export function Admin({ name }: { name: string }) {
                         <h2>
                             {zh.accountList} <span className="count">{users?.length}</span>
                         </h2>
-                        {users ? (
+                        {listError ? (
+                            <>
+                                <Warning message={listError} />
+                                <button type="button" onClick={() => refresh((n) => n + 1)}>
+                                    {zh.reloadMembers}
+                                </button>
+                            </>
+                        ) : users ? (
                             users.length === 0 ? (
                                 <p>{zh.empty}</p>
                             ) : (
@@ -376,7 +425,7 @@ export function Admin({ name }: { name: string }) {
                 </div>
             </main>
             {dialog}
-            {receipt && <Receipt data={receipt} close={() => give(undefined)} />}
+            {receipt && !suspended && <Receipt data={receipt} close={() => give(undefined)} />}
         </div>
     );
 }
