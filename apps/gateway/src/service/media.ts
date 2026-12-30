@@ -86,15 +86,21 @@ function fromPart(p: MediaPart) {
     return { kind, data: base64(uri.slice(head[0].length)) };
 }
 function decodeMedia(kind: string, data: Buffer, signal: AbortSignal) {
+    const limit = AbortSignal.timeout(90000);
+    const stop = AbortSignal.any([signal, limit]);
+    function interrupted(cause?: unknown) {
+        return stop.reason === limit.reason && limit.aborted
+            ? failure("media_processing_timeout", 504, cause)
+            : signal.reason;
+    }
     return new Promise<Decoded>((resolve, reject) => {
         const proc = spawn(
             fileURLToPath(new URL("../../.local/mm/venv/bin/python", import.meta.url)),
             ["-I", fileURLToPath(new URL("./media-worker.py", import.meta.url)), kind],
             {
                 stdio: ["pipe", "pipe", "ignore"],
-                timeout: 90000,
                 killSignal: "SIGKILL",
-                signal,
+                signal: stop,
                 env: {
                     HOME: process.env["HOME"],
                     PATH: "/usr/bin:/bin",
@@ -108,7 +114,7 @@ function decodeMedia(kind: string, data: Buffer, signal: AbortSignal) {
         const chunks: Buffer[] = [];
         let size = 0;
         proc.on("error", (error) =>
-            reject(signal.aborted ? signal.reason : failure("media_worker_unavailable", 503, error)),
+            reject(stop.aborted ? interrupted(error) : failure("media_worker_unavailable", 503, error)),
         );
         proc.stdout.on("data", (c) => {
             size += c.length;
@@ -119,8 +125,8 @@ function decodeMedia(kind: string, data: Buffer, signal: AbortSignal) {
             }
         });
         proc.once("close", (code, reason) => {
-            if (signal.aborted) {
-                return reject(signal.reason);
+            if (stop.aborted) {
+                return reject(interrupted());
             }
             if (reason) {
                 return reject(failure("media_processing_limit", 422));
