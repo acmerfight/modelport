@@ -35,7 +35,10 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         if (!header || !/^Bearer sk-(?:month|web)-[a-f0-9]{64}$/.test(header ?? "")) {
             return null;
         }
-        const identity = ledger.byKey(hash(header.slice(7)), header.startsWith("Bearer sk-web-"), now());
+        return resolveDigest(hash(header.slice(7)), header.startsWith("Bearer sk-web-"));
+    }
+    function resolveDigest(digest: string, web: boolean) {
+        const identity = ledger.byKey(digest, web, now());
         if (identity === null) {
             return null;
         }
@@ -290,6 +293,19 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         },
         webBinding: ledger.webBinding,
         resolveKey,
+        imageGrant(key: string) {
+            // The short-lived download grant retains only the digest. A key
+            // rotation or revocation invalidates already issued links.
+            const digest = hash(key);
+            return () => {
+                const member = resolveDigest(digest, false);
+                if (!member) {
+                    return false;
+                }
+                const period = latest(member.identity);
+                return !!period && period.ends > now();
+            };
+        },
         authenticate(header: string | undefined) {
             return resolveKey(header)?.identity ?? null;
         },

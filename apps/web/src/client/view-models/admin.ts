@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { createStore } from "zustand/vanilla";
 import { delivery, type Edit, enrollment, type Member } from "../../shared/contracts/api.ts";
-import { zh } from "../../shared/locale/zh.ts";
+import { setupText, zh } from "../../shared/locale/zh.ts";
 import { hasCode, notice, request, unconfirmed } from "../services/api.ts";
 import { createDirectory, type Directory } from "./directory.ts";
 import { accessView, confirmation, type MemberAction, memberChange } from "./member-actions.ts";
@@ -26,8 +26,9 @@ function receiptFor(result: z.infer<typeof delivery> | undefined, email: string,
             [zh.email, email],
             [zh.loginAddress, password ? origin + "/" : null],
             [zh.loginPassword, password],
-            [zh.apiBase, base],
+            [setupText.address, base && new URL(base).origin === "https://api.strayhum.com" ? origin + "/setup" : null],
             [zh.apiKey, key],
+            [zh.apiBase, base],
         ],
     } as const;
 }

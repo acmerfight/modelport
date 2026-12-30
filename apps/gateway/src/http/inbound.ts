@@ -219,6 +219,9 @@ export function attachSocket(
                             "x-local-strict": String(request.headers["x-local-strict"] ?? "false"),
                             "x-local-param-policy": String(request.headers["x-local-param-policy"] ?? "default"),
                             "x-local-transport": "ws",
+                            ...(request.headers["x-modelport-image-references"] === "v1" && {
+                                "x-modelport-image-references": "v1",
+                            }),
                             "content-type": "application/json",
                         },
                         body,

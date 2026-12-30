@@ -37,6 +37,7 @@ export function createMonitor(
         route = "/v1/responses",
     ) {
         const endpoint =
+            route === "/mcp" ||
             /^\/v1\/(responses(\/compact)?|chat\/completions|messages|images\/generations|files|audio\/transcriptions|models|usage|capabilities|status)$/.test(
                 route,
             )

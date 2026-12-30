@@ -108,7 +108,15 @@ pub fn binding(home: &Path, id: &str) -> Result<Binding> {
     let doc = parse(&read(&home.join("config.toml"))?)?;
     receipt(home, &doc)?
         .map(|s| s.binding)
-        .filter(|b| b.id == id)
+        .filter(|b| {
+            b.id == id
+                && (doc
+                    .get(TABLES[1])
+                    .and_then(|servers| servers.get(PROVIDER))
+                    .and_then(|m| m.get("url"))
+                    .and_then(Item::as_str)
+                    == Some(&b.endpoint.mcp()))
+        })
         .ok_or("config_changed")
 }
 
@@ -138,14 +146,32 @@ fn select(doc: &DocumentMut) -> Result<String> {
     Ok(saved.to_string())
 }
 
-fn command(exe: &str, op: &str, id: &str) -> Table {
-    let mut cmd = Table::new();
-    cmd["command"] = value(exe);
-    cmd["args"] = value(Array::from_iter([op, id]));
-    cmd
+fn shell_arg(exe: &str) -> Result<String> {
+    // Codex runs this helper via the platform shell, unlike provider.auth.command.
+    if exe.chars().any(char::is_control)
+        || (cfg!(windows) && exe.contains(['"', '%', '!', '^', '&', '|', '<', '>']))
+    {
+        return Err("invalid_path");
+    }
+    let cmd = if cfg!(windows) {
+        format!("\"{exe}\"")
+    } else {
+        format!("'{}'", exe.replace('\'', "'\\''"))
+    };
+    Ok(cmd)
 }
 
-fn configure(doc: &mut DocumentMut, exe: &str, b: &Binding) -> Result<()> {
+fn remote_server(exe: &str, b: &Binding, home: &Path) -> Result<Table> {
+    let cmd = shell_arg(exe)?;
+    // The MCP helper has a restricted environment which omits CODEX_HOME.
+    let dir = shell_arg(home.to_str().ok_or("invalid_path")?)?;
+    let mut server = Table::new();
+    server["url"] = value(b.endpoint.mcp());
+    server["http_headers_helper"] = value(format!("{cmd} mcp-headers {} {dir}", b.id));
+    Ok(server)
+}
+
+fn configure(doc: &mut DocumentMut, exe: &str, b: &Binding, home: &Path) -> Result<()> {
     let mut provider = Table::new();
     provider["name"] = value("ModelPort");
     provider["base_url"] = value(b.endpoint.base());
@@ -153,18 +179,17 @@ fn configure(doc: &mut DocumentMut, exe: &str, b: &Binding) -> Result<()> {
     provider["request_max_retries"] = value(0);
     provider["stream_max_retries"] = value(0);
     provider["stream_idle_timeout_ms"] = value(300000);
-    let mut auth = command(exe, "credential", &b.id);
+    let mut headers = Table::new();
+    headers["X-ModelPort-Image-References"] = value("v1");
+    provider["http_headers"] = Item::Table(headers);
+    let mut auth = Table::new();
+    auth["command"] = value(exe);
+    auth["args"] = value(Array::from_iter(["credential", &b.id]));
     auth["timeout_ms"] = value(10000);
     auth["refresh_interval_ms"] = value(60000);
     provider["auth"] = Item::Table(auth);
-    let mut mcp = command(exe, "images", &b.id);
+    let mut mcp = remote_server(exe, b, home)?;
     mcp["tool_timeout_sec"] = value(300);
-    let mut env = Array::from_iter(["CODEX_HOME"]);
-    if cfg!(target_os = "linux") {
-        env.push("DBUS_SESSION_BUS_ADDRESS");
-        env.push("XDG_RUNTIME_DIR");
-    }
-    mcp["env_vars"] = value(env);
     mcp["enabled_tools"] = value(Array::from_iter(["generate_image", "edit_image"]));
     set_table(doc, TABLES[0], Item::Table(provider))?;
     set_table(doc, TABLES[1], Item::Table(mcp))?;
@@ -229,7 +254,13 @@ fn forget(home: &Path, b: &Binding) -> Result<()> {
     fs::remove_file(path(home, &b.id)).map_err(|_| "cleanup_failed")
 }
 
-pub fn setup(home: &Path, exe: &Path, endpoint: Endpoint, model: &str, key: &str) -> Result<()> {
+pub fn setup(
+    home: &Path,
+    exe: &Path,
+    endpoint: Endpoint,
+    model: &str,
+    key: &str,
+) -> Result<String> {
     let _lock = lock(home)?;
     let file = home.join("config.toml");
     let before = read(&file)?;
@@ -244,7 +275,12 @@ pub fn setup(home: &Path, exe: &Path, endpoint: Endpoint, model: &str, key: &str
         endpoint,
         model: model.to_owned(),
     };
-    configure(&mut doc, exe.to_str().ok_or("invalid_path")?, &binding)?;
+    configure(
+        &mut doc,
+        exe.to_str().ok_or("invalid_path")?,
+        &binding,
+        home,
+    )?;
     let record = Receipt {
         binding,
         original,
@@ -262,7 +298,7 @@ pub fn setup(home: &Path, exe: &Path, endpoint: Endpoint, model: &str, key: &str
     if let Some(old) = prior {
         forget(home, &old.binding)?;
     }
-    Ok(())
+    Ok(doc["web_search"].as_str().unwrap_or_default().to_owned())
 }
 
 pub fn uninstall(home: &Path) -> Result<()> {
@@ -292,7 +328,13 @@ mod tests {
             endpoint: Endpoint::Hosted,
             model: "authorized".into(),
         };
-        configure(&mut doc, "/Example Folder/modelport", &b).unwrap();
+        configure(
+            &mut doc,
+            "/Example Folder/modelport",
+            &b,
+            Path::new("/home"),
+        )
+        .unwrap();
         let s = doc.to_string();
         assert!(s.contains("# keep"));
         assert!(!s.contains("env_key") && !s.contains("bearer_token"));
@@ -303,9 +345,14 @@ mod tests {
             doc[TABLES[0]][PROVIDER]["auth"]["args"][0].as_str(),
             Some("credential")
         );
+        let server = &doc[TABLES[1]][PROVIDER];
+        assert_eq!(server["url"].as_str(), Some("https://api.strayhum.com/mcp"));
+        assert!(server.get("command").is_none() && server.get("http_headers").is_none());
+        let helper = server["http_headers_helper"].as_str().unwrap();
+        assert!(helper.contains(&b.id) && helper.contains("/home"));
         assert_eq!(
-            doc[TABLES[1]][PROVIDER]["env_vars"][0].as_str(),
-            Some("CODEX_HOME")
+            doc[TABLES[0]][PROVIDER]["http_headers"]["X-ModelPort-Image-References"].as_str(),
+            Some("v1")
         );
         let tools = doc[TABLES[1]][PROVIDER]["enabled_tools"]
             .as_array()
@@ -347,7 +394,7 @@ mod tests {
                 Path::new("test"),
                 Endpoint::Hosted,
                 "example",
-                "unused"
+                "unused",
             ),
             Err("invalid_config")
         );
