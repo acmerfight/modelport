@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { type KeyStatus, keyStatus, type Member, members } from "../../shared/contracts/api.ts";
-import { notice, read } from "../services/api.ts";
+import { zh } from "../../shared/locale/zh.ts";
+import { hasCode, notice, read } from "../services/api.ts";
 import { createBalance } from "./balance.ts";
 import { type Query, snapshot } from "./state.ts";
 
@@ -113,7 +114,7 @@ export function createDirectory(name: string, onRefresh: (users: readonly Member
             publish({ kind: "ready", value: result });
         } catch (error) {
             if (!c.signal.aborted) {
-                publish({ kind: "failed", message: notice(error) });
+                publish({ kind: "failed", message: hasCode(error, "unavailable") ? zh.retryKeyStatus : notice(error) });
             }
         }
     }

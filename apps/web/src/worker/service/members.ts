@@ -37,6 +37,12 @@ export function members(store: Store, port: Provider, config: Settings, { stamp,
                 if (result.id !== id) {
                     throw new Fault(409, "bound");
                 }
+                if (!versioned) {
+                    return { api: result.api };
+                }
+                if (result.keyVersion === undefined) {
+                    throw new Fault(409, "key_changed");
+                }
                 return { api: result.api, keyVersion: result.keyVersion };
             });
         },

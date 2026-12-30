@@ -27,10 +27,10 @@ export const enrollment = z
         link: z.boolean().optional(),
     })
     .refine((v) => !v.link || (!v.api && v.points === undefined));
-const keyVersion = z.int().nonnegative().optional();
+const keyVersion = z.int().nonnegative();
 export const edit = z.union([
     z.strictObject({ reset: z.literal(true) }),
-    z.strictObject({ api: z.enum(["issue", "rotate", "revoke"]), keyVersion }),
+    z.strictObject({ api: z.enum(["issue", "rotate", "revoke"]), keyVersion: keyVersion.optional() }),
     z.strictObject({ active: z.boolean() }),
 ]);
 export const keyStatus = z.strictObject({ api: z.boolean(), keyVersion });
@@ -38,7 +38,7 @@ export type KeyStatus = Readonly<z.infer<typeof keyStatus>>;
 export const grant = z.strictObject({
     id: z.int().positive(),
     api: z.boolean(),
-    keyVersion,
+    keyVersion: keyVersion.optional(),
     key: z
         .string()
         .regex(/^sk-month-[a-f0-9]{64}$/)

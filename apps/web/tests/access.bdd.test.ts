@@ -647,7 +647,7 @@ scenario(
 scenario(
     "Given a web-only member, When managing API access, Then only the administrator sees live key status and a stale issuance cannot replace a key",
     async (t) => {
-        const { call, admin } = setup(t);
+        const { call, admin, peer } = setup(t);
         const owner = await admin();
         const email = "plain@example.test";
         const invite = await call(owner, "/members", { email, verified: true, api: false });
@@ -656,6 +656,11 @@ scenario(
         const path = "/members/" + member.name;
         const status = async () => (await call(owner, path + "/key?versioned=1")).json();
         assert.deepEqual(await (await call(owner, path + "/key")).json(), { api: false });
+        peer.legacyKeyStatus = true;
+        const incomplete = await call(owner, path + "/key?versioned=1");
+        assert.equal(incomplete.status, 409);
+        assert.deepEqual(await incomplete.json(), { error: "key_changed" });
+        peer.legacyKeyStatus = false;
         assert.deepEqual(await status(), { api: false, keyVersion: 0 });
         assert.equal((await call(member, path + "/key")).status, 403);
         assert.equal((await call(owner, path, { api: "issue" })).status, 200);
