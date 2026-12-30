@@ -24,7 +24,18 @@ try {
         INSERT INTO turns(owner,chat,seq,attempt,started,question,answer) VALUES('m-1','chat',0,'turn',100,'hello','answer');`);
     db.exec("BEGIN");
     apply(upgrade);
+    db.exec(`INSERT INTO turns(owner,chat,seq,attempt,started,question,pending_session,pending_request)
+        VALUES('m-1','chat',1,'working',101,'pending','session','client');`);
+    apply("0010_generation_claims.sql");
     db.exec("COMMIT");
+    assert.equal(
+        db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],
+        "client",
+    );
+    assert.equal(db.prepare("SELECT count(*) AS n FROM turns").get()?.["n"], 1);
+    assert.throws(() => db.exec("UPDATE turns SET answer=NULL"), { errcode: 1299 });
+    assert.throws(() => db.exec("UPDATE generation_claims SET session=NULL"), { errcode: 1299 });
+
     assert.equal(db.prepare("SELECT password FROM members WHERE name='m-1'").get()?.["password"], "pw");
     assert.equal(db.prepare("SELECT password FROM members WHERE name='m-2'").get()?.["password"], "");
     assert.equal(db.prepare("SELECT version FROM members WHERE name='m-2'").get()?.["version"], 2);

@@ -14,17 +14,7 @@ function Receipt({ data, close }: { readonly data: Result; readonly close: () =>
     useEffect(() => {
         dialog.current?.showModal();
     }, []);
-    const local = (host: string) =>
-        host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || host.startsWith("127.");
-    const localAddress =
-        (data.password && local(location.hostname)) || (data.key && data.base && local(new URL(data.base).hostname));
-    const fields = [
-        [zh.email, data.email],
-        [zh.loginAddress, data.password ? location.origin + "/" : null],
-        [zh.loginPassword, data.password],
-        [zh.apiBase, data.key ? data.base : null],
-        [zh.apiKey, data.key],
-    ] as const;
+    const { localAddress, fields } = data;
     return (
         <dialog
             ref={dialog}
@@ -53,7 +43,7 @@ function Receipt({ data, close }: { readonly data: Result; readonly close: () =>
                         </div>
                     ),
             )}
-            {data.api && !data.key && <p>{zh.verifyHint}</p>}
+            {data.verify && <p>{zh.verifyHint}</p>}
             {closing && <Warning message={zh.closeReceipt} />}
             <form method="dialog">
                 <button type="submit" value="apply">

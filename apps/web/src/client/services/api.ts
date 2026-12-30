@@ -1,15 +1,16 @@
 import { z } from "zod";
 import { event, type Mode, responseMs } from "../../shared/contracts/api.ts";
+import { type FailureCode, failureCode } from "../../shared/contracts/errors.ts";
 import { errors, zh } from "../../shared/locale/zh.ts";
 
 class Problem extends Error {
-    readonly code: string;
-    constructor(code: string, cause?: unknown) {
+    readonly code: FailureCode;
+    constructor(code: FailureCode, cause?: unknown) {
         super(code, { cause });
         this.code = code;
     }
 }
-export function hasCode(error: unknown, code: string) {
+export function hasCode(error: unknown, code: FailureCode) {
     return error instanceof Problem && error.code === code;
 }
 export function notice(e: unknown, mode?: Mode) {
@@ -25,6 +26,7 @@ export async function request(
     signal: AbortSignal,
     options: { readonly remove?: boolean; readonly requestId?: string } = {},
 ) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(options.requestId ? responseMs : 30000)]);
     const res = await fetch("/api" + path, {
         method: options.remove ? "DELETE" : body ? "POST" : "GET",
         credentials: "same-origin",
@@ -39,10 +41,14 @@ export async function request(
         },
         body: body ? JSON.stringify(body) : null,
         // 流式请求给服务端十分钟截止时间留出收尾余量。
-        signal: AbortSignal.any([signal, AbortSignal.timeout(options.requestId ? responseMs : 30000)]),
+        signal: deadline,
+    }).catch((error: unknown) => {
+        signal.throwIfAborted();
+        throw new Problem(options.requestId ? "interrupted" : deadline.aborted ? "timeout" : "unavailable", error);
     });
+    signal.throwIfAborted();
     if (!res.ok) {
-        const raw = z.object({ error: z.string() }).safeParse(await res.json().catch(() => null));
+        const raw = z.object({ error: failureCode }).safeParse(await res.json().catch(() => null));
         const code = raw.success ? raw.data.error : "unavailable";
         signal.throwIfAborted();
         if (name && (res.status === 401 || code === "account_changed")) {
@@ -53,7 +59,18 @@ export async function request(
     return res;
 }
 export async function read<T>(name: string, path: string, schema: z.ZodType<T>, signal: AbortSignal, body?: object) {
-    return schema.parse(await (await request(name, path, body, signal)).json());
+    const res = await request(name, path, body, signal);
+    try {
+        const value = schema.parse(await res.json());
+        signal.throwIfAborted();
+        return value;
+    } catch (error) {
+        signal.throwIfAborted();
+        throw new Problem(
+            error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "unavailable",
+            error,
+        );
+    }
 }
 export async function receive(
     name: string,

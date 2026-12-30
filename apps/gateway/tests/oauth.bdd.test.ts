@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, statSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { replies } from "../tools/support/responses.ts";
 import { oauthPeer } from "./support/oauth.ts";
 import { required, scenario } from "./support/scenario.ts";
@@ -218,5 +219,31 @@ scenario(
         assert.equal((await g.ask()).status, 503);
         assert.equal(p.posts.length, 2);
         assert.equal(g.balance().pending, 1);
+    },
+);
+
+scenario(
+    "Given a locked credential store, When the operator cancels logout before the write, Then the active account stays connected",
+    async (t, clock) => {
+        const p = await oauthPeer(t, clock);
+        await p.login();
+        const writer = new DatabaseSync(p.path);
+        const stop = new AbortController();
+        try {
+            writer.exec("BEGIN IMMEDIATE");
+            const result = assert.rejects(p.auth.logout(stop.signal), { name: "AbortError" });
+            await clock.tickAsync(0);
+            stop.abort();
+            writer.exec("ROLLBACK");
+            await clock.tickAsync(51);
+            await result;
+        } finally {
+            writer.close();
+        }
+        assert.equal(p.auth.status().state, "connected");
+        const gateway = await p.start();
+        const response = await gateway.ask();
+        assert.equal(response.status, 200);
+        assert.match(await response.text(), /response.completed/);
     },
 );

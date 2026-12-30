@@ -1,3 +1,4 @@
+import type { FailureCode } from "../contracts/errors.ts";
 export const zh = {
     pick: "选择模型",
     tools: "本轮工具",
@@ -257,7 +258,11 @@ export const zh = {
     failure: "请求失败，请检查连接后再试。",
     cut: "回答未完成。请先核对历史记录和额度，避免重复计费。",
 };
-export const errors: Readonly<Record<string, string>> = {
+export const errors: Readonly<Record<FailureCode, string>> = {
+    timeout: "请求超时，请先核对操作结果。",
+    cancelled: "请求已取消。",
+    unavailable: zh.failure,
+    management_unavailable: "管理服务暂时不可用，请核对操作结果。",
     model: "该账号没有此模型的权限，请重新选择。",
     effort: "当前模型无法使用这个推理强度，请选择其他档位或恢复默认。",
     no_sources: "未能取得可核实的搜索来源。请换个问法或稍后再试。",

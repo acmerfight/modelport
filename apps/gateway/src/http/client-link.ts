@@ -56,6 +56,21 @@ function send(
             { headers, method: method ?? "GET", signal },
             resolve,
         );
+        // Socket inactivity timeouts start only after a connection has been established.
+        const connect = setTimeout(
+            () => call.destroy(new GatewayError("link_connect_timeout", "link connection timeout")),
+            15000,
+        );
+        connect.unref();
+        const connected = () => clearTimeout(connect);
+        call.once("socket", (socket) => {
+            if (socket.connecting) {
+                socket.once(url.protocol === "https:" ? "secureConnect" : "connect", connected);
+            } else {
+                connected();
+            }
+        });
+        call.once("close", connected);
         call.on("error", reject);
         call.setTimeout(300000, () => call.destroy(new GatewayError("link_timeout", "link timeout")));
         call.end(body);

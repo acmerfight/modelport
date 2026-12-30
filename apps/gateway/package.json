@@ -15,7 +15,7 @@
         "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.test.json && tsc -p tsconfig.tools.json",
         "check:static": "npm run typecheck && npm run lint",
         "ci:check": "node ../../tools/quality/ci-check.ts verify:ledger",
-        "verify:ledger": "node tools/benchmarks/verify-ledger.ts"
+        "verify:ledger": "node tools/benchmarks/verify-ledger.ts && node tools/benchmarks/verify-quota-http.ts"
     },
     "dependencies": {
         "@modelport/contracts": "0.0.0-private",

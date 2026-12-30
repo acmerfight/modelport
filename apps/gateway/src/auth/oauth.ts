@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { deadline } from "../contracts/deadline.ts";
 import { events } from "../contracts/events.ts";
 import type { Models, Send } from "../contracts/wire.ts";
 import { failure } from "../domain/streaming.ts";
+import { deadline } from "../infrastructure/deadline.ts";
 import { codexBody, codexResponse } from "../provider/direct.ts";
 import { compatibleVersion, selectableModels } from "../provider/models.ts";
 import type { Grant, Tokens } from "../storage/oauth.ts";
@@ -145,12 +145,15 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
         throw unavailable();
     }
     async function login(launch: Launch, signal?: AbortSignal) {
-        const profile = await store.change(({ host, client, version, disabled }) => ({
-            host,
-            client,
-            version,
-            disabled,
-        }));
+        const profile = await store.change(
+            ({ host, client, version, disabled }) => ({
+                host,
+                client,
+                version,
+                disabled,
+            }),
+            signal,
+        );
         if (codexClient) {
             profile.client = codexClient;
         }
@@ -193,12 +196,13 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
                 disabled: !tokens,
                 version: s.version + 1,
             });
-        });
+        }, signal);
         if (!tokens) {
             throw failure("oauth_consent_required", 403);
         }
     }
-    async function logout() {
+    async function logout(signal?: AbortSignal) {
+        signal?.throwIfAborted();
         const grant = await store.change((s) => {
             const current = s.tokens &&
                 s.client && {
@@ -209,25 +213,26 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
             delete s.tokens;
             s.version++;
             return current;
-        });
+        }, signal);
         if (!grant) {
             return true;
         }
         // Prevent new calls immediately, even if remote revocation is slow.
         try {
-            const url = await discovery("revocation_endpoint");
-            const revoke = () => authRequest(url, grant);
+            const url = await discovery("revocation_endpoint", signal);
+            const revoke = () => authRequest(url, grant, signal);
             let response = await revoke().catch(() => null);
             if (!response || response.status >= 500) {
-                await wait(300);
+                await wait(300, undefined, { signal });
                 response = await revoke();
             }
             return response.status === 200;
         } catch {
+            signal?.throwIfAborted();
             return false;
         }
     }
-    async function access(expected: string, rejected?: string) {
+    async function access(expected: string, signal: AbortSignal, rejected?: string) {
         const cached = check(store.read(), expected, codexClient);
         if (!rejected && Date.now() < cached.refreshAt) {
             return cached.access;
@@ -276,7 +281,7 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
                 }
                 return { error };
             }
-        });
+        }, signal);
         if ("error" in outcome) {
             throw outcome.error;
         }
@@ -293,7 +298,7 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
         const authorizeRequest = async (rejected?: string) => {
             try {
                 signal.throwIfAborted();
-                const token = await access(expected, rejected);
+                const token = await access(expected, signal, rejected);
                 signal.throwIfAborted();
                 return token;
             } catch (cause) {

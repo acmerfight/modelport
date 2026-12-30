@@ -36,42 +36,48 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
             completed.dispose();
         }
         const id = randomBytes(20).toString("hex");
-        let sink: ServerResponse | null = null,
-            done = false,
-            timer: NodeJS.Timeout | undefined,
-            total = 0,
+        type WindowState =
+            | { readonly kind: "attached"; readonly sink: ServerResponse }
+            | { readonly kind: "detached" | "completed"; readonly timer: NodeJS.Timeout }
+            | { readonly kind: "disposed" };
+        let state: WindowState = { kind: "attached", sink: initial };
+        let total = 0,
             start = 0,
-            blocks: Buffer[] = [],
-            disposed = false;
-        const expire = () => {
-            clearTimeout(timer);
-            timer = setTimeout(dispose, graceMs);
+            blocks: Buffer[] = [];
+        function stopExpiry() {
+            if ("timer" in state) {
+                clearTimeout(state.timer);
+            }
+        }
+        function expire(kind: "detached" | "completed") {
+            stopExpiry();
+            const timer = setTimeout(dispose, graceMs);
             timer.unref();
-        };
+            state = { kind, timer };
+        }
         function dispose() {
-            if (disposed) {
+            const old = state;
+            if (old.kind === "disposed") {
                 return;
             }
-            disposed = true;
-            clearTimeout(timer);
+            stopExpiry();
+            state = { kind: "disposed" };
             streams.delete(id);
             blocks = [];
-            if (!done) {
+            if (old.kind !== "completed") {
                 abort.abort();
-                sink?.destroy();
+                if (old.kind === "attached") {
+                    old.sink.destroy();
+                }
             }
         }
         function attach(res: ServerResponse) {
-            clearTimeout(timer);
-            sink = res;
+            stopExpiry();
+            state = { kind: "attached", sink: res };
             res.setHeader("x-local-stream-id", id);
             res.once("close", () => {
-                if (sink !== res || disposed) {
-                    return;
-                }
-                sink = null;
-                if (!done) {
-                    expire();
+                if (state.kind === "attached" && state.sink === res) {
+                    expire("detached");
                 }
             });
         }
@@ -83,12 +89,12 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
             }
         }
         function write(data: string) {
-            if (disposed || done) {
+            if (state.kind === "disposed" || state.kind === "completed") {
                 return;
             }
             const buf = Buffer.from(data);
             remember(buf);
-            const out = sink;
+            const out = state.kind === "attached" ? state.sink : null;
             if (!out || out.destroyed || out.write(buf)) {
                 return;
             }
@@ -108,15 +114,15 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
             });
         }
         function end(data?: string) {
-            if (disposed || done) {
+            if (state.kind === "disposed" || state.kind === "completed") {
                 return;
             }
             if (data) {
                 remember(Buffer.from(data));
             }
-            done = true;
-            sink?.end(data);
-            expire();
+            const out = state.kind === "attached" ? state.sink : null;
+            expire("completed");
+            out?.end(data);
         }
         function resume(res: ServerResponse, offset: string | readonly string[] | undefined, reject: Reject) {
             if (typeof offset !== "string" || !/^(0|[1-9][0-9]{0,14})$/.test(offset ?? "")) {
@@ -126,10 +132,13 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
             if (pos < start || pos > total) {
                 return reject(416, "stream_offset_unavailable");
             }
-            if (!done && sink && !sink.destroyed) {
+            if (state.kind === "attached" && !state.sink.destroyed) {
                 return reject(409, "stream_still_attached");
             }
-            if (!done) {
+            if (state.kind === "disposed") {
+                return reject(404, "stream_not_found");
+            }
+            if (state.kind !== "completed") {
                 attach(res);
             }
             res.writeHead(200, {
@@ -148,7 +157,7 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
                 res.write(block.subarray(skip));
                 skip = 0;
             }
-            if (done) {
+            if (state.kind === "completed") {
                 res.end();
             }
             record.resumes = (record.resumes ?? 0) + 1;
@@ -161,7 +170,7 @@ export function streamWindows({ graceMs = 15000, capacity = 32, bytes = 1024 * 1
             end,
             resume,
             get done() {
-                return done;
+                return state.kind === "completed";
             },
         };
         streams.set(id, stream);

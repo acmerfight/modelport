@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Actor, Settings, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
-import { digest, reveal } from "../domain/secrets.ts";
+import { digest, reveal } from "./secrets.ts";
 
 export function parse<T>(schema: z.ZodType<T>, value: unknown) {
     const result = schema.safeParse(value);

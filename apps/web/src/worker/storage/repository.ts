@@ -250,7 +250,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             const data = await stmt(
                 `SELECT chat id,substr(max(CASE WHEN seq=0 THEN question END),1,128) title,
  max(CASE WHEN seq=0 THEN json_extract(attachments,'$[0].name') END) file,max(started) updated FROM turns
- WHERE owner=? AND answer IS NOT NULL AND ${live} GROUP BY chat ${filter} ORDER BY updated DESC LIMIT 200`,
+ WHERE owner=? AND ${live} GROUP BY chat ${filter} ORDER BY updated DESC LIMIT 200`,
                 a.name,
                 ...auth(a),
                 ...(keyword ? [keyword, keyword, keyword] : []),
@@ -266,7 +266,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
         },
         async turns(a, id) {
             const data = await stmt(
-                `SELECT seq,question,answer,model,attachments,sources,CASE WHEN jpeg IS NOT NULL THEN attempt END image FROM turns WHERE owner=? AND chat=? AND answer IS NOT NULL AND ${live} ORDER BY seq`,
+                `SELECT seq,question,answer,model,attachments,sources,CASE WHEN jpeg IS NOT NULL THEN attempt END image FROM turns WHERE owner=? AND chat=? AND ${live} ORDER BY seq`,
                 a.name,
                 id,
                 ...auth(a),
@@ -286,19 +286,23 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 }),
             );
         },
-        remove(a, id) {
-            return changed(stmt(`DELETE FROM turns WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)));
+        async remove(a, id) {
+            const results = await db.batch([
+                stmt(`DELETE FROM generation_claims WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
+                stmt(`DELETE FROM turns WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
+            ]);
+            return results.some((result) => result.meta.changes > 0);
         },
         claim(a, t) {
             const now = Date.now();
             return changed(
                 stmt(
-                    `INSERT INTO turns(owner,chat,seq,attempt,started,question,pending_session,pending_request)
- SELECT ?,?,?,?,?,?,?,? WHERE ${live} AND (SELECT count(*) FROM turns WHERE owner=? AND chat=? AND answer IS NOT NULL)=?
- ON CONFLICT(owner,chat,seq) DO UPDATE SET attempt=excluded.attempt,started=excluded.started,question=excluded.question,
- pending_session=excluded.pending_session,pending_request=excluded.pending_request
- WHERE turns.answer IS NULL AND (turns.started<? OR NOT EXISTS(
- SELECT 1 FROM sessions WHERE token=turns.pending_session AND name=turns.owner AND version=? AND expires>?))`,
+                    `INSERT INTO generation_claims(owner,chat,seq,attempt,started,question,session,request)
+ SELECT ?,?,?,?,?,?,?,? WHERE ${live} AND (SELECT count(*) FROM turns WHERE owner=? AND chat=?)=?
+ ON CONFLICT(owner,chat) DO UPDATE SET seq=excluded.seq,attempt=excluded.attempt,started=excluded.started,question=excluded.question,
+ session=excluded.session,request=excluded.request
+ WHERE generation_claims.started<? OR NOT EXISTS(
+ SELECT 1 FROM sessions WHERE token=generation_claims.session AND name=generation_claims.owner AND version=? AND expires>?)`,
                     a.name,
                     t.id,
                     t.revision,
@@ -320,7 +324,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
         async pending(a, t) {
             return (
                 (await stmt(
-                    `SELECT 1 FROM turns WHERE owner=? AND chat=? AND attempt=? AND answer IS NULL AND ${live}`,
+                    `SELECT 1 FROM generation_claims WHERE owner=? AND chat=? AND attempt=? AND ${live}`,
                     a.name,
                     t.id,
                     t.unique,
@@ -330,17 +334,19 @@ export function repository<S extends Statement>(db: Database<S>): Store {
         },
         async image(a, id) {
             const row = await stmt(
-                `SELECT jpeg FROM turns WHERE owner=? AND attempt=? AND answer IS NOT NULL AND jpeg IS NOT NULL AND ${live}`,
+                `SELECT jpeg FROM turns WHERE owner=? AND attempt=? AND jpeg IS NOT NULL AND ${live}`,
                 a.name,
                 id,
                 ...auth(a),
             ).first();
             return z.object({ jpeg: z.string() }).nullable().parse(row)?.jpeg ?? null;
         },
-        commit(a, t, answer, model, files, result) {
-            return changed(
+        async commit(a, t, answer, model, files, result) {
+            const [written] = await db.batch([
                 stmt(
-                    `UPDATE turns SET answer=?,model=?,attachments=?,sources=?,jpeg=NULLIF(?,''),pending_session=NULL,pending_request=NULL WHERE owner=? AND attempt=? AND answer IS NULL AND ${live}`,
+                    `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,sources,jpeg)
+                SELECT owner,chat,seq,attempt,started,question,?,?,?,?,NULLIF(?,'') FROM generation_claims
+                WHERE owner=? AND attempt=? AND session=? AND ${live}`,
                     answer,
                     model,
                     JSON.stringify(files.map(({ name, kind }) => ({ name, kind }))),
@@ -348,28 +354,49 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     result.jpeg ?? "",
                     a.name,
                     t.unique,
+                    a.token,
+                    ...auth(a),
+                ),
+                stmt(
+                    "DELETE FROM generation_claims WHERE owner=? AND attempt=? AND session=?",
+                    a.name,
+                    t.unique,
+                    a.token,
+                ),
+            ]);
+            return written?.meta.changes === 1;
+        },
+        async cancel(a, id, revision, requestId) {
+            const deleted = await changed(
+                stmt(
+                    `DELETE FROM generation_claims WHERE owner=? AND chat=? AND seq=? AND session=? AND request=? AND ${live}`,
+                    a.name,
+                    id,
+                    revision,
+                    a.token,
+                    requestId,
                     ...auth(a),
                 ),
             );
-        },
-        async cancel(a, id, revision, requestId) {
-            await stmt(
-                `DELETE FROM turns WHERE owner=? AND chat=? AND seq=? AND answer IS NULL AND pending_session=? AND pending_request=? AND ${live}`,
+            if (deleted) {
+                return "cancelled";
+            }
+            const saved = await stmt(
+                `SELECT 1 FROM turns WHERE owner=? AND chat=? AND seq=? AND ${live}`,
                 a.name,
                 id,
                 revision,
-                a.token,
-                requestId,
                 ...auth(a),
-            ).run();
+            ).first();
+            return saved ? "committed" : "absent";
         },
         async release(t) {
-            await stmt("DELETE FROM turns WHERE attempt=? AND answer IS NULL", t.unique).run();
+            await stmt("DELETE FROM generation_claims WHERE attempt=?", t.unique).run();
         },
         async clean() {
             await stmt("DELETE FROM sessions WHERE expires<=?", Date.now()).run();
             await stmt("DELETE FROM attempts WHERE until_ms<=?", Date.now()).run();
-            await stmt("DELETE FROM turns WHERE answer IS NULL AND started<?", Date.now() - claimMs).run();
+            await stmt("DELETE FROM generation_claims WHERE started<?", Date.now() - claimMs).run();
         },
     };
 }

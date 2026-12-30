@@ -1,6 +1,7 @@
 import { cancellation, type EventData, entry, generationMs } from "../../shared/contracts/api.ts";
 import { toolPolicy } from "../../shared/tools.ts";
 import type { Actor, Provider, Settings, Store } from "../contracts/ports.ts";
+import { requireModel } from "../domain/catalog.ts";
 import { Fault, fault } from "../domain/error.ts";
 import { access, parse, role } from "./access.ts";
 import { history } from "./history.ts";
@@ -36,7 +37,10 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             const claim = store.claim(a, input);
             const controller = new AbortController();
             const signal = AbortSignal.any([controller.signal, stop]);
-            const deadline = setTimeout(disconnect, generationMs);
+            const deadline = setTimeout(() => {
+                controller.abort(new Fault(504, "timeout"));
+                disconnect();
+            }, generationMs);
             let cleanup: Promise<void> | undefined;
             function finish() {
                 clearTimeout(deadline);
@@ -63,14 +67,8 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 if (info.status !== "active") {
                     throw info.status === "expired" ? new Fault(403, "plan") : new Fault(402, "quota");
                 }
-                const choice = input.model === undefined ? choices[0] : choices.find((item) => item.id === input.model);
-                if (!choice) {
-                    throw new Fault(403, "model");
-                }
+                const choice = requireModel(choices, input.model, input.reasoning_effort);
                 const model = choice.id;
-                if (input.reasoning_effort && !choice.reasoning_efforts.includes(input.reasoning_effort)) {
-                    throw new Fault(400, "effort");
-                }
                 const {
                     autoTools: auto,
                     useSearch: search,
@@ -161,10 +159,15 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                                 image: item.value.jpeg ? unique : undefined,
                             };
                         } catch (error) {
+                            const failure = signal.aborted
+                                ? fault(signal.reason)
+                                : error instanceof Fault
+                                  ? error
+                                  : new Fault(502, "interrupted", error);
                             await close();
                             return {
                                 type: "error",
-                                code: error instanceof Fault ? fault(error).code : "interrupted",
+                                code: failure.code,
                             };
                         }
                     },

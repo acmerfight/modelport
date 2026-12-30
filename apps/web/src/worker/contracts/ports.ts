@@ -73,7 +73,12 @@ export type Store = {
         result: Result,
     ) => Promise<boolean>;
     readonly release: (input: Attempt) => Promise<void>;
-    readonly cancel: (actor: Actor, id: string, revision: number, requestId: string) => Promise<void>;
+    readonly cancel: (
+        actor: Actor,
+        id: string,
+        revision: number,
+        requestId: string,
+    ) => Promise<"committed" | "cancelled" | "absent">;
     readonly clean: () => Promise<void>;
 };
 export type Provider = {

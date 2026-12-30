@@ -33,3 +33,17 @@ export function adjustLimit(state: State, sample: Sample, capacity: number, now:
     }
     return { ...state, slow, fast };
 }
+
+export function longSlotsFull(inFlight: number, limit: number) {
+    return inFlight >= Math.max(1, limit - 2);
+}
+export function priority(long: boolean, waited: number, waitMs: number, full: boolean) {
+    if (!long || waited >= Math.min(5000, waitMs / 2)) {
+        return { kind: "ready" } as const;
+    }
+    const grace = Math.min(1500, waitMs / 4);
+    if (full && waited < grace) {
+        return { kind: "delay", ms: grace - waited } as const;
+    }
+    return { kind: "fallback" } as const;
+}

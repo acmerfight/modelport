@@ -229,7 +229,7 @@ scenario(
         resume.resolve();
         assert.match(await slow.text(), /error/);
         assert.match(await next.text(), /done/);
-        assert.equal((await call(a, "/chats/cancel", { id, revision: 0, request_id: requestId })).status, 204);
+        assert.equal((await call(a, "/chats/cancel", { id, revision: 0, request_id: requestId })).status, 409);
         const saved = history.parse(await (await call(a, "/chats/" + id)).json());
         assert.deepEqual(
             saved.map((turn) => turn.question),
@@ -326,11 +326,11 @@ scenario(
             reasoning_efforts: ["low", "medium", "high"],
             default_effort: "low",
         };
-        assert.deepEqual(await details(a), [
-            base,
-            { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" },
-        ]);
-        assert.deepEqual(await details(b), [base]);
+        assert.deepEqual(await details(a), {
+            selected: null,
+            items: [base, { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" }],
+        });
+        assert.deepEqual(await details(b), { selected: null, items: [base] });
         assert.deepEqual(await (await call(a, "/models")).json(), ["test-model", "vision"]);
         const req = { id: crypto.randomUUID(), text: "walk", revision: 0 };
         for (const reasoning_effort of ["persistent", "unsupported", 42, { level: "low" }]) {
@@ -350,10 +350,10 @@ scenario(
             /vision:persistent:walk/,
         );
         peer.capabilitiesAvailable = false;
-        assert.deepEqual(
-            await details(a),
-            ["test-model", "vision"].map((id) => ({ id, reasoning_efforts: [], default_effort: null })),
-        );
+        assert.deepEqual(await details(a), {
+            selected: null,
+            items: ["test-model", "vision"].map((id) => ({ id, reasoning_efforts: [], default_effort: null })),
+        });
         assert.equal((await call(a, "/chats", { ...req, revision: 2, reasoning_effort: "low" })).status, 400);
         assert.match(await (await call(a, "/chats", { ...req, revision: 2 })).text(), /test-model:walk/);
         assert.equal(peer.requests, 3);
@@ -386,24 +386,30 @@ scenario(
             default_effort: "low",
         };
         const two = { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" };
-        assert.deepEqual(await details(next), [
-            { ...one, preferred_effort: "medium" },
-            { ...two, selected: true, preferred_effort: "persistent" },
-        ]);
+        assert.deepEqual(await details(next), {
+            selected: "vision",
+            items: [
+                { ...one, preferred_effort: "medium" },
+                { ...two, preferred_effort: "persistent" },
+            ],
+        });
         assert.deepEqual(await (await call(next, "/models")).json(), ["test-model", "vision"]);
         await call(next, "/preferences", { model: "test-model" });
-        assert.deepEqual(await details(next), [
-            { ...one, selected: true, preferred_effort: "medium" },
-            { ...two, preferred_effort: "persistent" },
-        ]);
+        assert.deepEqual(await details(next), {
+            selected: "test-model",
+            items: [
+                { ...one, preferred_effort: "medium" },
+                { ...two, preferred_effort: "persistent" },
+            ],
+        });
         await call(next, "/preferences", { model: "vision", reasoning_effort: null });
-        assert.deepEqual(await details(next), [
-            { ...one, preferred_effort: "medium" },
-            { ...two, selected: true },
-        ]);
+        assert.deepEqual(await details(next), {
+            selected: "vision",
+            items: [{ ...one, preferred_effort: "medium" }, { ...two }],
+        });
         peer.grants = ["test-model"];
         peer.efforts = ["low"];
-        assert.deepEqual(await details(next), [{ ...one, reasoning_efforts: ["low"] }]);
+        assert.deepEqual(await details(next), { selected: null, items: [{ ...one, reasoning_efforts: ["low"] }] });
         assert.equal(peer.requests, 0);
     },
 );
@@ -791,5 +797,96 @@ scenario(
         assert.deepEqual(await r.json(), { error: "management_setup" });
         assert.deepEqual(await (await call(owner, "/members")).json(), []);
         assert.equal((await call(null, "/members")).status, 401);
+    },
+);
+scenario(
+    "Given a restricted member, When saving an ungranted model or an invalid effort, Then the last permitted selection survives",
+    async (t) => {
+        const { admin, create, call } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        assert.equal((await call(a, "/preferences", { model: "vision", reasoning_effort: "high" })).status, 204);
+        const before = await (await call(a, "/models?details=1")).json();
+        const denied = await call(a, "/preferences", { model: "unlisted" });
+        assert.equal(denied.status, 403);
+        assert.deepEqual(await denied.json(), { error: "model" });
+        const invalid = await call(a, "/preferences", { model: "vision", reasoning_effort: "medium" });
+        assert.equal(invalid.status, 400);
+        assert.deepEqual(await invalid.json(), { error: "effort" });
+        assert.deepEqual(await (await call(a, "/models?details=1")).json(), before);
+    },
+);
+scenario(
+    "Given a slow balance lookup, When its deadline passes, Then late success cannot mask a timeout",
+    async (t, clock) => {
+        const { admin, create, call, peer } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const hit = Promise.withResolvers<void>(),
+            resume = Promise.withResolvers<void>();
+        peer.pause = { hit: hit.resolve, resume: resume.promise };
+        const pending = call(a, "/usage");
+        await hit.promise;
+        clock.tick(15001);
+        resume.resolve();
+        const r = await pending;
+        assert.equal(r.status, 504);
+        assert.deepEqual(await r.json(), { error: "timeout" });
+    },
+);
+scenario(
+    "Given an unfinished lookup, When the browser cancels, Then cancellation stays distinct from timeout and service failure",
+    async (t) => {
+        const { admin, create, call, peer } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const hit = Promise.withResolvers<void>(),
+            resume = Promise.withResolvers<void>();
+        peer.pause = { hit: hit.resolve, resume: resume.promise };
+        const stop = new AbortController();
+        const pending = call(a, "/usage", undefined, {}, "GET", stop.signal);
+        await hit.promise;
+        stop.abort();
+        resume.resolve();
+        const r = await pending;
+        assert.equal(r.status, 499);
+        assert.deepEqual(await r.json(), { error: "cancelled" });
+    },
+);
+scenario(
+    "Given a completed answer, When a delayed cancellation arrives, Then the member is directed to reconcile history",
+    async (t) => {
+        const { admin, create, call } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID(),
+            request_id = crypto.randomUUID();
+        const sent = await call(a, "/chats", { id, revision: 0, text: "published" }, { "X-Request-ID": request_id });
+        assert.match(await sent.text(), /done/);
+        const r = await call(a, "/chats/cancel", { id, revision: 0, request_id });
+        assert.equal(r.status, 409);
+        assert.deepEqual(await r.json(), { error: "changed" });
+        assert.match(await (await call(a, "/chats/" + id)).text(), /published/);
+    },
+);
+scenario(
+    "Given a frozen upstream after the first token, When the generation deadline expires, Then the browser gets a timeout without waiting for another token",
+    async (t, clock) => {
+        const { admin, create, call, peer } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const hit = Promise.withResolvers<void>(),
+            resume = Promise.withResolvers<void>();
+        peer.streamPause = { hit: hit.resolve, resume: resume.promise };
+        const data = { id: crypto.randomUUID(), revision: 0, text: "late" };
+        const r = await call(a, "/chats", data);
+        await hit.promise;
+        const reader = r.body?.getReader();
+        assert.ok(reader);
+        assert.match(new TextDecoder().decode((await reader.read()).value), /intro/);
+        const next = reader.read();
+        clock.tick(600001);
+        try {
+            assert.match(new TextDecoder().decode((await next).value), /timeout/);
+            assert.equal((await reader.read()).done, true);
+            assert.equal((await call(a, "/chats/" + data.id)).status, 404);
+        } finally {
+            resume.resolve();
+        }
     },
 );

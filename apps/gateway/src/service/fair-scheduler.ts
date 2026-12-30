@@ -1,5 +1,5 @@
 import { GatewayError } from "../contracts/error.ts";
-import { adjustLimit, defaultCapacity, defaultPerUser } from "../domain/concurrency.ts";
+import { adjustLimit, defaultCapacity, defaultPerUser, longSlotsFull, priority } from "../domain/concurrency.ts";
 import { failure } from "../domain/streaming.ts";
 
 type Release = (sample: Omit<Parameters<typeof adjustLimit>[1], "long">) => void;
@@ -32,7 +32,7 @@ export function fairScheduler(
     ) {
         throw new GatewayError("invalid_schedule", "Invalid scheduling limits");
     }
-    const active = new Map<string | number, number>(),
+    const active = new Set<{ readonly owner: string | number; readonly long: boolean }>(),
         queues = new Map<string | number, Job[]>();
     const counters = {
         peakRunning: 0,
@@ -44,18 +44,18 @@ export function fairScheduler(
         reductions: 0,
         recoveries: 0,
     };
-    let running = 0,
-        waiting = 0,
-        closed = false;
+    let closed = false;
+    const waiting = () => Array.from(queues.values()).reduce((total, q) => total + q.length, 0);
+    const longRunning = () => Array.from(active).filter((slot) => slot.long).length;
+
     let state = { limit: capacity, cooldown: 0, fast: 0, slow: 0 },
-        longRunning = 0,
         wake: NodeJS.Timeout | undefined;
     // Reload on contention so a queued key sees edits from the separate CLI process.
     function limitFor(who: string | number) {
         return (typeof who === "number" ? concurrency?.(who) : undefined) ?? perUser;
     }
     function atLimit(who: string | number) {
-        const count = active.get(who) ?? 0;
+        const count = Array.from(active).filter((slot) => slot.owner === who).length;
         if (count === 0) {
             return false;
         }
@@ -76,15 +76,14 @@ export function fairScheduler(
     }
     // Lend reserved slots to long work after a short grace period. Age waiting
     // jobs into normal rotation so a stream of short requests cannot starve them.
-    const grace = Math.min(1500, waitMs / 4);
-    const age = Math.min(5000, waitMs / 2);
     function pump() {
         clearTimeout(wake);
-        while (!closed && running < state.limit && waiting) {
+        while (!closed && active.size < state.limit && queues.size) {
             let pick: string | number | undefined,
                 fallback: string | number | undefined,
                 delay = Infinity;
             const time = now();
+            const full = longSlotsFull(longRunning(), state.limit);
             for (const [who, q] of queues) {
                 const head = q[0];
                 if (!head) {
@@ -98,12 +97,13 @@ export function fairScheduler(
                     head.cancel(failure("ledger_unavailable", 503));
                     continue;
                 }
-                if (!head.long || time - head.at >= age) {
+                const decision = priority(head.long, time - head.at, waitMs, full);
+                if (decision.kind === "ready") {
                     pick = who;
                     break;
                 }
-                if (longRunning >= Math.max(1, state.limit - 2) && time - head.at < grace) {
-                    delay = Math.min(delay, grace - (time - head.at));
+                if (decision.kind === "delay") {
+                    delay = Math.min(delay, decision.ms);
                     continue;
                 }
                 fallback ??= who;
@@ -116,8 +116,7 @@ export function fairScheduler(
                 break;
             }
             const who = pick,
-                q = queues.get(who),
-                count = active.get(who) ?? 0;
+                q = queues.get(who);
             if (!q) {
                 throw new GatewayError("missing_queue", "Missing queue");
             }
@@ -129,31 +128,15 @@ export function fairScheduler(
             if (q.length) {
                 queues.set(who, q);
             }
-            waiting--;
-            running++;
-            if (job.long) {
-                longRunning++;
-            }
-            counters.peakRunning = Math.max(counters.peakRunning, running);
-            active.set(who, count + 1);
+            const slot = { owner: who, long: job.long };
+            active.add(slot);
+            counters.peakRunning = Math.max(counters.peakRunning, active.size);
             job.detach();
-            let released = false;
             job.resolve((sample) => {
-                if (released) {
+                if (!active.delete(slot)) {
                     return;
                 }
-                released = true;
-                running--;
-                if (job.long) {
-                    longRunning--;
-                }
                 feedback({ ...sample, long: job.long });
-                const left = (active.get(who) ?? 1) - 1;
-                if (left) {
-                    active.set(who, left);
-                } else {
-                    active.delete(who);
-                }
                 pump();
             });
         }
@@ -171,13 +154,13 @@ export function fairScheduler(
         try {
             mustWait =
                 q.length > 0 ||
-                running >= state.limit ||
-                (long && longRunning >= Math.max(1, state.limit - 2)) ||
+                active.size >= state.limit ||
+                (long && longSlotsFull(longRunning(), state.limit)) ||
                 atLimit(who);
         } catch {
             return Promise.reject(failure("ledger_unavailable", 503));
         }
-        if (mustWait && (waiting >= maxQueued || q.length >= maxPerUser)) {
+        if (mustWait && (waiting() >= maxQueued || q.length >= maxPerUser)) {
             if (q.length >= maxPerUser) {
                 counters.rejectedUser++;
             } else {
@@ -198,7 +181,6 @@ export function fairScheduler(
                 if (!q.length) {
                     queues.delete(who);
                 }
-                waiting--;
                 job.detach();
                 reject(reason);
                 pump();
@@ -217,10 +199,9 @@ export function fairScheduler(
             };
             q.push(job);
             queues.set(who, q);
-            waiting++;
             if (mustWait) {
                 counters.queued++;
-                counters.peakWaiting = Math.max(counters.peakWaiting, waiting);
+                counters.peakWaiting = Math.max(counters.peakWaiting, waiting());
             }
             signal.addEventListener("abort", abort, { once: true });
             pump();
@@ -230,11 +211,11 @@ export function fairScheduler(
         acquire,
         limitFor,
         status: () => ({
-            running,
-            waiting,
+            running: active.size,
+            waiting: waiting(),
             capacity,
             limit: state.limit,
-            longRunning,
+            longRunning: longRunning(),
             perUser,
             maxQueued,
             maxPerUser,

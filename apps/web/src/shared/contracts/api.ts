@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { failureCode } from "./errors.ts";
 export const nameSchema = z
     .string()
     .trim()
@@ -40,13 +41,16 @@ export const grant = z.strictObject({
         .regex(/^sk-month-[a-f0-9]{64}$/)
         .optional(),
 });
-export const delivery = z.strictObject({
-    email: email.optional(),
-    password: password.optional(),
-    key: grant.shape.key,
-    base: z.url().optional(),
-    api: z.boolean().optional(),
-});
+const apiDelivery = z.discriminatedUnion("api", [
+    z.strictObject({ api: z.literal(true), base: z.url(), key: grant.shape.key }),
+    z.strictObject({ api: z.literal(false), base: z.url() }),
+]);
+export const delivery = z.union([
+    z.strictObject({ password }),
+    apiDelivery,
+    z.strictObject({ password, email, api: z.literal(true), base: z.url(), key: grant.shape.key }),
+    z.strictObject({ password, email, api: z.literal(false), base: z.url() }),
+]);
 export const account = z.discriminatedUnion("admin", [
     z.object({ admin: z.literal(true), name: z.literal("admin"), email: z.null() }),
     z.object({ admin: z.literal(false), name: nameSchema.refine((name) => name !== "admin"), email }),
@@ -84,6 +88,9 @@ export type Preferences = Value<z.infer<typeof preferences>>;
 export const hostedTool = z.enum(["web_search", "image_generation"]);
 export const mode = z.enum(["auto", "search", "image", "chat"]);
 export type Mode = Value<z.infer<typeof mode>>;
+export function offeredEffort(levels: readonly Effort[], value: string | null | undefined) {
+    return levels.find((level) => level === value);
+}
 export const modelDetails = z
     .array(
         z.object({
@@ -91,12 +98,41 @@ export const modelDetails = z
             hosted_tools: z.array(hostedTool).optional(),
             reasoning_efforts: z.array(effort).max(32),
             default_effort: effort.nullable(),
-            selected: z.literal(true).optional(),
             preferred_effort: effort.optional(),
         }),
     )
     .max(128);
 export type ModelDetails = Value<z.infer<typeof modelDetails>[number]>;
+export const catalogResult = z
+    .strictObject({ selected: modelId.nullable(), items: modelDetails })
+    .refine(({ items, selected }) => {
+        const ids = new Set(items.map((m) => m.id));
+        return (
+            ids.size === items.length &&
+            (selected === null || ids.has(selected)) &&
+            items.every(
+                ({ reasoning_efforts: levels, default_effort, preferred_effort }) =>
+                    new Set(levels).size === levels.length &&
+                    (!default_effort || offeredEffort(levels, default_effort)) &&
+                    (!preferred_effort || offeredEffort(levels, preferred_effort)),
+            )
+        );
+    });
+export type Catalog = Value<z.infer<typeof catalogResult>>;
+export function modelGrant(
+    choices: readonly ModelDetails[],
+    model: string | undefined,
+    level: Effort | null | undefined,
+) {
+    const choice = model === undefined ? choices[0] : choices.find((item) => item.id === model);
+    if (!choice) {
+        return { kind: "model" } as const;
+    }
+    if (level && !offeredEffort(choice.reasoning_efforts, level)) {
+        return { kind: "effort" } as const;
+    }
+    return { kind: "granted", choice } as const;
+}
 const label = z.strictObject({
     name: z
         .string()
@@ -194,7 +230,7 @@ export const event = z.discriminatedUnion("type", [
     z.object({ type: z.literal("text"), value: z.string() }),
     z.object({ type: z.literal("status"), value: z.enum(["searching", "drawing"]) }),
     output.extend({ type: z.literal("done") }),
-    z.object({ type: z.literal("error"), code: z.string() }),
+    z.object({ type: z.literal("error"), code: failureCode }),
 ]);
 export type Account = Value<z.infer<typeof account>>;
 export type Usage = Value<z.infer<typeof usage>>;

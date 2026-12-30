@@ -6,13 +6,15 @@ const layers = {
     service: "^src/service/",
     storage: "^src/storage/",
     provider: "^src/provider/",
+    infrastructure: "^src/infrastructure/",
     domain: "^src/(domain|locale|contracts|config)/",
 };
 const boundaries: [keyof typeof layers, (keyof typeof layers)[], boolean][] = [
     ["storage", ["service", "composition", "http", "provider"], true],
     ["service", ["composition", "http", "provider"], true],
     ["http", ["storage", "provider", "composition"], false],
-    ["domain", ["http", "provider", "composition", "service", "storage"], true],
+    ["domain", ["http", "provider", "composition", "service", "storage", "infrastructure"], true],
+    ["infrastructure", ["http", "provider", "composition", "service", "storage"], true],
     ["provider", ["http", "composition", "storage", "service"], true],
 ];
 const rules = {

@@ -3,9 +3,9 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { deadline } from "../contracts/deadline.ts";
 import { GatewayError } from "../contracts/error.ts";
 import { isRecord } from "../contracts/wire.ts";
+import { deadline } from "../infrastructure/deadline.ts";
 import { codexProfile, defaultMode, localToken, oauthProfile, sharedUrl } from "../main.ts";
 import { selectableModels } from "../provider/models.ts";
 import { openStartupLog } from "../storage/diagnostics.ts";
@@ -183,24 +183,26 @@ async function cli([command = "start", flag, ...rest]: string[]) {
         throw new GatewayError("invalid_command", "Invalid command");
     }
     const auth = flag === "--codex-oauth" ? codexProfile : oauthProfile;
-    if (command === "login") {
+    if (command === "login" || command === "logout") {
         const controller = new AbortController();
         const cancel = () => controller.abort();
         process.once("SIGINT", cancel);
         try {
+            if (command === "logout") {
+                if (await auth.logout(controller.signal)) {
+                    console.log("ModelPort OAuth signed out.");
+                } else {
+                    console.error(
+                        "Local credentials cleared. Remote revocation unconfirmed. Disconnect ModelPort in ChatGPT Settings.",
+                    );
+                    process.exitCode = 1;
+                }
+                return;
+            }
             await auth.login((url) => launchBrowser(url, controller.signal), controller.signal);
             console.log("Signed in. Stop any existing gateway before starting modelport start --" + auth.mode + ".");
         } finally {
             process.off("SIGINT", cancel);
-        }
-    } else if (command === "logout") {
-        if (await auth.logout()) {
-            console.log("ModelPort OAuth signed out.");
-        } else {
-            console.error(
-                "Local credentials cleared. Remote revocation unconfirmed. Disconnect ModelPort in ChatGPT Settings.",
-            );
-            process.exitCode = 1;
         }
     } else if (command === "status") {
         const profile = oauthProfile.status();

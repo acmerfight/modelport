@@ -4,42 +4,63 @@ import { notice, read } from "../services/api.ts";
 import { createBalance } from "./balance.ts";
 import { type Query, snapshot } from "./state.ts";
 
+type KeyQuery =
+    | Exclude<Query<boolean>, { readonly kind: "loading" }>
+    | { readonly kind: "loading"; readonly controller: AbortController };
 export type Directory = {
     readonly list: Query<readonly Member[]>;
     readonly balances: ReadonlyMap<string, ReturnType<typeof createBalance>>;
-    readonly keys: ReadonlyMap<string, Query<boolean>>;
+    readonly keys: ReadonlyMap<string, KeyQuery>;
 };
 export function createDirectory(name: string, onRefresh: (users: readonly Member[]) => void) {
     const state = createStore<Directory>(() => ({ list: { kind: "loading" }, balances: new Map(), keys: new Map() }));
     const { getState: get, setState: set } = state;
-    const queries = new Map<string, AbortController>();
+    const lifetime = new AbortController();
     let current: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    function clearDetails() {
-        for (const item of get().balances.values()) {
-            item.stop();
+    function retain(allowed: ReadonlySet<string>) {
+        const balances = new Map(get().balances),
+            keys = new Map(get().keys);
+        for (const [member, item] of balances) {
+            if (!allowed.has(member)) {
+                item.stop();
+                balances.delete(member);
+            }
         }
-        for (const item of queries.values()) {
-            item.abort();
+        for (const [member, item] of keys) {
+            if (!allowed.has(member)) {
+                if (item.kind === "loading") {
+                    item.controller.abort();
+                }
+                keys.delete(member);
+            }
         }
-        queries.clear();
+        return { balances, keys };
     }
     function stop() {
+        lifetime.abort();
         current?.abort();
         clearTimeout(timer);
-        clearDetails();
+        retain(new Set());
     }
-    async function load() {
-        stop();
+    async function load(changed?: string) {
+        if (lifetime.signal.aborted) {
+            return;
+        }
+        current?.abort();
+        clearTimeout(timer);
         const c = new AbortController();
         current = c;
-        set({ list: { kind: "loading" }, balances: new Map(), keys: new Map() });
+        set({ list: { kind: "loading" } });
         try {
             const users = await read(name, "/members", members, c.signal);
             if (c.signal.aborted) {
                 return;
             }
-            set({ list: { kind: "ready", value: users } });
+            const allowed = new Set(
+                users.filter((u) => u.access === "active" && u.name !== changed).map((u) => u.name),
+            );
+            set({ list: { kind: "ready", value: users }, ...retain(allowed) });
             onRefresh(users);
             if (users.some((row) => row.access === "disabling")) {
                 timer = setTimeout(() => void load(), 60000);
@@ -51,6 +72,9 @@ export function createDirectory(name: string, onRefresh: (users: readonly Member
         }
     }
     function toggleBalance(member: string) {
+        if (lifetime.signal.aborted) {
+            return;
+        }
         const balances = new Map(get().balances);
         const item = balances.get(member);
         if (item) {
@@ -64,19 +88,23 @@ export function createDirectory(name: string, onRefresh: (users: readonly Member
         set({ balances });
     }
     async function toggleKey(member: string) {
+        if (lifetime.signal.aborted) {
+            return;
+        }
         const keys = new Map(get().keys);
+        const previous = keys.get(member);
         if (keys.delete(member)) {
-            queries.get(member)?.abort();
-            queries.delete(member);
+            if (previous?.kind === "loading") {
+                previous.controller.abort();
+            }
             set({ keys });
             return;
         }
         const c = new AbortController();
-        queries.set(member, c);
-        set({ keys: keys.set(member, { kind: "loading" }) });
-        function publish(result: Query<boolean>) {
+
+        set({ keys: keys.set(member, { kind: "loading", controller: c }) });
+        function publish(result: Exclude<KeyQuery, { readonly kind: "loading" }>) {
             if (!c.signal.aborted) {
-                queries.delete(member);
                 set({ keys: new Map(get().keys).set(member, result) });
             }
         }
@@ -89,5 +117,12 @@ export function createDirectory(name: string, onRefresh: (users: readonly Member
             }
         }
     }
-    return { state: snapshot(state), stop, load: () => void load(), toggleBalance, toggleKey };
+    return {
+        state: snapshot(state),
+        stop,
+        load: () => void load(),
+        refreshMember: (member: string) => void load(member),
+        toggleBalance,
+        toggleKey,
+    };
 }
