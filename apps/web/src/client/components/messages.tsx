@@ -1,6 +1,18 @@
-import { Download, FileText, Film, MessageCircle, Music2, Pencil, Image as Photo, X } from "lucide-react";
+import {
+    ArrowUpRight,
+    BookOpen,
+    ChevronDown,
+    Download,
+    FileText,
+    Film,
+    MessageCircle,
+    Music2,
+    Pencil,
+    Image as Photo,
+    X,
+} from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
-import type { Attachment, Turn } from "../../shared/contracts/api.ts";
+import type { Attachment, Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ImageChoice } from "../view-models/draft.ts";
 import { renderAnswer } from "./answer.ts";
@@ -155,6 +167,32 @@ function GeneratedImage({
         </figure>
     );
 }
+function Sources({ sources }: { readonly sources: readonly Source[] }) {
+    return (
+        <details className="sources">
+            <summary>
+                <BookOpen />
+                {zh.sourceCount(sources.length)}
+                <ChevronDown />
+            </summary>
+            <nav className="citations" aria-label={zh.sources}>
+                {sources.map((s, index) => {
+                    const host = new URL(s.url).hostname;
+                    const title = s.title && s.title !== host ? s.title : "";
+                    return (
+                        <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">
+                            <span>[{index + 1}]</span>
+                            <span>{title || host}</span>
+                            {title && <small>{host}</small>}
+                            <ArrowUpRight />
+                        </a>
+                    );
+                })}
+            </nav>
+        </details>
+    );
+}
+
 export const Messages = memo(function Messages({
     image,
     turn,
@@ -196,28 +234,12 @@ export const Messages = memo(function Messages({
                             canEdit={canEdit}
                         />
                     )}
-                    {turn.sources?.length ? (
-                        <nav className="citations" aria-label={zh.sources}>
-                            <span>{zh.sources}</span>
-                            {turn.sources.map((s, index) => {
-                                const host = new URL(s.url).hostname;
-                                return (
-                                    <a
-                                        key={s.url}
-                                        href={s.url}
-                                        title={s.title}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                    >
-                                        <span>[{index + 1}]</span>
-                                        {s.title && s.title !== host && <b>{s.title}</b>}
-                                        <span>{host}</span>
-                                    </a>
-                                );
-                            })}
-                        </nav>
+                    {!streaming && (turn.answer || turn.sources?.length) ? (
+                        <div className="answerActions">
+                            {turn.answer && <CopyAction label={zh.copy} read={() => turn.answer} compact />}
+                            {turn.sources?.length ? <Sources sources={turn.sources} /> : null}
+                        </div>
                     ) : null}
-                    {!streaming && turn.answer && <CopyAction label={zh.copy} read={() => turn.answer} compact />}
                 </div>
             </div>
         </article>

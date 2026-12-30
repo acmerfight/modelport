@@ -48,7 +48,7 @@ export function renderAnswer(answer: string, sources: readonly Source[] = []) {
             components: {
                 pre: Code,
                 table: Table,
-                a: ({ href, children }) => {
+                a: ({ href, children, node }) => {
                     const index = sources.findIndex((s) => s.url === href);
                     const source = sources[index];
                     if (!source) {
@@ -56,18 +56,23 @@ export function renderAnswer(answer: string, sources: readonly Source[] = []) {
                     }
                     const host = new URL(source.url).hostname;
                     // 保留正文里的地名等语义，域名式脚注按实际来源编号，避免把链接文字误当成目标地址。
-                    const label =
+                    let label = children;
+                    if (
                         typeof children === "string" &&
                         /^(?:https?:\/\/|[\w-]+\.[\w.-]+(?:\/|$))/i.test(children.trim())
-                            ? "[" + (index + 1) + "]"
-                            : children;
+                    ) {
+                        const start = node?.position?.start.offset;
+                        const end = node?.position?.end.offset;
+                        const pair = start && end ? answer.charAt(start - 1) + answer.charAt(end) : "";
+                        label = pair === "()" || pair === "（）" ? String(index + 1) : `[${index + 1}]`;
+                    }
                     return createElement(
                         "a",
                         {
                             href: source.url,
                             target: "_blank",
                             rel: "noopener noreferrer",
-                            title: host + " · " + source.title,
+                            title: source.title ? host + " · " + source.title : host,
                         },
                         label || host,
                     );

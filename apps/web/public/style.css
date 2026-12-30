@@ -63,8 +63,7 @@ small {
 }
 button,
 input,
-textarea,
-select {
+textarea {
     font: inherit;
     color: inherit;
     border: 0;
@@ -72,7 +71,6 @@ select {
     min-width: 0;
 }
 button,
-select,
 summary {
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -85,7 +83,6 @@ button,
 .sideTop,
 .search,
 .toolbar,
-.picker,
 .error,
 .working,
 .chip,
@@ -113,13 +110,12 @@ summary:hover {
 button:enabled:active {
     transform: translateY(1px);
 }
-button:disabled,
-select:disabled {
+button:disabled {
     cursor: default;
     opacity: 0.55;
 }
 :focus-visible {
-    outline: 2px solid var(--sun);
+    outline: 2px solid var(--secondary);
     outline-offset: 2px;
 }
 svg {
@@ -178,7 +174,6 @@ label {
 }
 input,
 textarea {
-    caret-color: var(--sun);
     display: block;
     width: 100%;
 }
@@ -244,7 +239,7 @@ textarea::placeholder {
 @media (forced-colors: active) {
     .control:focus-within,
     .search:focus-within,
-    .draft:focus-within {
+    .draft:has(textarea:focus) {
         outline: 2px solid Highlight;
     }
 }
@@ -867,25 +862,21 @@ nav button[aria-current="true"]::after {
 }
 .draft {
     position: relative;
-    padding: 19px 17px 15px;
+    padding: 13px 12px 10px;
     background: var(--white);
     border: 1px solid var(--field-line);
     border-radius: 18px;
-    box-shadow:
-        0 2px 4px #2a261b05,
-        0 8px 28px #392f1808;
+    box-shadow: 0 3px 16px #192e3c08;
     transition:
         border-color var(--duration),
         box-shadow var(--duration);
 }
-.draft:focus-within {
-    border-color: var(--ink);
-    box-shadow:
-        0 0 0 3px var(--focus),
-        0 8px 24px #392f1808;
+.draft:has(textarea:focus) {
+    border-color: var(--secondary);
+    box-shadow: 0 0 0 2px #394e5914;
 }
 .draft.drag {
-    outline: 2px dashed var(--sun);
+    outline: 2px dashed var(--secondary);
     outline-offset: 3px;
 }
 .draft textarea {
@@ -893,102 +884,159 @@ nav button[aria-current="true"]::after {
     resize: none;
     outline: none;
     field-sizing: content;
-    min-height: 54px;
+    min-height: calc(1lh + 2px);
     max-height: 22dvh;
-    line-height: 1.7;
-    padding: 1px 5px;
+    line-height: 1.6;
+    padding: 1px 7px;
 }
 .empty .draft textarea {
-    min-height: 76px;
-    font-size: 17px;
+    min-height: calc(2lh + 2px);
 }
 .toolbar {
     container-type: inline-size;
-    margin-top: 9px;
-    gap: 14px;
+    margin-top: 8px;
+    gap: 6px;
 }
 .attach,
-.picker,
+.choice,
 .retry {
     font-size: 14px;
-    font-weight: 450;
-    min-height: 38px;
+    font-weight: 500;
+    min-height: 36px;
     color: var(--secondary);
+    padding: 0 8px;
+    gap: 5px;
+    white-space: nowrap;
+    flex: none;
 }
 .attach {
-    padding: 6px;
-    gap: 7px;
-    flex: none;
+    gap: 6px;
 }
-.picker {
-    position: relative;
+.choice > span {
     min-width: 0;
-    gap: 0;
-    margin-left: auto;
-}
-.picker select {
-    appearance: none;
-    field-sizing: content;
-    min-height: 38px;
-    max-width: 100%;
-    padding: 6px 29px 6px 10px;
-    text-overflow: ellipsis;
-    border-radius: 8px;
-    font-variant-numeric: tabular-nums;
-}
-.picker select:enabled:hover {
-    background: var(--rail);
-}
-.picker svg {
-    position: absolute;
-    pointer-events: none;
-    right: 9px;
-    width: 15px;
-}
-.effort {
-    position: relative;
-    flex: none;
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 14px;
-    min-height: 38px;
-    padding: 0 8px;
-    border-radius: 8px;
 }
-.effort span {
-    color: var(--muted);
-    border-right: 1px solid var(--line);
-    padding-right: 6px;
-    line-height: 1;
+.choice > svg {
+    width: 14px;
+    height: 14px;
+    transition: transform var(--duration);
 }
-.effort b {
-    font-weight: 500;
-}
-.effort svg:first-child {
-    width: 21px;
-    height: 21px;
-}
-.effort svg:last-of-type {
-    width: 15px;
-}
-.effort select {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    width: 100%;
-    height: 100%;
-    font-size: 16px;
-}
-.effort:has(:enabled):hover {
+.choice[data-popup-open] {
+    color: var(--ink);
     background: var(--rail);
 }
-.effort:has(:focus-visible) {
-    outline: 2px solid var(--sun);
-    outline-offset: 2px;
+.choice:where([data-popup-open]) > svg {
+    transform: rotate(180deg);
 }
-.effort:has(:disabled) {
-    opacity: 0.55;
+.choice[data-kind="model"] {
+    margin-left: auto;
+    flex: 0 1 auto;
+}
+.choice:where([data-kind="effort"]) > span {
+    gap: 4px;
+}
+.choice[data-kind="effort"] svg:first-child {
+    width: 20px;
+    height: 20px;
+}
+.fullLabel,
+.shortLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.shortLabel {
+    display: none;
+}
+.choicePosition {
+    z-index: 5;
+}
+.choiceMenu {
+    background: var(--white);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    box-shadow:
+        0 3px 8px #192e3c08,
+        0 10px 32px #192e3c18;
+    width: max-content;
+    min-width: 174px;
+    max-width: min(328px, var(--available-width));
+    overflow: hidden;
+}
+.choiceMenu[data-kind="model"] {
+    min-width: 210px;
+}
+.choiceList {
+    padding: 5px;
+    max-height: min(480px, var(--available-height) - 2px);
+    background:
+        linear-gradient(white 50%, transparent) top / 100% 24px no-repeat local,
+        linear-gradient(transparent, white 50%) bottom / 100% 24px no-repeat local,
+        linear-gradient(#192e3c14, transparent) top / 100% 10px no-repeat scroll,
+        linear-gradient(transparent, #192e3c14) bottom / 100% 10px no-repeat scroll;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 5px;
+    outline: none;
+}
+.choiceOption {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+    padding: 7px 38px 7px 11px;
+    border-radius: 8px;
+    gap: 9px;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    user-select: none;
+    outline: none;
+}
+.choiceOption[data-selected] {
+    font-weight: 550;
+    background: var(--rail);
+}
+.choiceOption[data-highlighted] {
+    background: var(--active);
+}
+.choiceOption:focus-visible {
+    outline: 2px solid var(--secondary);
+    outline-offset: -2px;
+}
+.choiceOption[data-disabled] {
+    cursor: default;
+    color: var(--muted);
+}
+.choiceOption small {
+    font-size: 12px;
+    font-weight: 400;
+}
+.choiceOption svg {
+    width: 17px;
+    height: 17px;
+    color: var(--secondary);
+}
+.choiceCheck {
+    position: absolute;
+    display: flex;
+    right: 11px;
+}
+.choiceCheck svg {
+    stroke-width: 2.2;
+}
+@media (forced-colors: active) {
+    .choiceOption[data-highlighted] {
+        outline: 2px solid Highlight;
+    }
+}
+@media (pointer: coarse) {
+    .choiceOption {
+        min-height: 44px;
+    }
 }
 .retry {
     margin-left: auto;
@@ -1166,7 +1214,10 @@ nav button[aria-current="true"]::after {
     display: flex;
     align-items: flex-start;
     gap: 9px;
-    margin: 29px 0 40px;
+    margin: 28px 0 32px;
+}
+.exchange:last-child .reply {
+    margin-bottom: 0;
 }
 .reply > img {
     flex-shrink: 0;
@@ -1267,7 +1318,7 @@ nav button[aria-current="true"]::after {
     border-left: 3px solid var(--border);
     padding-left: 15px;
 }
-.answer small {
+.answer > small {
     font-weight: 550;
     color: var(--secondary);
 }
@@ -1281,12 +1332,7 @@ nav button[aria-current="true"]::after {
     color: var(--secondary);
     font-weight: 550;
 }
-.answer > .icon {
-    width: 32px;
-    height: 32px;
-    margin-left: -6px;
-}
-.answer .icon svg {
+:where(.answer) .icon svg {
     width: 16px;
     height: 16px;
 }
@@ -1532,26 +1578,18 @@ nav button[aria-current="true"]::after {
         padding: clamp(10px, 12dvh - 60px, 42px) 0 clamp(14px, 15dvh - 70px, 55px);
     }
     .draft {
-        padding: 13px 12px 11px;
-        border-radius: 17px;
-    }
-    .draft textarea {
-        min-height: 50px;
-    }
-    .empty .draft textarea {
-        min-height: 75px;
-        font-size: 16px;
+        padding: 11px 8px 8px;
+        border-radius: 16px;
     }
     .draft .chip:not(:only-child) {
         max-width: 82%;
     }
     .toolbar {
-        gap: 7px;
+        gap: 3px;
     }
-    .effort {
-        gap: 4px;
+    .choice,
+    .attach {
         min-height: 40px;
-        padding: 0 4px;
     }
     .latest span {
         display: none;
@@ -1565,9 +1603,6 @@ nav button[aria-current="true"]::after {
         width: 20px;
         height: 20px;
     }
-    .picker select {
-        padding-left: 8px;
-    }
     .ideas {
         gap: 5px 6px;
         margin-top: 17px;
@@ -1580,42 +1615,7 @@ nav button[aria-current="true"]::after {
         padding-bottom: max(11px, env(safe-area-inset-bottom));
     }
 }
-@media (max-width: 410px) {
-    .toolbar {
-        gap: 4px;
-    }
-    .picker select {
-        font-size: 13px;
-        padding-inline: 2px 19px;
-    }
-    .picker svg {
-        right: 1px;
-    }
-    .effort {
-        padding: 0;
-    }
-}
-@media (max-width: 369px) {
-    .effort {
-        gap: 3px;
-        font-size: 13px;
-    }
-    .effort svg:first-child {
-        width: 17px;
-    }
-    .effort svg:last-of-type {
-        width: 12px;
-    }
-}
 @media (max-width: 510px) {
-    .attach {
-        width: 40px;
-        height: 40px;
-        padding: 0;
-    }
-    .attach span {
-        display: none;
-    }
     .draft .intent {
         padding: 3px 2px 10px;
         gap: 7px;
@@ -1844,7 +1844,7 @@ input[hidden] {
     width: 100%;
     margin-bottom: 10px;
 }
-.secrets form label small {
+.secrets :where(form label) small {
     font-weight: 400;
     margin-left: 4px;
 }
@@ -1874,40 +1874,6 @@ input[hidden] {
     justify-content: flex-end;
     gap: 10px;
     margin: 0;
-}
-.toolMode {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    flex: none;
-    padding: 0 5px;
-    min-height: 40px;
-    gap: 5px;
-    border-radius: 8px;
-    font-size: 14px;
-    color: var(--secondary);
-}
-.toolMode:is([data-mode="search"], [data-mode="image"]) {
-    color: var(--rust);
-    background: var(--tint);
-}
-.modeShort,
-.compactModel {
-    display: none;
-}
-.toolMode:hover {
-    background: var(--rail);
-}
-.toolMode:focus-within {
-    outline: 2px solid var(--sun);
-}
-.toolMode select {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    width: 100%;
-    cursor: pointer;
-    font-size: 16px;
 }
 .generated {
     container-type: inline-size;
@@ -1971,8 +1937,7 @@ input[hidden] {
     gap: 6px;
 }
 .imageActions button,
-.generated a,
-.citations a {
+.generated a {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -1984,56 +1949,103 @@ input[hidden] {
     text-decoration: none;
     color: var(--secondary);
 }
-.citations {
+.answerActions {
     display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 5px;
-    font-size: 13px;
-    color: var(--muted);
-    margin: 6px 0;
+    align-items: flex-start;
+    margin-left: -7px;
+    gap: 4px;
 }
-.citations:has(a + a) > span {
-    flex-basis: 100%;
+.sources {
+    flex: 1;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.sources summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    width: fit-content;
+    padding: 0 9px;
+    border-radius: 8px;
+    list-style: none;
+}
+.sources summary::-webkit-details-marker {
+    display: none;
+}
+.sources svg {
+    width: 16px;
+    height: 16px;
+}
+.sources summary svg:last-child {
+    width: 14px;
+    transition: transform var(--duration);
+}
+.sources[open] summary svg:last-child {
+    transform: rotate(180deg);
+}
+.citations {
+    margin-top: 5px;
 }
 .citations a {
-    max-width: 100%;
-}
-.citations b {
-    font-weight: 500;
-    color: var(--ink);
-    max-width: 14em;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 10px;
+    border-bottom: 1px solid var(--line);
+    text-decoration: none;
+    color: var(--secondary);
+    overflow-wrap: anywhere;
 }
 .citations a span:first-child {
     flex: none;
-    color: var(--rust);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
 }
-.citations a span:last-child {
-    min-width: 0;
-    overflow-wrap: anywhere;
+.citations a span:nth-child(2) {
+    flex: 1;
+    text-wrap: balance;
+    font-size: 14px;
+    color: var(--ink);
 }
-@media (max-width: 510px) {
-    .citations a:has(b) {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
-        width: 100%;
-        gap: 0 8px;
-        line-height: 1.55;
+.citations small {
+    max-width: 35%;
+}
+.citations svg {
+    align-self: center;
+}
+@media (max-width: 650px) {
+    .sources summary {
+        min-height: 40px;
     }
-    .citations b {
+    .citations a {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 3px 7px;
+    }
+    .citations small {
+        grid-column: 2;
         max-width: none;
     }
-    .citations a:has(b) span:last-child {
-        grid-column: 2;
-        color: var(--muted);
+    .citations svg {
+        grid-area: 1 / 3;
     }
 }
 .prose a {
-    color: var(--rust);
+    color: var(--secondary);
     text-underline-offset: 3px;
+    text-decoration-color: var(--field-line);
+}
+.prose a:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+}
+.prose hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin-block: 20px;
 }
 .imageActions button:enabled:hover,
 .generated a:hover,
@@ -2050,80 +2062,56 @@ input[hidden] {
         min-height: 38px;
     }
 }
-@container (max-width: 580px) {
+@container (max-width: 560px) {
     .attach span {
         display: none;
     }
-    .toolMode {
-        padding: 0 4px;
+    .attach {
+        width: 38px;
+        padding: 0;
+    }
+    .choice {
+        padding-inline: 5px;
         gap: 3px;
     }
 }
-@container (max-width: 460px) {
-    .compactModel {
+@container (max-width: 430px) {
+    .fullLabel {
+        display: none;
+    }
+    .shortLabel {
         display: block;
-        padding: 0 24px 0 4px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
-    .compactModel + select {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        opacity: 0;
-    }
-    .picker:has(.compactModel):focus-within {
-        outline: 2px solid var(--sun);
-    }
-}
-@container (max-width: 410px) {
-    .toolMode .modeName {
+    .choice[data-kind="effort"] svg:first-child {
         display: none;
     }
-    .modeShort {
-        display: inline;
-    }
 }
-@container (max-width: 390px) {
-    .effort svg:first-child,
-    .toolMode svg:first-child {
+@container (max-width: 355px) {
+    .choice > :where(span) > svg {
         display: none;
     }
-    .toolMode {
-        gap: 2px;
-    }
-}
-@container (max-width: 331px) {
-    .attach {
-        width: 36px;
-    }
-    .effort span {
-        border: 0;
-        padding: 0;
-    }
-    .compactModel {
-        padding-inline: 2px 16px;
-    }
-}
-@container (max-width: 300px) {
-    .toolMode {
+    .choice {
+        padding-inline: 3px;
         font-size: 13px;
-        padding-inline: 1px;
     }
-    .toolMode svg:last-of-type {
+    .choice:where([data-kind="effort"]) > span {
+        gap: 3px;
+    }
+    .choice > svg {
         width: 12px;
     }
-    .compactModel {
-        font-size: 13px;
-    }
 }
-@media (max-width: 369px) {
-    .toolbar {
-        gap: 2px;
+@container (max-width: 305px) {
+    .attach,
+    .send {
+        width: 34px;
     }
-    .chat .draft {
-        padding-inline: 6px;
+    .send {
+        height: 34px;
+    }
+    .choice {
+        padding-inline: 2px;
+        gap: 1px;
     }
 }
 .setup {
