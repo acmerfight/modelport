@@ -8,13 +8,19 @@ metadata:
 
 [English](README.md) · 简体中文
 
+**已有个人 Key？[配置 Codex](https://chat.strayhum.com/setup)**
+
+完全退出 Codex，复制页面上的安装命令到终端，等提示出现再粘贴 Key。重新打开 Codex，新建对话即可使用。无需启动本地网关或手动添加提供商。[使用与排障](docs/guides/CODEX.md) · [其他客户端](docs/guides/API.md#其他-agent-接入托管网关)
+
+## 自建网关
+
 ModelPort 让编程助手和脚本通过同一个本地地址调用 OpenAI 模型。支持 Responses、Chat Completions 和部分 Anthropic Messages 接口。**可直接在浏览器完成 Codex 授权，无需安装 Codex CLI。**
 
 网关在本机运行，推理请求发往 OpenAI，消耗所登录账号的额度。请只在本机使用，勿分享 `apps/gateway/.local/` 中的凭证、日志或监控链接。
 
 网关与发 Key 服务位于 [apps/gateway](apps/gateway)，[网页聊天与管理端](apps/web/README.md) 位于 `apps/web`。两者共享协议和测试工具，可独立启动。以下命令在仓库根目录运行。
 
-## 快速开始
+### 启动本地网关
 
 在 Bash 或 Zsh 中使用 nvm 安装仓库指定的 Node.js 版本。运行登录命令后，在浏览器中确认授权，再启动网关。
 
@@ -51,7 +57,7 @@ console.log(model, reply.output_text)
 JS
 ```
 
-### 接入客户端
+### 接入本地网关
 
 | 客户端 | 接入方式 |
 | --- | --- |
@@ -59,8 +65,6 @@ JS
 | DSH | 运行 `npm run dsh -- web`，启动器会自动传入密钥并打开网页。 |
 | Codex CLI 或桌面版 | 运行 `npm run codex-local -- install`，将提供商添加到 `~/.codex/config.toml`。随后运行 `codex -p local-dsh`，或在桌面版新建对话时选择 **ModelPort**。 |
 | Pi | 按 [Pi 接入说明](docs/guides/GUIDE.zh-CN.md#pi) 启动只读配置。 |
-
-已有个人 ModelPort API Key？[复制对应系统的配置命令](docs/guides/CODEX.md)，按提示输入一次 Key，重启 Codex。CLI 和桌面端共用配置，支持对话、联网搜索、生图和改图。无需手填地址、配置 MCP 或安装本地网关。
 
 ## 登录方式
 

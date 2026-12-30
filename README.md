@@ -8,13 +8,19 @@ metadata:
 
 English · [简体中文](README.zh-CN.md)
 
+**Already have a personal key? [Set up Codex](https://chat.strayhum.com/setup)**
+
+Quit Codex, paste the installation command into your terminal and enter your key when prompted. Reopen Codex and start a new conversation. You can skip the local gateway and provider settings. [Troubleshooting](docs/guides/CODEX.md) · [Other clients](docs/guides/API.md#其他-agent-接入托管网关)
+
+## Self-host the gateway
+
 ModelPort gives coding agents and scripts one local endpoint for OpenAI models. It supports Responses, Chat Completions, and a subset of Anthropic Messages. **Sign in to Codex in your browser without installing the Codex CLI.**
 
 The gateway runs locally. OpenAI processes inference requests and counts them toward your account quota. Keep the gateway on loopback and the credentials, logs, and monitor links in `apps/gateway/.local/` private.
 
 The [gateway](apps/gateway) manages keys and billing. The [chat and admin app](apps/web/README.md) runs separately. Both share protocol definitions and test tooling. Run the commands below from the repository root.
 
-## Quick start
+### Start the local gateway
 
 Use Bash or Zsh with nvm to install the Node.js version pinned in this repository. Complete sign-in in the browser before starting the gateway.
 
@@ -51,7 +57,7 @@ console.log(model, reply.output_text)
 JS
 ```
 
-### Connect a client
+### Connect a client to the local gateway
 
 | Client | Setup |
 | --- | --- |
@@ -59,8 +65,6 @@ JS
 | DSH | Run `npm run dsh -- web`. The launcher supplies the key and opens the web UI. |
 | Codex CLI or desktop | Run `npm run codex-local -- install` to add a provider to `~/.codex/config.toml`. Then run `codex -p local-dsh` or select **ModelPort** for a new desktop chat. |
 | Pi | Follow the [Pi setup](docs/guides/GUIDE.zh-CN.md#pi) to launch a read-only profile. |
-
-Use [one setup command for Codex CLI and desktop](docs/guides/CODEX.md) and enter your personal ModelPort API key once. Setup selects a model, enables native web search for new configurations and registers image generation and editing. The system credential store keeps the key. No local gateway or Node installation is required.
 
 ## Sign-in options
 

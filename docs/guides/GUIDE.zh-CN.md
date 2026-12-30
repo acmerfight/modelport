@@ -8,7 +8,9 @@ metadata:
 
 [快速开始](../../README.zh-CN.md) · [接口与错误码](API.md) · [并发与调度](../archive/CONCURRENCY.md) · [缓存](../archive/CACHE-OPTIMIZATION.md) · [计费与隔离](../archive/FAIRNESS.md)
 
-以下命令均从仓库根目录运行。真实请求消耗当前账号额度。Codex 模式首次启动时绑定账号。若需重新授权，使用原账号和工作区，独立登录请运行 `npm start -- login --codex-oauth`。
+已有托管服务的个人 Key？请直接[配置 Codex](https://chat.strayhum.com/setup)或查看[其他客户端接入方式](API.md#其他-agent-接入托管网关)。
+
+以下命令供自建网关使用，均从仓库根目录运行。真实请求消耗当前账号额度。Codex 模式首次启动时绑定账号。若需重新授权，使用原账号和工作区，独立登录请运行 `npm start -- login --codex-oauth`。
 
 ## 常见问题
 

@@ -8,16 +8,36 @@ metadata:
 
 ## 其他 Agent 接入托管网关
 
-持有 ModelPort 个人 Key 的用户可在支持自定义提供商的 Agent 中填写 `https://api.strayhum.com/v1` 和个人 Key。客户端自动追加 `/v1` 时填 `https://api.strayhum.com`。如果要求模型 ID，用这把 Key 请求 `GET /v1/models` 并选择已授权模型。把 Key 存入客户端提供的安全凭据存储。托管用户无需运行本机网关。
+使用 Codex 请先打开[配置页](https://chat.strayhum.com/setup)，无需手填地址。
+
+其他客户端若支持自定义提供商，填写 `https://api.strayhum.com/v1` 和个人 Key。客户端自动追加 `/v1` 时填 `https://api.strayhum.com`。如果要求模型 ID，用这把 Key 请求 `GET /v1/models` 并选择已授权模型。把 Key 存入客户端提供的安全凭据存储。托管用户无需运行本机网关。
 
 | 客户端支持什么 | 如何接入 | 如何确认工具生效 |
 | --- | --- | --- |
-| Codex CLI 或桌面端 | [用一条命令完成配置](CODEX.md) | 查看原生搜索记录和 ModelPort 的两项图片工具 |
+| Codex CLI 或桌面端 | [配置与排障](CODEX.md) | 查看原生搜索记录和 ModelPort 的两项图片工具 |
 | Responses 和托管工具 | 直接使用 `POST /v1/responses`，按需声明 `web_search` 或 `image_generation` | 检查搜索来源、图片结果及实际传入的参考图，详见[请求示例](#responses-托管工具) |
 | 仅聊天或函数调用 | 按支持的协议接入对话，用 Agent 提供的工具执行接口调用网关 | 普通对话成功不能证明支持搜索和图片。客户端需要执行工具并展示结果 |
-| 提供 MCP 或插件扩展 | 在该 Agent 的官方扩展接口注册它需要的工具 | Codex 配置程序只管理 Codex，其他 Agent 需单独接入和验收 |
+| Streamable HTTP MCP | 在支持远程工具的版本上连接 [远程 MCP](#远程-mcp)，使用个人 Key | 用 `tools/list` 查看授权范围内的工具 |
 
 `GET /v1/capabilities` 可确认网关提供的能力。客户端还需要实现对应的请求、结果解码和展示。比如支持上传图片只说明能读图。改图需要在同一条 Responses 输入里同时提交参考图、修改描述和图片工具声明。共用 Key 时共用额度、并发和撤销状态，建议给不同使用者分别发放个人 Key。
+
+## 远程 MCP
+
+需要已部署 `/mcp` 的网关。从 1.1.0 起，[配置页](https://chat.strayhum.com/setup)提供的安装命令会自动配置远程图片工具。先完全退出 Codex，按提示输入个人 Key 后重新打开。CLI 和桌面端共用同一个 Codex 配置目录时只配置一次。搜索沿用 Codex 原生设置。
+
+其他支持 Streamable HTTP 的 Agent 可连接 `https://api.strayhum.com/mcp`，在凭据管理器中设置 Bearer 认证，使用同一把个人 Key。模型接口仍用 `/v1`。请勿把 Key 放进 URL 或提示词。
+
+| 操作 | 输入和结果 |
+| --- | --- |
+| `web_search` | 输入 `query`，检查返回的答案和来源链接。 |
+| `generate_image` | 输入 `prompt`，获得图片、临时图片标识、预览和原图下载链接。 |
+| `edit_image` | 输入 `prompt` 和 `image`。可以用同一把 Key 得到的 `img_` 标识，或上传 JPEG、PNG 的 Base64 数据 URI。不能传路径或网址。 |
+
+在 Codex 里改本地图片时，先把图片拖入对话，或在 CLI 使用 `codex --image ./photo.jpg -- "请用 ModelPort 把球改成绿色"`。配置程序启用 `X-ModelPort-Image-References: v1` 后，网关给本轮用户附件添加临时改图标识。建议一次附一张不超过 5 MiB 的 JPEG 或 PNG。工具无权浏览你的文件系统。
+
+图片不自动写入本地目录。未显示缩略图时点「查看图片」，用「下载原图」保存 JPEG。**拿到临时链接的人都能查看对应图片**，请勿转发。标识和链接在网关内存中最长保留 15 分钟，每把 Key 最多保留最近两张结果和两张附件。容量不足、服务重启、账号停用、Key 撤销或轮换都可能让它们提前失效。
+
+搜索、生图和改图共用套餐和并发。查看与下载不会再次调用模型。自行接入的客户端可为每项新操作提供唯一的 UUID 作为 `request_id`。同一账期内重复提交已受理的标识会被拒绝。遇到断线、超时或结果不确定，请先核对用量，不要自动重发。
 
 ## 本机开发网关
 
@@ -169,7 +189,7 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 生成图片时移除上例的 `include`，将工具列表换成 `[{"type":"image_generation","quality":"low","size":"1024x1024","output_format":"jpeg"}]`，将输入换成描述。改图时在同一条用户消息的 `content` 数组中提供 `input_text` 编辑要求和 `input_image` 参考图片，使用 `image_url` 传递图片数据 URL。读取已完成的 `image_generation_call.result` 并解码为图片。超时后先核对用量，不自动重发。
 
-客户端需要主动声明工具并处理结果。[Codex CLI 和桌面端](CODEX.md)使用原生联网搜索，通过安装程序注册的本地 MCP 工具 `generate_image` 和 `edit_image` 处理图片。个人 Key 的 `GET /v1/models` 仅返回套餐可用的模型，并在 Codex 目录中声明 `use_responses_lite: false`。安装程序将目录与 `GET /v1/capabilities` 交叉核对，要求支持图片输入、搜索和图片生成。所有者目录保留上游的协议偏好。
+客户端需要主动声明工具并处理结果。[Codex CLI 和桌面端](CODEX.md)使用原生联网搜索，通过安装程序注册的图片工具处理生图和改图。个人 Key 的 `GET /v1/models` 仅返回套餐可用的模型，并在 Codex 目录中声明 `use_responses_lite: false`。安装程序将目录与 `GET /v1/capabilities` 交叉核对，要求支持图片输入、搜索和图片生成。所有者目录保留上游的协议偏好。
 
 ## 多模态实测
 
