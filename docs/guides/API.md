@@ -8,11 +8,13 @@ metadata:
 
 ## 其他 Agent 接入托管网关
 
-持有 ModelPort 个人 Key 的用户可在支持自定义提供商的 Agent 中填写 `https://api.strayhum.com/v1` 和个人 Key。客户端自动追加 `/v1` 时填 `https://api.strayhum.com`。如果要求模型 ID，用这把 Key 请求 `GET /v1/models` 并选择已授权模型。把 Key 存入客户端提供的安全凭据存储。托管用户无需运行本机网关。
+使用 Codex 请先打开[配置页](https://chat.strayhum.com/setup)，无需手填地址。
+
+其他客户端若支持自定义提供商，填写 `https://api.strayhum.com/v1` 和个人 Key。客户端自动追加 `/v1` 时填 `https://api.strayhum.com`。如果要求模型 ID，用这把 Key 请求 `GET /v1/models` 并选择已授权模型。把 Key 存入客户端提供的安全凭据存储。托管用户无需运行本机网关。
 
 | 客户端支持什么 | 如何接入 | 如何确认工具生效 |
 | --- | --- | --- |
-| Codex CLI 或桌面端 | [用一条命令完成配置](CODEX.md) | 查看原生搜索记录和 ModelPort 的两项图片工具 |
+| Codex CLI 或桌面端 | [配置与排障](CODEX.md) | 查看原生搜索记录和 ModelPort 的两项图片工具 |
 | Responses 和托管工具 | 直接使用 `POST /v1/responses`，按需声明 `web_search` 或 `image_generation` | 检查搜索来源、图片结果及实际传入的参考图，详见[请求示例](#responses-托管工具) |
 | 仅聊天或函数调用 | 按支持的协议接入对话，用 Agent 提供的工具执行接口调用网关 | 普通对话成功不能证明支持搜索和图片。客户端需要执行工具并展示结果 |
 | Streamable HTTP MCP | 在支持远程工具的版本上连接 [远程 MCP](#远程-mcp)，使用个人 Key | 用 `tools/list` 查看授权范围内的工具 |
@@ -21,7 +23,7 @@ metadata:
 
 ## 远程 MCP
 
-需要已部署 `/mcp` 的网关。Codex 客户端从 1.1.0 起在 `modelport setup` 时自动配置远程图片工具。只要输入一次个人 Key，完全退出 Codex 后重新打开。CLI 和桌面端共用同一个 Codex 配置目录时只配置一次。搜索沿用 Codex 原生设置。
+需要已部署 `/mcp` 的网关。从 1.1.0 起，[配置页](https://chat.strayhum.com/setup)提供的安装命令会自动配置远程图片工具。先完全退出 Codex，按提示输入个人 Key 后重新打开。CLI 和桌面端共用同一个 Codex 配置目录时只配置一次。搜索沿用 Codex 原生设置。
 
 其他支持 Streamable HTTP 的 Agent 可连接 `https://api.strayhum.com/mcp`，在凭据管理器中设置 Bearer 认证，使用同一把个人 Key。模型接口仍用 `/v1`。请勿把 Key 放进 URL 或提示词。
 

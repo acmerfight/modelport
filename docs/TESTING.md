@@ -37,6 +37,8 @@ node --test --test-isolation=none apps/gateway/tests/codex-tools.bdd.test.ts
 npm run ci:check
 ```
 
+用全新浏览器上下文打开本地 `/setup`，确认不需要账号、没有 Key 输入框。检查系统选择、命令复制与手动复制、换 Key 和卸载。未发布或校验信息不全时不得展示安装命令。用隔离的主目录、凭据库和本地网关验证下载包校验、错误 Key 重输、取消、过期提示和重复安装。比对配置前后的可用点数，确认工具发现不扣点，退出后清理临时凭据。
+
 真实推理验收单独运行。使用临时网关、专用测试 Key 和隔离的 Codex 目录。将 `RUNNER_TEMP` 指向新建的私有临时目录，将 `MODELPORT_BIN`、`CLI_BIN`、`DESKTOP_BIN` 分别设为本机客户端、Codex CLI 和桌面应用内置 Codex 引擎的绝对路径。通过受保护的标准输入将本地测试 Key 传给 `node apps/gateway/tools/acceptance/verify-codex.ts --local <端口>`。仅使用本地网关签发的测试凭据。结束后由网关所有者撤销本地 Key 并确认用量接口返回 401。
 
 CLI 用无交互的 `exec` 验证，桌面引擎用 `app-server` 验证。临时测试配置仅授权预期的生图或改图操作。每端先核对原生搜索事件和来源，再生图并将下载的原图作为本地附件重新上传改图。比较 MCP 图片、预览和原图的 JPEG 字节，确认修改后图片不同。核对同一账本内至少两次搜索、四张图片、无待结算及预留。卸载后检查临时配置和系统凭据已删除。
