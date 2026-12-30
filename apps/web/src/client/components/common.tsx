@@ -1,8 +1,9 @@
 import { ChevronDown, CircleAlert, KeyRound, LogOut, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { type Usage, usage } from "../shared/contracts/api.ts";
-import { zh } from "../shared/locale/zh.ts";
-import { notice, read, request } from "./api.ts";
+
+import { zh } from "../../shared/locale/zh.ts";
+import type { BalanceView } from "../view-models/balance.ts";
+import type { Profile } from "../view-models/session.ts";
 export function Brand() {
     return (
         <div className="brand" title={zh.brand}>
@@ -18,26 +19,10 @@ export function modelLabel(id: string) {
         (_, version: string, first: string, tail: string) => "GPT-" + version + " " + first.toUpperCase() + tail,
     );
 }
-function Password({ name, dirty }: { name: string; dirty: boolean }) {
+
+function Password({ profile, dirty }: { readonly profile: Profile; readonly dirty: boolean }) {
     const dialog = useRef<HTMLDialogElement>(null);
-    const [error, fail] = useState(""),
-        [busy, spin] = useState(false);
-    async function submit(form: HTMLFormElement) {
-        const data = new FormData(form);
-        if (data.get("newPassword") !== data.get("confirm")) {
-            fail(zh.mismatch);
-            return;
-        }
-        spin(true);
-        try {
-            await request(name, "/password", { password: data.get("password"), newPassword: data.get("newPassword") });
-            window.dispatchEvent(new Event("password-changed"));
-        } catch (e) {
-            fail(notice(e));
-        } finally {
-            spin(false);
-        }
-    }
+    const { passwordError: error, submitting: busy, clearPassword } = profile;
     return (
         <>
             <button
@@ -54,7 +39,7 @@ function Password({ name, dirty }: { name: string; dirty: boolean }) {
                 className="decision secrets"
                 aria-label={zh.changePassword}
                 onClose={(e) => {
-                    fail("");
+                    clearPassword();
                     e.currentTarget.querySelector("form")?.reset();
                 }}
             >
@@ -63,10 +48,10 @@ function Password({ name, dirty }: { name: string; dirty: boolean }) {
                     {zh.changeHint} {dirty ? zh.exitDraft : ""}
                 </p>
                 <form
-                    onInput={() => fail("")}
+                    onInput={() => clearPassword()}
                     onSubmit={(e) => {
                         e.preventDefault();
-                        void submit(e.currentTarget);
+                        profile.password(new FormData(e.currentTarget));
                     }}
                 >
                     <label>
@@ -103,37 +88,31 @@ function Password({ name, dirty }: { name: string; dirty: boolean }) {
         </>
     );
 }
+
 export function Logout({
-    name,
-    label = name,
+    profile,
+    label,
     dirty = false,
     beforeExit,
 }: {
-    name: string;
-    label?: string;
-    dirty?: boolean;
-    beforeExit?: (leave: () => void) => void;
+    readonly profile: Profile;
+    readonly label: string;
+    readonly dirty?: boolean;
+    readonly beforeExit?: (leave: () => void) => void;
 }) {
-    const [error, fail] = useState("");
-    async function logout() {
-        try {
-            await request(name, "/logout", {});
-            window.dispatchEvent(new Event("signed-out"));
-        } catch (e) {
-            fail(notice(e));
-        }
-    }
+    const { logout, logoutError: error } = profile;
     return (
         <div className="profile">
             <div className="row">
                 <span className="avatar">{label[0]?.toUpperCase()}</span>
                 <strong title={label}>{label}</strong>
-                {beforeExit && <Password name={name} dirty={dirty} />}
+                {beforeExit && <Password profile={profile} dirty={dirty} />}
                 <button
                     type="button"
                     className="icon"
                     title={zh.signout}
                     aria-label={zh.signout}
+                    disabled={profile.submitting}
                     onClick={() => (beforeExit ? beforeExit(logout) : void logout())}
                 >
                     <LogOut />
@@ -143,7 +122,7 @@ export function Logout({
         </div>
     );
 }
-export function Warning({ message }: { message: string }) {
+export function Warning({ message }: { readonly message: string }) {
     return message ? (
         <div role="alert" className="error">
             <CircleAlert />
@@ -152,44 +131,9 @@ export function Warning({ message }: { message: string }) {
     ) : null;
 }
 const fmt = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
-export function Balance({ name, path }: { name: string; path: string }) {
-    return useBalance(name, path).panel;
-}
-export function useBalance(name: string, path: string, version = 0) {
-    const [info, save] = useState<Usage>(),
-        [error, fail] = useState(""),
-        [count, bump] = useState(0),
-        [busy, spin] = useState(true);
-    const refreshId = path + "?refresh=" + version + "-" + count;
-    useEffect(() => {
-        const controller = new AbortController();
-        fail("");
-        spin(true);
-        void read(name, refreshId, usage, controller.signal)
-            .then((v) => {
-                if (!controller.signal.aborted) {
-                    save(v);
-                }
-            })
-            .catch((e) => {
-                if (!controller.signal.aborted) {
-                    // 刷新失败不能让已知用尽或过期的套餐恢复发送。
-                    save((previous) => (previous?.status === "active" ? undefined : previous));
-                    fail(notice(e));
-                }
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) {
-                    spin(false);
-                }
-            });
-        return () => controller.abort();
-    }, [name, refreshId]);
-    const member = path === "/usage";
-    const reload = () => bump((x) => x + 1);
-    const inactive = info && info.status !== "active" ? zh[info.status] : "";
-    const available = info?.status === "active" && info.reserved_points > 0 ? info.available_points : undefined;
-    const label = available === undefined ? zh.balance : zh.available;
+
+export function Balance({ balance, member = false }: { readonly balance: BalanceView; readonly member?: boolean }) {
+    const { info, error, busy, inactive, reload, available, label } = balance;
     const details = info && (
         <div className="breakdown">
             <progress aria-label={label} max={info.included_points || 1} value={available ?? info.remaining_points} />
@@ -212,7 +156,7 @@ export function useBalance(name: string, path: string, version = 0) {
             )}
         </div>
     );
-    const panel = (
+    return (
         <section className="balance">
             <div className="row">
                 <details open={!member}>
@@ -244,9 +188,7 @@ export function useBalance(name: string, path: string, version = 0) {
             {inactive && !member && <Warning message={inactive + " · " + zh.renew} />}
         </section>
     );
-    return { panel, inactive, busy, reload, error };
 }
-
 type Decision = {
     readonly title: string;
     readonly detail: string;

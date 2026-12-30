@@ -100,7 +100,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                             image &&
                             error instanceof Fault &&
                             error.status === 402 &&
-                            error.message === "request_exceeds_balance"
+                            error.code === "request_exceeds_balance"
                         )
                     ) {
                         throw error;
@@ -160,7 +160,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                             await close();
                             return {
                                 type: "error",
-                                code: error instanceof Fault ? fault(error).message : "interrupted",
+                                code: error instanceof Fault ? fault(error).code : "interrupted",
                             };
                         }
                     },

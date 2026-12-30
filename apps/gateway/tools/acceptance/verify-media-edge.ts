@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { sharedGateway } from "../../src/cli/shared.ts";
+import { mediaPrompt } from "../../src/locale/zh.ts";
 import { replies } from "../support/responses.ts";
 
 const g = await sharedGateway(),
@@ -54,7 +55,7 @@ await op(
     "cn QA",
     "/responses",
     q([
-        { type: "input_text", text: "回答会议的城市、时间、文件夹颜色，只用中文，三个答案用空格隔开。" },
+        { type: "input_text", text: mediaPrompt },
         { type: "input_audio", input_audio: { data: raw, format: "mp3" } },
     ]),
     200,

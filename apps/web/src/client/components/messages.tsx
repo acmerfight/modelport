@@ -1,9 +1,9 @@
 import { Download, FileText, Film, MessageCircle, Music2, Pencil, Image as Photo, X } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
-import type { Attachment, Turn } from "../shared/contracts/api.ts";
-import { zh } from "../shared/locale/zh.ts";
+import type { Attachment, Turn } from "../../shared/contracts/api.ts";
+import { zh } from "../../shared/locale/zh.ts";
+import type { ImageChoice } from "../view-models/draft.ts";
 import { renderAnswer } from "./answer.ts";
-import { request } from "./api.ts";
 import { modelLabel, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
 
@@ -11,8 +11,8 @@ export function FileChip({
     file,
     remove,
 }: {
-    file: Pick<Attachment, "name" | "kind"> | Attachment;
-    remove?: () => void;
+    readonly file: Pick<Attachment, "name" | "kind"> | Attachment;
+    readonly remove?: () => void;
 }) {
     const Thumb = { image: Photo, video: Film, audio: Music2, document: FileText }[file.kind];
     const thumb = "images" in file ? file.images[0] : undefined;
@@ -37,16 +37,22 @@ export function FileChip({
         </span>
     );
 }
-export type ImageChoice = { readonly id: string; readonly mode: "chat" | "image" };
 type ImageActions = {
-    onUse?: ((files: File[], choice: ImageChoice) => Promise<void>) | undefined;
-    canEdit?: boolean;
+    readonly image: (id: string, signal: AbortSignal) => Promise<Blob>;
+    readonly onUse?: ((files: File[], choice: ImageChoice) => Promise<void>) | undefined;
+    readonly canEdit?: boolean;
 };
 
-function GeneratedImage({ name, id, seq, onUse, canEdit }: ImageActions & { name: string; id: string; seq: number }) {
+function GeneratedImage({
+    image: loadImage,
+    id,
+    seq,
+    onUse,
+    canEdit,
+}: ImageActions & { readonly id: string; readonly seq: number }) {
     const preview = useRef<HTMLElement>(null);
     const viewer = useRef<HTMLDialogElement>(null);
-    const [picture, show] = useState<{ url: string; blob: Blob }>(),
+    const [picture, show] = useState<{ readonly url: string; readonly blob: Blob }>(),
         [failed, fail] = useState(false);
     useEffect(() => {
         const controller = new AbortController();
@@ -62,12 +68,8 @@ function GeneratedImage({ name, id, seq, onUse, canEdit }: ImageActions & { name
                     return;
                 }
                 observer.disconnect();
-                void request(name, "/images/" + id, undefined, controller.signal)
-                    .then(async (r) => {
-                        if (r.headers.get("content-type") !== "image/jpeg") {
-                            throw Error("invalid_image");
-                        }
-                        const blob = await r.blob();
+                void loadImage(id, controller.signal)
+                    .then(async (blob) => {
                         if (controller.signal.aborted) {
                             return;
                         }
@@ -96,7 +98,7 @@ function GeneratedImage({ name, id, seq, onUse, canEdit }: ImageActions & { name
                 URL.revokeObjectURL(url);
             }
         };
-    }, [name, id]);
+    }, [loadImage, id]);
     if (failed) {
         return <Warning message={zh.imageFailed} />;
     }
@@ -154,17 +156,16 @@ function GeneratedImage({ name, id, seq, onUse, canEdit }: ImageActions & { name
     );
 }
 export const Messages = memo(function Messages({
-    name,
+    image,
     turn,
     streaming = false,
     activity,
     onUse,
     canEdit = false,
 }: ImageActions & {
-    name: string;
-    turn: Turn;
-    streaming?: boolean;
-    activity?: string;
+    readonly turn: Turn;
+    readonly streaming?: boolean;
+    readonly activity?: string;
 }) {
     const waiting = streaming && !turn.answer;
     return (
@@ -188,7 +189,7 @@ export const Messages = memo(function Messages({
                     {turn.image && (
                         <GeneratedImage
                             key={turn.image}
-                            name={name}
+                            image={image}
                             id={turn.image}
                             seq={turn.seq}
                             onUse={onUse}

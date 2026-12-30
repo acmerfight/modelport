@@ -10,21 +10,26 @@
             ],
             "project": ["{src,tools,tests}/**/*.{ts,cts}"],
             "ignoreBinaries": ["codex"],
-            "ignoreDependencies": ["vscode"]
+            "ignoreDependencies": ["vscode"],
+            "includeEntryExports": true
         },
         "apps/web": {
-            "entry": ["scripts/*.ts", "tests/**/*.bdd.test.ts", "src/client/speech.ts"],
-            "project": ["{src,scripts,tests}/**/*.{ts,tsx}"]
+            "entry": ["scripts/*.ts", "tests/**/*.bdd.test.ts", "src/client/services/speech.ts"],
+            "project": ["{src,scripts,tests}/**/*.{ts,tsx}"],
+            "includeEntryExports": true
         },
         "packages/contracts": {
-            "project": ["*.ts"]
+            "project": ["*.ts"],
+            "includeEntryExports": true
         },
         "packages/testing": {
-            "project": ["*.ts"]
+            "project": ["*.ts"],
+            "includeEntryExports": true
         },
         "tools/quality": {
             "entry": ["*.ts"],
-            "project": ["*.ts"]
+            "project": ["*.ts"],
+            "includeEntryExports": true
         }
     }
 }

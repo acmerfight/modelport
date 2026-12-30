@@ -5,12 +5,12 @@ import type { Actor, Store } from "../contracts/ports.ts";
 
 type Value = string | number;
 type Statement = {
-    bind(...args: Value[]): Statement;
-    first(): Promise<unknown>;
-    all(): Promise<{ results: unknown[] }>;
-    run(): Promise<{ meta: { changes: number } }>;
+    readonly bind: (...args: Value[]) => Statement;
+    readonly first: () => Promise<unknown>;
+    readonly all: () => Promise<{ readonly results: unknown[] }>;
+    readonly run: () => Promise<{ readonly meta: { readonly changes: number } }>;
 };
-export type Database = { prepare(sql: string): Statement };
+export type Database = { readonly prepare: (sql: string) => Statement };
 const row = z.object({ name: z.string(), email: z.string().nullable(), version: z.number() });
 const summary = threads.element.extend({ file: z.string().nullable() });
 const login = row.extend({ password: z.string(), temporary_until: z.number().nullable() });

@@ -174,7 +174,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 );
             } catch (error) {
                 signal.throwIfAborted();
-                if (error instanceof Fault && error.message === "plan") {
+                if (error instanceof Fault && error.code === "plan") {
                     throw error;
                 }
                 // 无法核实工具权限时，仅允许普通对话。

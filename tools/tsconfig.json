@@ -1,0 +1,4 @@
+{
+    "extends": "../packages/tsconfig/node.json",
+    "include": ["ci/*.ts", "quality/*.ts", "../packages/**/*.ts"]
+}

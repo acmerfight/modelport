@@ -48,5 +48,11 @@
         "formatter": {
             "enabled": false
         }
-    }
+    },
+    "markdown": {
+        "formatter": {
+            "enabled": false
+        }
+    },
+    "plugins": ["./tools/quality/no-type-assertions.grit"]
 }

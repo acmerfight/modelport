@@ -1,15 +1,17 @@
-import { type Attachment, attachments } from "../shared/contracts/api.ts";
-import { zh } from "../shared/locale/zh.ts";
-export const accepted =
-    ".txt,.md,.csv,.json,.tsv,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.gif,.webp,.mp3,.wav,.m4a,.ogg,.aac,.flac,.mp4,.mov,.webm,.m4v";
-class MediaError extends Error {}
-const problem = (msg: string) => new MediaError(msg);
-export function mediaMessage(e: unknown) {
-    return e instanceof MediaError ? e.message : zh.cannotRead;
+import { accepted } from "../../shared/contracts/accepted.ts";
+import { type Attachment, attachments } from "../../shared/contracts/api.ts";
+import { zh } from "../../shared/locale/zh.ts";
+
+export class MediaError extends Error {
+    readonly code: "audioFail" | "cannotRead" | "duration" | "fileLimit" | "format" | "noSpeech" | "pdfLimit";
+    constructor(code: MediaError["code"]) {
+        super(code);
+        this.code = code;
+    }
 }
 function canvas(width: number, height: number, limit: number) {
     if (!width || !height || width * height > 50000000) {
-        throw problem(zh.cannotRead);
+        throw new MediaError("cannotRead");
     }
     const ratio = Math.min(1, limit / Math.max(width, height));
     const c = document.createElement("canvas");
@@ -17,7 +19,7 @@ function canvas(width: number, height: number, limit: number) {
     c.height = Math.max(1, Math.round(height * ratio));
     const ctx = c.getContext("2d", { alpha: false });
     if (!ctx) {
-        throw problem(zh.cannotRead);
+        throw new MediaError("cannotRead");
     }
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, c.width, c.height);
@@ -50,7 +52,7 @@ async function pdf(file: File, signal: AbortSignal) {
     try {
         const doc = await job.promise;
         if (doc.numPages > 24) {
-            throw problem(zh.pdfLimit);
+            throw new MediaError("pdfLimit");
         }
         const images: string[] = [],
             text: string[] = [];
@@ -64,7 +66,7 @@ async function pdf(file: File, signal: AbortSignal) {
                 .trim();
             if (value) {
                 if (text.reduce((n, part) => n + part.length + 1, value.length) > 48000) {
-                    throw problem(zh.fileLimit);
+                    throw new MediaError("fileLimit");
                 }
                 text.push(value);
             }
@@ -74,7 +76,7 @@ async function pdf(file: File, signal: AbortSignal) {
                 await page.render({ canvas: c, viewport: page.getViewport({ scale: ratio * 1.75 }) }).promise;
                 images.push(c.toDataURL("image/jpeg", 0.8));
             } else if (!value) {
-                throw problem(zh.pdfLimit);
+                throw new MediaError("pdfLimit");
             }
             page.cleanup();
         }
@@ -99,7 +101,7 @@ async function office(file: File, ext: string) {
             }
             size += entry.originalSize;
             if (size > 5000000) {
-                throw problem(zh.fileLimit);
+                throw new MediaError("fileLimit");
             }
             return true;
         },
@@ -107,15 +109,15 @@ async function office(file: File, ext: string) {
     const xml = (key: string) => {
         const bytes = entries[key];
         if (!bytes) {
-            throw problem(zh.cannotRead);
+            throw new MediaError("cannotRead");
         }
         const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         if (/<!DOCTYPE/i.test(raw)) {
-            throw problem(zh.cannotRead);
+            throw new MediaError("cannotRead");
         }
         const root = new DOMParser().parseFromString(raw, "application/xml");
         if (root.querySelector("parsererror")) {
-            throw problem(zh.cannotRead);
+            throw new MediaError("cannotRead");
         }
         return root;
     };
@@ -125,7 +127,7 @@ async function office(file: File, ext: string) {
     function append(value: string) {
         remaining -= value.length + (lines.length ? 1 : 0);
         if (remaining < 0) {
-            throw problem(zh.fileLimit);
+            throw new MediaError("fileLimit");
         }
         lines.push(value);
     }
@@ -144,20 +146,20 @@ async function office(file: File, ext: string) {
                     const ref = cell.getAttribute("r");
                     const column = ref?.match(/^([A-Z]{1,3})[1-9]\d*$/)?.[1];
                     if (ref && !column) {
-                        throw problem(zh.cannotRead);
+                        throw new MediaError("cannotRead");
                     }
                     const index = column ? Array.from(column).reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) : next;
                     if (index < next || index > 16384) {
-                        throw problem(zh.cannotRead);
+                        throw new MediaError("cannotRead");
                     }
                     const raw = cell.getElementsByTagNameNS("*", "v")[0]?.textContent ?? cell.textContent ?? "";
                     const value = cell.getAttribute("t") === "s" ? strings[Number(raw)] : raw;
                     if (value === undefined) {
-                        throw problem(zh.cannotRead);
+                        throw new MediaError("cannotRead");
                     }
                     const gap = index - next + (next > 1 ? 1 : 0);
                     if (line.length + gap + value.length > remaining) {
-                        throw problem(zh.fileLimit);
+                        throw new MediaError("fileLimit");
                     }
                     line += "\t".repeat(gap) + value.replace(/[\t\r\n]+/g, " ");
                     next = index + 1;
@@ -186,7 +188,7 @@ function framesReady(v: HTMLVideoElement, event: "loadedmetadata" | "seeked", si
         }
         function error() {
             cleanup();
-            reject(problem(zh.cannotRead));
+            reject(new MediaError("cannotRead"));
         }
         const timer = setTimeout(error, 15000);
         v.addEventListener(event, ok, { once: true });
@@ -209,7 +211,7 @@ async function inspect(file: File, video: boolean, signal: AbortSignal) {
         v.src = url;
         await ready;
         if (!(v.duration > 0 && v.duration <= 120)) {
-            throw problem(zh.duration);
+            throw new MediaError("duration");
         }
         if (video) {
             const n = Math.min(6, Math.max(2, Math.ceil(v.duration)));
@@ -235,10 +237,10 @@ async function speech(file: File, video: boolean, signal: AbortSignal) {
         if (video) {
             return "";
         }
-        throw problem(zh.audioFail);
+        throw new MediaError("audioFail");
     }
     if (audio.duration > 121) {
-        throw problem(zh.duration);
+        throw new MediaError("duration");
     }
     const samples = audio.getChannelData(0);
     if (!samples.some((x) => Math.abs(x) > 0.003)) {
@@ -251,7 +253,7 @@ async function speech(file: File, video: boolean, signal: AbortSignal) {
             const fail = () => {
                 clearTimeout(timer);
                 signal.removeEventListener("abort", fail);
-                reject(problem(zh.audioFail));
+                reject(new MediaError("audioFail"));
             };
             const timer = setTimeout(fail, 120000);
             signal.addEventListener("abort", fail, { once: true });
@@ -275,10 +277,10 @@ export async function prepare(file: File, signal: AbortSignal, progress: (text: 
     const name = file.name,
         ext = name.split(".").pop()?.toLowerCase() ?? "";
     if (!file.size || file.size > 25 * 1024 * 1024 || name.length > 150) {
-        throw problem(zh.fileLimit);
+        throw new MediaError("fileLimit");
     }
     if (!accepted.split(",").includes("." + ext)) {
-        throw problem(zh.format);
+        throw new MediaError("format");
     }
     progress(zh.reading);
     let kind: Attachment["kind"] = "document",
@@ -293,11 +295,11 @@ export async function prepare(file: File, signal: AbortSignal, progress: (text: 
         text = await office(file, ext);
     } else if (["txt", "csv", "json", "md", "tsv"].includes(ext)) {
         if (file.size > 200000) {
-            throw problem(zh.fileLimit);
+            throw new MediaError("fileLimit");
         }
         text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()).trim();
         if (text.includes("\0")) {
-            throw problem(zh.cannotRead);
+            throw new MediaError("cannotRead");
         }
     } else {
         const video = ["mp4", "mov", "webm", "m4v"].includes(ext);
@@ -306,16 +308,16 @@ export async function prepare(file: File, signal: AbortSignal, progress: (text: 
         progress(zh.transcribing);
         text = await speech(file, video, signal);
         if (!video && !text) {
-            throw problem(zh.noSpeech);
+            throw new MediaError("noSpeech");
         }
     }
     signal.throwIfAborted();
     if (!text && !images.length) {
-        throw problem(zh.cannotRead);
+        throw new MediaError("cannotRead");
     }
     const result = { name, kind, text, images };
     if (!attachments.safeParse([result]).success) {
-        throw problem(zh.fileLimit);
+        throw new MediaError("fileLimit");
     }
     return result;
 }

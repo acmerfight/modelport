@@ -1,19 +1,19 @@
 import { ChevronDown, Compass, Globe, Image as ImageIcon, MessageCircle } from "lucide-react";
-import { type Mode, type ModelDetails, mode } from "../shared/contracts/api.ts";
-import { zh } from "../shared/locale/zh.ts";
+import { zh } from "../../shared/locale/zh.ts";
+import type { ChatView } from "../view-models/chat.ts";
 
 type Props = {
-    tool: Mode;
-    tools: ModelDetails["hosted_tools"];
-    locked: boolean;
-    hasFiles: boolean;
-    unavailable: boolean;
-    onChange: (value: Mode) => void;
+    readonly tool: ChatView["tool"];
+    readonly tools: ChatView["tools"];
+    readonly locked: boolean;
+    readonly hasFiles: boolean;
+    readonly unavailable: boolean;
+    readonly onChange: (value: string) => void;
 };
 export function ToolPicker({ tool, tools, locked, hasFiles, unavailable, onChange }: Props) {
     const ModeIcon = { auto: Compass, search: Globe, image: ImageIcon, chat: MessageCircle }[tool];
-    const autoTools = tool === "auto" && Boolean(tools?.length);
-    return tools?.length || unavailable ? (
+    const autoTools = tool === "auto" && tools.visible;
+    return tools.visible ? (
         <label
             className="toolMode"
             data-mode={tool}
@@ -28,7 +28,7 @@ export function ToolPicker({ tool, tools, locked, hasFiles, unavailable, onChang
                 value={tool}
                 disabled={locked}
                 onChange={(e) => {
-                    onChange(mode.parse(e.target.value));
+                    onChange(e.target.value);
                 }}
             >
                 <option value="auto">{zh.modes.auto}</option>
@@ -37,8 +37,8 @@ export function ToolPicker({ tool, tools, locked, hasFiles, unavailable, onChang
                         {zh.modes[tool]}
                     </option>
                 )}
-                {tools?.includes("web_search") && <option value="search">{zh.modes.search}</option>}
-                {tools?.includes("image_generation") && <option value="image">{zh.modes.image}</option>}
+                {tools.search && <option value="search">{zh.modes.search}</option>}
+                {tools.image && <option value="image">{zh.modes.image}</option>}
                 <option value="chat">{zh.modes.chat}</option>
             </select>
         </label>

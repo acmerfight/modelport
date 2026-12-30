@@ -1,10 +1,6 @@
 #!/bin/sh
 set -eu
-if git diff --cached --quiet -- . ':(exclude)*.md' ':(exclude)*.markdown' ':(exclude)*.mdx'; then
-    exit 0
+scope=$(node tools/ci/check-review.ts --staged)
+if [ "$scope" = code ]; then
+    npm run check:static
 fi
-if ! git diff --cached --quiet -- '*.md' '*.markdown' '*.mdx'; then
-    echo "Commit documentation separately from code." >&2
-    exit 1
-fi
-npm run check:static

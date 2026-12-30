@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { Turn } from "../shared/contracts/api.ts";
+import type { Turn } from "../../../shared/contracts/api.ts";
 import type { ReadingMatch } from "./matches.tsx";
 
 export function useTranscript(rows: Turn[], pending: Turn | undefined) {

@@ -162,7 +162,7 @@ export async function handle(request: Request, api: Service) {
         response = await route(request, api);
     } catch (error) {
         const e = fault(error);
-        response = Response.json({ error: e.message }, { status: e.status });
+        response = Response.json({ error: e.code }, { status: e.status });
     }
     response.headers.set("Cache-Control", "no-store, no-transform");
     response.headers.set("X-Content-Type-Options", "nosniff");

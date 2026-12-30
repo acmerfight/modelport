@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { reportHeader } from "../../src/locale/zh.ts";
 
 // Reconcile DSH's persisted model responses with gateway usage. No generation requests.
 
@@ -133,9 +134,7 @@ const stats = {
 console.log(JSON.stringify(stats, null, 2));
 if (turns.length === 50) {
     writeFileSync(join(dir, "summary.json"), JSON.stringify(stats, null, 2) + "\n", { mode: 0o600 });
-    const csv = [
-        "轮次,类型,完成,内容精确匹配,模型请求数,工具调用,输入token,缓存token,未缓存输入token,缓存占比,输出token,全轮耗时ms,最长单请求ms,最大上游间隔ms,其他请求状态",
-    ];
+    const csv = [reportHeader];
     const rounds = [];
     for (const t of turns) {
         const rows = main.filter((r) => r.turn === t.turn),
