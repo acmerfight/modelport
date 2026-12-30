@@ -16,6 +16,8 @@ These repository rules adapt [Morty's engineering guidance](https://github.com/p
 - Use discriminated variants for mutually exclusive states. Name the permitted transitions and the facts each needs. Avoid collections of optional fields or flags that admit contradictory outcomes. A draft can outlive a stream.
 - Normalize persistent data and enforce invariants with keys, constraints and transactions at the owning database. Every derived index or cache needs an invalidation and rebuild path. Never use a stale cache to extend access.
 
+Before adding a stored value, identify the facts from which it could be computed. A materialized total needs an owner, a measured workload, an atomic update rule and a way to reconcile and rebuild it. Record the comparison and the verification command in [testing](docs/TESTING.md). A historical snapshot records a fact at the time of an event. It must not track subsequent changes to a live preference.
+
 ## Computation
 
 - Keep pricing, quota decisions, scheduling feedback, validation and outcome classification deterministic. Pass time, identity, configuration and observations in as values. Separate calculation from I/O, mutation and reporting.
@@ -28,6 +30,8 @@ These repository rules adapt [Morty's engineering guidance](https://github.com/p
 - Give ports the minimum capability needed. Use readonly fields on protocol messages and domain values. Declare callback and port operations as readonly function properties so strict parameter variance applies. Narrow unknown input with a schema or guard. Avoid any, Partial, type assertions and non-null assertions. Const assertions are allowed.
 - Use ordinary TypeScript ESM modules and explicit source extensions. Reserve TSX for React and CTS for the VS Code host. Avoid parallel entry points, compatibility wrappers and unused exports.
 - For a change to a wire format, storage layout or supported client behavior, identify the affected peers and the rollout order. Verify both directions when versions can overlap. An explicit decision to break compatibility applies only to the named contract. Protect account isolation, stored data and in-flight settlements. Keep published migrations immutable. Append a new migration and test both upgrade and empty initialization.
+
+Use readonly collections inside protocol and domain types, including nested arrays and maps. Build an outgoing request in a local draft, then expose its readonly type at the boundary. The source policy checks property and method signatures, collection types, raw error construction, comparisons with message text and explicit fetch signals. Review whether the signal is actually bounded and propagated. Syntax alone cannot prove that a cancelled operation released its resources.
 
 ## Trust and failure handling
 

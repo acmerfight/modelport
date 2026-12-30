@@ -20,6 +20,13 @@ React renders a snapshot and forwards user intent. A view-model owns the busines
 - Model pending, cancelled, uncertain and completed work explicitly. Preserve recoverable drafts. Check persisted history after an interrupted generation before offering another submission. The gateway owns the ledger. Display its usage without a second local balance.
 - Create or inject clients at the owning boundary. Services handle transport, streaming and browser I/O. Accept cancellation, enforce deadlines and validate responses. Do not import UI code from services.
 
+### Ownership checks
+
+- Expose read-only store snapshots to rendering code. A named action is the only way to change the owning store. Model loading, successful data and failure as distinct variants. A refresh may keep a previous result only when its meaning remains explicit.
+- Read the catalog to derive the selected model and effort. Compute send eligibility from the same projection in the renderer and the submit action. Keep tool availability and attachment privacy in the shared tool policy. The Worker rechecks the current grant before dispatch.
+- The member directory owns list and per-member queries. The administrator command owns submission and the one-time receipt. Keep the two lifetimes separate. Derive the next action from the access variant. Only a pending suspension can be retried automatically.
+- Propagate cancellation when a query is superseded or its session ends. Drop late results from native operations without a cancellation API. Release workers, listeners and object URLs. Keep the Worker generation deadline shorter than the browser wait and the database claim lifetime.
+
 ### Views
 
 - Receive the relevant store, subscribe using Zustand useStore and pass projected values and named callbacks to components. Keep route presentation here. Route loading, session transitions and navigation decisions belong to the owning view-model. Pass navigation as a callback.
