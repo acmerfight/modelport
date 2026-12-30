@@ -11,6 +11,7 @@ WORKDIR /app
 RUN apk add --no-cache su-exec tini
 COPY --from=edge /usr/bin/caddy /usr/bin/caddy
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/gateway/node_modules ./apps/gateway/node_modules
 COPY --chown=node:node packages/contracts/ ./packages/contracts/
 COPY apps/gateway/package.json ./apps/gateway/
 COPY --chown=node:node apps/gateway/src/ ./apps/gateway/src/

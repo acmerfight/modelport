@@ -69,11 +69,6 @@ export function stabilizePrefix(request: Draft<Upstream>) {
         if (index > 1) {
             return item;
         }
-        // Hosted tools require typed IDs. Leave synthetic IDs to the provider.
-        if (request.body.tools?.length) {
-            const { id: _id, ...rest } = item;
-            return rest;
-        }
         return { ...item, id: scopedId(thread, index, item.type, item.tools ?? item.content) };
     });
     const meta = JSON.parse(request.headers["x-codex-turn-metadata"]);

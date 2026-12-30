@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Check only, or request a production deployment after checks
+        description: Check, deploy a service, or run a metered production tool verification
         type: choice
         default: check
-        options: [check, gateway, web]
+        options: [check, gateway, web, verify-tools]
 
 permissions:
   contents: read
@@ -135,7 +135,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install verified flyctl
+      - &install-flyctl
+        name: Install verified flyctl
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 3 --max-time 120 -o flyctl.tar.gz \
@@ -211,3 +212,25 @@ jobs:
         env:
           WEB_HOST: ${{ vars.WEB_HOST }}
         run: bash deploy/web/verify.sh
+
+  verify-tools:
+    needs: gateway
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.target == 'verify-tools' &&
+      github.ref == 'refs/heads/main' && github.ref_protected
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: gateway-production
+      deployment: false
+    steps:
+      - *install-flyctl
+      - name: Exercise hosted tools with a disposable trial on the deployed gateway
+        env:
+          FLY_APP: ${{ vars.FLY_APP }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          flyctl ssh console -a "$FLY_APP" --user node \
+            --command '/usr/local/bin/node /app/apps/gateway/src/cli/verify-tools.ts --production'
