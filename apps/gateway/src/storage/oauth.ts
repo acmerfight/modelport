@@ -72,18 +72,20 @@ export function credentialStore(directory: string) {
         }
         return JSON.parse(value);
     }
-    async function transaction<T>(fn: (s: Draft<Grant>) => T | Promise<T>) {
+    async function transaction<T>(fn: (s: Draft<Grant>) => T | Promise<T>, signal: AbortSignal) {
+        signal.throwIfAborted();
         const db = open();
         try {
-            for (let attempt = 0; ; attempt++) {
+            for (;;) {
+                signal.throwIfAborted();
                 try {
                     db.exec("BEGIN IMMEDIATE");
                     break;
                 } catch (e) {
-                    if (!(e instanceof Error && "errcode" in e && e.errcode === 5) || attempt >= 240) {
+                    if (!(e instanceof Error && "errcode" in e && e.errcode === 5)) {
                         throw failure("oauth_busy", 503);
                     }
-                    await wait(50);
+                    await wait(50, undefined, { signal });
                 }
             }
             const state: Draft<Grant> = read(db) ?? { host: "urn:uuid:" + randomUUID(), version: 0 };
@@ -111,16 +113,43 @@ export function credentialStore(directory: string) {
                 db.close();
             }
         },
-        async change<T>(fn: (s: Draft<Grant>) => T | Promise<T>) {
-            const next = (writers.get(file) ?? Promise.resolve()).then(() => transaction(fn));
-            const done = next.catch(() => {});
-            writers.set(file, done);
+        async change<T>(fn: (s: Draft<Grant>) => T | Promise<T>, parent?: AbortSignal) {
+            const limit = new AbortController();
+            const timer = setTimeout(() => limit.abort(failure("oauth_busy", 503)), 12000);
+            const signal = parent ? AbortSignal.any([parent, limit.signal]) : limit.signal;
             try {
-                return await next;
-            } finally {
-                if (writers.get(file) === done) {
+                signal.throwIfAborted();
+                // Only the wait for ownership is interruptible. A rotating grant must be
+                // committed once the issuer has accepted its bounded exchange.
+                for (let owner = writers.get(file); owner; owner = writers.get(file)) {
+                    const stop = Promise.withResolvers<never>();
+                    const cancel = () => stop.reject(signal.reason);
+                    signal.addEventListener("abort", cancel, { once: true });
+                    try {
+                        await Promise.race([owner, stop.promise]);
+                    } finally {
+                        signal.removeEventListener("abort", cancel);
+                    }
+                    signal.throwIfAborted();
+                }
+                const next = transaction((state) => {
+                    clearTimeout(timer);
+                    return fn(state);
+                }, signal);
+                writers.set(
+                    file,
+                    next.catch(() => undefined),
+                );
+                try {
+                    return await next;
+                } finally {
                     writers.delete(file);
                 }
+            } catch (error) {
+                signal.throwIfAborted();
+                throw error;
+            } finally {
+                clearTimeout(timer);
             }
         },
     };

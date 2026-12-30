@@ -103,16 +103,24 @@ export async function* responses(
     mode: Mode,
     search: boolean,
     image: boolean,
+    signal: AbortSignal,
 ): AsyncGenerator<Progress, Result> {
     if (!response.body) {
         throw new Fault(502, "interrupted");
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    // A stalled response body may ignore the transport signal. Wake the pending read too.
+    const cancel = () => {
+        void reader.cancel().catch(() => undefined);
+    };
+    signal.addEventListener("abort", cancel, { once: true });
     let pending = "",
         sent = false;
     try {
         for (;;) {
+            signal.throwIfAborted();
             const { value, done } = await reader.read();
+            signal.throwIfAborted();
             if (done) {
                 throw new Fault(502, "interrupted");
             }
@@ -161,7 +169,8 @@ export async function* responses(
             }
         }
     } finally {
-        await reader.cancel().catch(() => undefined);
+        signal.removeEventListener("abort", cancel);
+        cancel();
         reader.releaseLock();
     }
 }

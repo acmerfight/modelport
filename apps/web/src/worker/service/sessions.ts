@@ -2,9 +2,8 @@ import { z } from "zod";
 import { credentials, passwordChange } from "../../shared/contracts/api.ts";
 import type { Actor, Settings, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
-import { digest, hashPassword, token, verify, verifyAccess } from "../domain/secrets.ts";
-
 import { type Access, parse, role } from "./access.ts";
+import { digest, hashPassword, token, verify, verifyAccess } from "./secrets.ts";
 export function sessions(store: Store, config: Settings, { limit, stamp }: Access) {
     return {
         async checkAccess(header: string | null, body: unknown) {

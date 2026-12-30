@@ -1,5 +1,5 @@
 import { accessScope } from "@modelport/contracts";
-import { Fault } from "./error.ts";
+import { Fault } from "../domain/error.ts";
 
 const utf = new TextEncoder();
 const encode = (v: Uint8Array) => btoa(String.fromCharCode(...v));

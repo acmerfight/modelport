@@ -1,6 +1,6 @@
 import { nameSchema, preference } from "../../shared/contracts/api.ts";
 import type { Actor, Provider, Store } from "../contracts/ports.ts";
-import { availableModels } from "../domain/catalog.ts";
+import { availableModels, requireModel, savedCatalog } from "../domain/catalog.ts";
 import { Fault } from "../domain/error.ts";
 
 import { type Access, parse, role } from "./access.ts";
@@ -36,15 +36,16 @@ export function models(store: Store, port: Provider, { readPlan }: Access) {
             if (!saved) {
                 return choices.map((item) => item.id);
             }
-            return choices.map((item) => ({
-                ...item,
-                selected: item.id === saved.model || undefined,
-                preferred_effort: item.reasoning_efforts.find((v) => v === saved.efforts?.[item.id]),
-            }));
+            return savedCatalog(choices, saved);
         },
-        async prefer(a: Actor, body: unknown) {
+        async prefer(a: Actor, body: unknown, signal: AbortSignal) {
             role(a, false);
             const change = parse(preference, body);
+            const { choices } = await readPlan(a, a.name, (key) =>
+                catalog(key, signal, Boolean(change.reasoning_effort)),
+            );
+            requireModel(choices, change.model, change.reasoning_effort);
+            signal.throwIfAborted();
             if (!(await store.prefer(a, change))) {
                 throw new Fault(401, "login_required");
             }

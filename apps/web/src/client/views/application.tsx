@@ -8,7 +8,7 @@ import { AdminView } from "./admin.tsx";
 
 const ChatView = lazy(() => import("./chat.tsx").then(({ ChatView }) => ({ default: ChatView })));
 
-export function App({ session }: { readonly session: Session }) {
+export function App({ session, admin }: { readonly session: Session; readonly admin: boolean }) {
     const { screen, error, submitting, loginError, passwordError, logoutError } = sessionView(useStore(session.state));
     const profile = {
         submitting,
@@ -25,7 +25,7 @@ export function App({ session }: { readonly session: Session }) {
             case "login":
                 return (
                     <Login
-                        admin={location.pathname === "/admin"}
+                        admin={admin}
                         message={screen.message}
                         busy={submitting}
                         error={loginError}

@@ -43,6 +43,7 @@ async function route(r: Request, api: Service) {
     const post = r.method === "POST",
         get = r.method === "GET";
     const signal = r.signal;
+    signal.throwIfAborted();
     const noContent = () => new Response(null, { status: 204 });
     const origin = r.headers.get("Origin");
     if (url.pathname === memberAccessPath && post && origin === null) {
@@ -110,7 +111,7 @@ async function route(r: Request, api: Service) {
         return Response.json(await api.models(a, signal, url.searchParams.get("details") === "1"));
     }
     if (path === "/preferences" && post) {
-        await api.prefer(a, await body(r, 1024));
+        await api.prefer(a, await body(r, 1024), signal);
         return noContent();
     }
     if (path === "/usage" && get) {
@@ -161,7 +162,7 @@ export async function handle(request: Request, api: Service) {
     try {
         response = await route(request, api);
     } catch (error) {
-        const e = fault(error);
+        const e = request.signal.aborted ? new Fault(499, "cancelled", error) : fault(error);
         response = Response.json({ error: e.code }, { status: e.status });
     }
     response.headers.set("Cache-Control", "no-store, no-transform");

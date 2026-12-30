@@ -3,7 +3,7 @@ import { GatewayError } from "../contracts/error.ts";
 import type { RequestOptions } from "../contracts/request.ts";
 import { requestFor } from "../contracts/request.ts";
 import type { InputItem, Item, ProviderEvent, Upstream } from "../contracts/wire.ts";
-import { idleClock } from "../domain/streaming.ts";
+import { idleClock } from "../infrastructure/idle-clock.ts";
 
 import { type Provider, post } from "./direct.ts";
 import { type Continuation, SocketChannel } from "./socket.ts";

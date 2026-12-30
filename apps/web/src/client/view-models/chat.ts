@@ -7,6 +7,7 @@ import {
     history,
     type Mode,
     mode,
+    offeredEffort,
     type Turn,
     turnLimit,
 } from "../../shared/contracts/api.ts";
@@ -299,7 +300,13 @@ export function createChat(name: string) {
                 }
             } else if (hasCode(e, "changed")) {
                 set({ recovery: "changed" });
-            } else if (hasCode(e, "interrupted") || hasCode(e, "unavailable")) {
+            } else if (
+                hasCode(e, "timeout") ||
+                hasCode(e, "cancelled") ||
+                hasCode(e, "duplicate") ||
+                hasCode(e, "interrupted") ||
+                hasCode(e, "unavailable")
+            ) {
                 set({ recovery });
             } else {
                 set({ error: notice(e, tool) });
@@ -371,7 +378,7 @@ export function chatView(chat: Chat, data: ChatState, catalogue: ModelState, bal
             }
         },
         chooseEffort(value: string) {
-            const level = view.model?.reasoning_efforts.find((item) => item === value);
+            const level = offeredEffort(view.model?.reasoning_efforts ?? [], value);
             if (view.model && (level || !value)) {
                 chat.prefer({
                     model: view.selected,

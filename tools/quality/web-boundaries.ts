@@ -78,6 +78,24 @@ export function clientPolicy(source: ts.SourceFile, issue: (node: ts.Node, messa
     }
     return (node: ts.Node) => {
         const key = member(node);
+        if (
+            (view || component) &&
+            (key === "location" || key === "cookie" || (ts.isIdentifier(node) && node.text === "location"))
+        ) {
+            issue(node, "Pass routing and session inputs to rendering as props");
+        }
+        if (model && ts.isCallExpression(node)) {
+            const owner = ts.findAncestor(node, ts.isFunctionLike);
+            const call = member(node.expression) ?? node.expression.getText();
+            if (
+                owner &&
+                ts.isFunctionDeclaration(owner) &&
+                owner.name?.text.startsWith("create") &&
+                /^(?:addEventListener|setTimeout|setInterval|read|request)$/.test(imports.get(call) ?? call)
+            ) {
+                issue(node, "Start external work in an explicit lifecycle action");
+            }
+        }
         if (key === "subscribe" || (!model && (key === "getState" || key === "setState"))) {
             issue(node, "Use explicit view-model actions and render through useStore");
         }

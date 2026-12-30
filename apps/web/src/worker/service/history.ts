@@ -40,7 +40,9 @@ export function history(store: Store) {
         async cancel(a: Actor, body: unknown) {
             role(a, false);
             const { id, revision, request_id } = parse(cancellation, body);
-            await store.cancel(a, id, revision, request_id);
+            if ((await store.cancel(a, id, revision, request_id)) === "committed") {
+                throw new Fault(409, "changed");
+            }
         },
     };
 }

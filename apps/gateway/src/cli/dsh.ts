@@ -99,16 +99,9 @@ try {
             .map((line) => JSON.parse(line));
         const final = events.findLast((e) => e.type === "final");
         if (code !== 0 || final?.reason?.kind !== "completed") {
-            const reason = final?.reason?.kind ?? "missing_final";
-            const hint = JSON.stringify(final?.reason ?? {});
-            const issue = /length|max[_ ]?(output[_ ]?)?tokens/i.test(hint)
-                ? "output limit"
-                : /timeout|idle/i.test(hint)
-                  ? "timeout"
-                  : /tool/i.test(hint)
-                    ? "tool failure"
-                    : reason;
-            throw new GatewayError("dsh_failed", "DSH check stopped (" + issue + ", exit " + code + ")");
+            const reason: unknown = final?.reason?.kind;
+            const kind = typeof reason === "string" && /^[a-z_]{1,40}$/.test(reason) ? reason : "unknown";
+            throw new GatewayError("dsh_failed", "DSH check stopped (" + kind + ", exit " + code + ")");
         }
         const reads = events.filter((e) => e.type === "tool_call" && e.tool === "read");
         if (reads.some((e) => e.input?.file_path !== "ticket.txt" && e.input?.file_path !== "./ticket.txt")) {

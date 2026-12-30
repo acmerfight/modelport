@@ -123,7 +123,7 @@ if (process.argv[2] === "install") {
     const lines = createInterface({ input: proc.stdout });
     lines.on("line", (l) => {
         let a: {
-            readonly error?: { readonly code: string; readonly message?: string };
+            readonly error?: { readonly code: number | string };
             readonly id?: number;
             readonly method?: string;
             readonly result: {
@@ -134,7 +134,6 @@ if (process.argv[2] === "install") {
             readonly params: {
                 readonly item: { readonly type: string; readonly text: string };
                 readonly turn: { readonly status: string };
-                readonly error?: { readonly message?: string };
             };
         };
         try {
@@ -143,7 +142,7 @@ if (process.argv[2] === "install") {
             return;
         }
         if (a.error) {
-            console.log("RPC error", a.error.code, a.error.message?.replaceAll(g.token, "[redacted]").slice(0, 180));
+            console.log("rpc_error", typeof a.error.code === "number" ? a.error.code : "unknown");
             proc.kill();
             return;
         }
@@ -190,7 +189,7 @@ if (process.argv[2] === "install") {
             }
         }
         if (a.method === "error") {
-            console.log("response error", a.params.error?.message?.replaceAll(g.token, "[redacted]").slice(0, 160));
+            console.log("response_error");
         }
     });
     rpc(

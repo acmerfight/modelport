@@ -7,7 +7,31 @@ import { createDirectory, type Directory } from "./directory.ts";
 import { accessView, confirmation, type MemberAction, memberChange } from "./member-actions.ts";
 import { snapshot } from "./state.ts";
 
-export type Receipt = Readonly<z.infer<typeof delivery>>;
+function receiptFor(result: z.infer<typeof delivery> | undefined, email: string, origin: string) {
+    if (!result) {
+        return undefined;
+    }
+    const password = "password" in result ? result.password : undefined;
+    const key = "key" in result ? result.key : undefined;
+    if (!password && !key) {
+        return undefined;
+    }
+    const base = "base" in result && key ? result.base : undefined;
+    const local = (host: string) =>
+        host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127[.]\d+[.]\d+[.]\d+$/.test(host);
+    return {
+        localAddress: Boolean((password && local(new URL(origin).hostname)) || (base && local(new URL(base).hostname))),
+        verify: "api" in result && result.api && !key,
+        fields: [
+            [zh.email, email],
+            [zh.loginAddress, password ? origin + "/" : null],
+            [zh.loginPassword, password],
+            [zh.apiBase, base],
+            [zh.apiKey, key],
+        ],
+    } as const;
+}
+export type Receipt = NonNullable<ReturnType<typeof receiptFor>>;
 type Submission =
     | { readonly kind: "idle" | "submitting" }
     | { readonly kind: "error"; readonly message: string; readonly pendingMember: string | undefined }
@@ -42,7 +66,14 @@ export function createAdmin(name: string) {
             set({ submission: { kind: "idle" } });
         }
     });
-    async function submit(path: string, change: object, email: string, success: string, created?: () => void) {
+    async function submit(
+        path: string,
+        change: object,
+        email: string,
+        success: string,
+        created?: () => void,
+        member?: string,
+    ) {
         if (signal.aborted || get().submission.kind === "submitting") {
             return;
         }
@@ -53,13 +84,17 @@ export function createAdmin(name: string) {
             if (signal.aborted) {
                 return;
             }
-            const receipt = result?.key || result?.password ? { ...result, email } : undefined;
+            const receipt = receiptFor(result, email, location.origin);
             set({
                 submission: { kind: "success", message: email + " " + success, receipt },
                 ...(created ? { invite: empty } : {}),
             });
             created?.();
-            directory.load();
+            if (member) {
+                directory.refreshMember(member);
+            } else {
+                directory.load();
+            }
         } catch (error) {
             if (signal.aborted) {
                 return;
@@ -72,7 +107,11 @@ export function createAdmin(name: string) {
                 },
             });
             if ("active" in change || "api" in change) {
-                directory.load();
+                if (member) {
+                    directory.refreshMember(member);
+                } else {
+                    directory.load();
+                }
             }
         }
     }
@@ -95,7 +134,10 @@ export function createAdmin(name: string) {
             return undefined;
         }
         const { result, ...decision } = confirmation(user.email, patch);
-        return { ...decision, apply: () => void submit("/members/" + user.name, patch, user.email, result) };
+        return {
+            ...decision,
+            apply: () => void submit("/members/" + user.name, patch, user.email, result, undefined, user.name),
+        };
     }
     return {
         state: snapshot(state),

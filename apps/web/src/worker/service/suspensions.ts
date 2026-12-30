@@ -1,6 +1,6 @@
 import type { Provider, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
-import { reveal } from "../domain/secrets.ts";
+import { reveal } from "./secrets.ts";
 
 export async function retrySuspensions(store: Store, port: Provider, secret: string, at: number, parent?: AbortSignal) {
     const timeout = AbortSignal.timeout(30000);

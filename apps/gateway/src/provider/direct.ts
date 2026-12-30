@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
-import { deadline } from "../contracts/deadline.ts";
 import { GatewayError } from "../contracts/error.ts";
 import { events } from "../contracts/events.ts";
 import { client } from "../contracts/request.ts";
@@ -11,6 +10,7 @@ import type { Upstream } from "../contracts/wire.ts";
 import { isRecord } from "../contracts/wire.ts";
 import { safeParameter } from "../domain/api-errors.ts";
 import { failure } from "../domain/streaming.ts";
+import { deadline } from "../infrastructure/deadline.ts";
 
 export type Provider = {
     readonly http?: (

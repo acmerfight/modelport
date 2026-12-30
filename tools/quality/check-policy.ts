@@ -3,6 +3,51 @@ import { dirname, resolve } from "node:path";
 import ts from "typescript";
 import { clientPolicy } from "./web-boundaries.ts";
 
+function isMessage(node: ts.Node) {
+    return (
+        (ts.isPropertyAccessExpression(node) && node.name.text === "message") ||
+        (ts.isElementAccessExpression(node) &&
+            ts.isStringLiteralLike(node.argumentExpression) &&
+            node.argumentExpression.text === "message")
+    );
+}
+function hasSignal(init: ts.Expression | undefined) {
+    if (!init || !ts.isObjectLiteralExpression(init)) {
+        return false;
+    }
+    const property = init.properties.findLast((p) => p.name?.getText() === "signal");
+    if (!property) {
+        return false;
+    }
+    if (ts.isShorthandPropertyAssignment(property)) {
+        return true;
+    }
+    if (!ts.isPropertyAssignment(property)) {
+        return false;
+    }
+    const value = property.initializer;
+    return (
+        value.kind !== ts.SyntaxKind.NullKeyword &&
+        !ts.isVoidExpression(value) &&
+        value.getText() !== "undefined" &&
+        !(
+            ts.isPropertyAccessExpression(value) &&
+            ts.isNewExpression(value.expression) &&
+            value.expression.expression.getText() === "AbortController"
+        )
+    );
+}
+function literalFailure(node: ts.Expression | undefined) {
+    return (
+        !node ||
+        ts.isStringLiteralLike(node) ||
+        ts.isTemplateExpression(node) ||
+        ts.isNumericLiteral(node) ||
+        node.kind === ts.SyntaxKind.NullKeyword ||
+        node.getText() === "undefined"
+    );
+}
+
 const errors: string[] = [];
 const target = process.argv[2];
 if (target !== "gateway" && target !== "web" && target !== "shared") {
@@ -81,26 +126,52 @@ for (const path of files) {
             if (name === "Error") {
                 issue(node, "Construct a typed error with a stable code");
             }
-            if (name === "fetch" || (ts.isNewExpression(node) && name === "Request")) {
-                const init = node.arguments?.[1];
-                if (
-                    !init ||
-                    !ts.isObjectLiteralExpression(init) ||
-                    !init.properties.some((p) => p.name?.getText() === "signal")
-                ) {
+            if (
+                /^(?:(?:globalThis|window|self)\.)?fetch$/.test(name) ||
+                (ts.isNewExpression(node) && /^(?:globalThis\.)?Request$/.test(name))
+            ) {
+                if (!hasSignal(node.arguments?.[1])) {
                     issue(node, "Pass a cancellation signal with a deadline to fetch");
                 }
             }
+            if (name === "Promise.reject" && literalFailure(node.arguments?.[0])) {
+                issue(node, "Reject with a typed error");
+            }
+            if (
+                ts.isPropertyAccessExpression(node.expression) &&
+                ((/^(?:includes|startsWith|endsWith|match|search|indexOf)$/.test(node.expression.name.text) &&
+                    isMessage(node.expression.expression)) ||
+                    (/^(?:test|exec)$/.test(node.expression.name.text) && node.arguments?.some(isMessage)))
+            ) {
+                issue(node, "Branch on a stable error code");
+            }
+            if (
+                /^src\/(?:worker\/)?domain\//.test(path) &&
+                (/^(?:globalThis\.)?(?:Date\.now|performance\.now|Math\.random|crypto\.(?:randomUUID|getRandomValues)|fetch|setTimeout|setInterval|AbortSignal\.timeout)$/.test(
+                    name,
+                ) ||
+                    (name === "Date" && !node.arguments?.length))
+            ) {
+                issue(
+                    node,
+                    "Pass the time and sampled inputs into domain rules. Keep I/O and timers outside the domain",
+                );
+            }
+        }
+        if (contract && ts.isThrowStatement(node) && literalFailure(node.expression)) {
+            issue(node, "Throw a typed error with a stable code");
         }
         if (
             contract &&
-            ts.isBinaryExpression(node) &&
-            [node.left, node.right].some(
-                (side) => ts.isPropertyAccessExpression(side) && side.name.text === "message",
-            ) &&
-            [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(
-                node.operatorToken.kind,
-            )
+            ((ts.isSwitchStatement(node) && isMessage(node.expression)) ||
+                (ts.isBinaryExpression(node) &&
+                    [node.left, node.right].some(isMessage) &&
+                    [
+                        ts.SyntaxKind.EqualsEqualsToken,
+                        ts.SyntaxKind.ExclamationEqualsToken,
+                        ts.SyntaxKind.EqualsEqualsEqualsToken,
+                        ts.SyntaxKind.ExclamationEqualsEqualsToken,
+                    ].includes(node.operatorToken.kind)))
         ) {
             issue(node, "Compare stable error codes, not messages");
         }

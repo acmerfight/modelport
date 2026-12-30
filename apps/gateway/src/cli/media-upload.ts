@@ -1,8 +1,8 @@
 import { open } from "node:fs/promises";
 import { basename } from "node:path";
-import { deadline } from "../contracts/deadline.ts";
 import { GatewayError } from "../contracts/error.ts";
 import { isRecord } from "../contracts/wire.ts";
+import { deadline } from "../infrastructure/deadline.ts";
 import { sharedGateway } from "./shared.ts";
 
 // Small convenience client. The server never receives the path, only the chosen bytes.

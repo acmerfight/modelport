@@ -35,7 +35,12 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 }),
             );
         } catch (error) {
+            signal.throwIfAborted();
             throw new Fault(502, "upstream", error);
+        }
+        if (signal.aborted) {
+            await response.body?.cancel().catch(() => undefined);
+            signal.throwIfAborted();
         }
         if (response.ok) {
             return response;
@@ -46,6 +51,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
             const result = z
                 .object({ error: z.object({ code: z.literal(expected) }) })
                 .safeParse(await response.json().catch(() => null));
+            signal.throwIfAborted();
             throw new Fault(response.status, result.success ? expected : tooLarge ? "quota" : "busy");
         }
         await response.body?.cancel();
@@ -64,15 +70,20 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
         throw new Fault(502, "upstream");
     }
     async function lookup<T>(key: string, signal: AbortSignal, resource: string, decode: (data: unknown) => T) {
-        const timeout = new AbortController();
-        const timer = setTimeout(() => timeout.abort(), 15000);
+        const controller = new AbortController();
+        const deadline = AbortSignal.any([signal, controller.signal]);
+        const timer = setTimeout(() => controller.abort(new Fault(504, "timeout")), 15000);
         try {
-            const res = await call(key, AbortSignal.any([signal, timeout.signal]), undefined, resource);
-            try {
-                return decode(await res.json());
-            } catch (error) {
-                throw new Fault(502, "upstream", error);
+            const response = await call(key, deadline, undefined, resource);
+            const data: unknown = await response.json();
+            deadline.throwIfAborted();
+            return decode(data);
+        } catch (error) {
+            deadline.throwIfAborted();
+            if (error instanceof Fault) {
+                throw error;
             }
+            throw new Fault(502, "upstream", error);
         } finally {
             clearTimeout(timer);
         }
@@ -85,7 +96,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 throw new Fault(503, "management_setup");
             }
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 15000);
+            const timer = setTimeout(() => controller.abort(new Fault(504, "timeout")), 15000);
             const deadline = AbortSignal.any([signal, controller.signal]);
             const send = async () => {
                 const r = await request(
@@ -97,6 +108,10 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                         signal: deadline,
                     }),
                 );
+                if (deadline.aborted) {
+                    await r.body?.cancel().catch(() => undefined);
+                    deadline.throwIfAborted();
+                }
                 if (!r.ok) {
                     await r.body?.cancel();
                     if ([502, 503, 504].includes(r.status)) {
@@ -110,7 +125,9 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                     }
                     throw new Fault(502, "management");
                 }
-                return grant.parse(await r.json());
+                const data: unknown = await r.json();
+                deadline.throwIfAborted();
+                return grant.parse(data);
             };
             try {
                 // 仅版本化停用允许在同一截止时间内重试一次，不能重放发钥或生成请求。
@@ -125,6 +142,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                     return send();
                 });
             } catch (error) {
+                deadline.throwIfAborted();
                 if (error instanceof Fault && error.code !== "management_unavailable") {
                     throw error;
                 }
@@ -180,7 +198,10 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 );
             } catch (error) {
                 signal.throwIfAborted();
-                if (error instanceof Fault && error.code === "plan") {
+                if (
+                    error instanceof Fault &&
+                    (error.code === "plan" || error.code === "timeout" || error.code === "cancelled")
+                ) {
                     throw error;
                 }
                 // 无法核实工具权限时，仅允许普通对话。
@@ -234,7 +255,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 await res.body?.cancel();
                 throw new Fault(502, "upstream");
             }
-            return responses(res, mode, search, image);
+            return responses(res, mode, search, image, signal);
         },
     };
 }

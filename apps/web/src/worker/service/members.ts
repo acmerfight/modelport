@@ -1,9 +1,8 @@
 import { edit, enrollment, nameSchema } from "../../shared/contracts/api.ts";
 import type { Actor, Provider, Settings, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
-import { hashPassword, protect, reveal, token, webKey } from "../domain/secrets.ts";
-
 import { type Access, parse, role } from "./access.ts";
+import { hashPassword, protect, reveal, token, webKey } from "./secrets.ts";
 export function members(store: Store, port: Provider, config: Settings, { stamp, readPlan, secret }: Access) {
     return {
         list(a: Actor) {

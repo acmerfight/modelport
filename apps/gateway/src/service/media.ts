@@ -107,7 +107,9 @@ function decodeMedia(kind: string, data: Buffer, signal: AbortSignal) {
         );
         const chunks: Buffer[] = [];
         let size = 0;
-        proc.on("error", () => reject(failure("media_worker_unavailable", 503)));
+        proc.on("error", (error) =>
+            reject(signal.aborted ? signal.reason : failure("media_worker_unavailable", 503, error)),
+        );
         proc.stdout.on("data", (c) => {
             size += c.length;
             if (size > 6 * mib) {
@@ -117,6 +119,9 @@ function decodeMedia(kind: string, data: Buffer, signal: AbortSignal) {
             }
         });
         proc.once("close", (code, reason) => {
+            if (signal.aborted) {
+                return reject(signal.reason);
+            }
             if (reason) {
                 return reject(failure("media_processing_limit", 422));
             }
@@ -126,11 +131,21 @@ function decodeMedia(kind: string, data: Buffer, signal: AbortSignal) {
             try {
                 const result = JSON.parse(Buffer.concat(chunks).toString());
                 if (result.error) {
-                    return reject(failure(result.error, result.error === "transcriber_unavailable" ? 503 : 422));
+                    const code =
+                        typeof result.error === "string" &&
+                        [
+                            "media_too_long",
+                            "media_too_large",
+                            "media_duration_required",
+                            "transcriber_unavailable",
+                        ].includes(result.error)
+                            ? result.error
+                            : "invalid_media";
+                    return reject(failure(code, code === "transcriber_unavailable" ? 503 : 422));
                 }
                 resolve(result);
-            } catch {
-                reject(failure("invalid_media", 422));
+            } catch (error) {
+                reject(failure("invalid_media", 422, error));
             }
         });
         proc.stdin.on("error", () => {});

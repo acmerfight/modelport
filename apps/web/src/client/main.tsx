@@ -14,7 +14,7 @@ if (element) {
     const root = createRoot(element);
     root.render(
         <StrictMode>
-            <App session={session} />
+            <App session={session} admin={location.pathname === "/admin"} />
         </StrictMode>,
     );
     window.addEventListener("pagehide", (event) => {

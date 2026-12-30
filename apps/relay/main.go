@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -29,6 +30,25 @@ const upstream = "chatgpt.com"
 
 type stats struct{ upgraded, posted atomic.Int32 }
 
+func reject(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code}})
+}
+
+func transportFailure(err error) (int, string) {
+	var network net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return 499, "cancelled"
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network) && network.Timeout():
+		return http.StatusGatewayTimeout, "upstream_timeout"
+	default:
+		return http.StatusBadGateway, "upstream_unavailable"
+	}
+}
+
 func handler(host string, transport http.RoundTripper, s *stats, logger *log.Logger) http.Handler {
 	target := &url.URL{Scheme: "https", Host: upstream}
 	proxy := &httputil.ReverseProxy{
@@ -41,12 +61,13 @@ func handler(host string, transport http.RoundTripper, s *stats, logger *log.Log
 		ErrorLog:      log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			logger.Printf("upstream transport failed (%T)", err)
-			http.Error(w, "upstream transport failed", 502)
+			status, code := transportFailure(err)
+			reject(w, status, code)
 		},
 		ModifyResponse: func(r *http.Response) error {
 			logger.Printf("upstream %s %s -> %d", r.Request.Method, r.Request.URL.Path, r.StatusCode)
 			if r.StatusCode >= 300 && r.StatusCode < 400 {
-				return fmt.Errorf("unexpected redirect")
+				return errors.New("upstream_redirect")
 			}
 			if r.Request.URL.Path == prefix+"/responses" {
 				if r.StatusCode == 101 {
@@ -62,28 +83,88 @@ func handler(host string, transport http.RoundTripper, s *stats, logger *log.Log
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 		if r.Host != host || r.URL.IsAbs() || r.Header.Get("Origin") != "" || r.URL.RawPath != "" {
-			http.Error(w, "local clients only", 403)
+			reject(w, http.StatusForbidden, "local_only")
 			return
 		}
 		valid := (r.URL.Path == prefix+"/models" && r.Method == "GET" && !ws) ||
 			(r.URL.Path == prefix+"/responses" && ((r.Method == "POST" && !ws) || (r.Method == "GET" && ws)))
 		if !valid || (!ws && r.Header.Get("Upgrade") != "") {
-			http.NotFound(w, r)
+			reject(w, http.StatusNotFound, "not_found")
 			return
 		}
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-			http.Error(w, "sign in with Codex", 401)
+			reject(w, http.StatusUnauthorized, "login_required")
 			return
 		}
 		logger.Printf("relay %s %s websocket=%t", r.Method, r.URL.Path, ws)
-		proxy.ServeHTTP(w, r)
+		// A response can keep sending headers or tiny frames indefinitely.
+		// Bound the whole exchange, including an upgraded WebSocket.
+		limit := 30 * time.Minute
+		if r.URL.Path == prefix+"/models" {
+			limit = 30 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), limit)
+		defer cancel()
+		proxy.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
+// Ask the active CLI for the account kind without requesting credentials.
+func chatGPTAccount(parent context.Context) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "codex", "app-server")
+	cmd.WaitDelay = 2 * time.Second
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	defer func() { in.Close(); cancel(); _ = cmd.Wait() }()
+	if _, err = io.WriteString(in, `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"modelport","version":"1"}}}`+"\n"); err != nil {
+		return err
+	}
+	reader := json.NewDecoder(io.LimitReader(out, 1<<20))
+	for {
+		var reply struct {
+			ID     int
+			Result struct{ Account struct{ Type string } }
+			Error  json.RawMessage
+		}
+		if err = reader.Decode(&reply); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.New("account_unavailable")
+		}
+		if len(reply.Error) > 0 {
+			return errors.New("account_unavailable")
+		}
+		switch reply.ID {
+		case 1:
+			if _, err = io.WriteString(in, `{"method":"initialized","params":{}}
+{"id":2,"method":"account/read","params":{"refreshToken":false}}
+`); err != nil {
+				return err
+			}
+		case 2:
+			if reply.Result.Account.Type != "chatgpt" {
+				return errors.New("chatgpt_login_required")
+			}
+			return nil
+		}
+	}
+}
+
 func probe(ctx context.Context, base string, s *stats, httpOnly bool) error {
-	status, err := exec.CommandContext(ctx, "codex", "login", "status").CombinedOutput()
-	if err != nil || !bytes.Contains(status, []byte("Logged in using ChatGPT")) {
-		return fmt.Errorf("expected codex login via ChatGPT")
+	if err := chatGPTAccount(ctx); err != nil {
+		return fmt.Errorf("probe_account: %w", err)
 	}
 	dir, err := os.MkdirTemp("", "modelport-relay-")
 	if err != nil {
@@ -118,9 +199,9 @@ func probe(ctx context.Context, base string, s *stats, httpOnly bool) error {
 		}
 		cmd.Env = append(cmd.Env, v)
 	}
-	var out, diagnostic bytes.Buffer
+	var out bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = &diagnostic
+	cmd.Stderr = io.Discard
 	err = cmd.Run()
 	var reply string
 	var completed bool
@@ -142,13 +223,13 @@ func probe(ctx context.Context, base string, s *stats, httpOnly bool) error {
 	ws, sse := s.upgraded.Load(), s.posted.Load()
 	fmt.Printf("websocket_101=%d post_200=%d turn_completed=%t exact_reply=%t\n", ws, sse, completed, reply == expect)
 	if err != nil || !completed || reply != expect || ws+sse == 0 || (httpOnly && sse == 0) {
-		output := bytes.ToLower(append(out.Bytes(), diagnostic.Bytes()...))
-		for _, kind := range []string{"unsupported", "unauthorized", "401", "403", "429", "timed out", "failed to connect", "disconnected", "certificate", "not available", "config", "authentication", "not supported"} {
-			if bytes.Contains(output, []byte(kind)) {
-				fmt.Printf("diagnostic keyword: %s\n", kind)
-			}
+		if ctx.Err() != nil {
+			return fmt.Errorf("probe_incomplete: %w", ctx.Err())
 		}
-		return fmt.Errorf("probe failed (CLI: %v)", err)
+		if err != nil {
+			return fmt.Errorf("cli_failed: %w", err)
+		}
+		return errors.New("probe_incomplete")
 	}
 	fmt.Printf("PASS %s\n", expect)
 	return nil
@@ -160,10 +241,10 @@ func run() error {
 	port := flag.Int("port", 0, "loopback port, default auto")
 	flag.Parse()
 	if *serve && *httpOnly {
-		return fmt.Errorf("use -sse only for one-shot probes")
+		return errors.New("invalid_probe_mode")
 	}
 	if *port < 0 || *port > 65535 {
-		return fmt.Errorf("bad port")
+		return errors.New("invalid_port")
 	}
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
@@ -178,10 +259,10 @@ func run() error {
 	tr.ResponseHeaderTimeout = 90 * time.Second
 	defer tr.CloseIdleConnections()
 	s := new(stats)
-	server := &http.Server{Handler: handler(host, tr, s, log.Default()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 90 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
-	defer server.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	server := &http.Server{BaseContext: func(net.Listener) context.Context { return ctx }, Handler: handler(host, tr, s, log.Default()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 90 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
+	defer server.Close()
 	errs := make(chan error, 1)
 	go func() { errs <- server.Serve(listener) }()
 	fmt.Println("local relay:", base)

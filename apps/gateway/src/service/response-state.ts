@@ -7,7 +7,6 @@ type History = {
     readonly key: { readonly id: string; readonly source: string; readonly automatic?: boolean };
     readonly model: string;
     readonly items: readonly InputItem[];
-    readonly bytes: number;
     readonly expires: number;
 };
 
@@ -15,8 +14,8 @@ type History = {
 
 const limit = 8 * 1024 * 1024;
 export function responseState({ ttl = 15 * 60_000, maxBytes = 32 * 1024 * 1024, maxEntries = 64 } = {}) {
-    const entries = new Map<string, History & { readonly timer: NodeJS.Timeout }>();
-    let used = 0;
+    const entries = new Map<string, History & { readonly bytes: number; readonly timer: NodeJS.Timeout }>();
+    const used = () => Array.from(entries.values()).reduce((total, item) => total + item.bytes, 0);
     function drop(id: string) {
         const entry = entries.get(id);
         if (!entry) {
@@ -24,7 +23,6 @@ export function responseState({ ttl = 15 * 60_000, maxBytes = 32 * 1024 * 1024, 
         }
         clearTimeout(entry.timer);
         entries.delete(id);
-        used -= entry.bytes;
     }
     return {
         resume(b: Draft<Body>, owner: string) {
@@ -66,7 +64,7 @@ export function responseState({ ttl = 15 * 60_000, maxBytes = 32 * 1024 * 1024, 
             let ownBytes = mine.reduce((sum, [, v]) => sum + v.bytes, 0);
             // An account may rotate its own history, never evict someone else's.
             while (
-                used + bytes > maxBytes ||
+                used() + bytes > maxBytes ||
                 entries.size >= maxEntries ||
                 ownBytes + bytes > 16 * 1024 * 1024 ||
                 mine.length >= 16
@@ -82,21 +80,27 @@ export function responseState({ ttl = 15 * 60_000, maxBytes = 32 * 1024 * 1024, 
             const timer = setTimeout(() => drop(id), ttl);
             timer.unref();
             entries.set(id, { owner, key, model: b.model, items, bytes, expires: Date.now() + ttl, timer });
-            used += bytes;
         },
         exportState(): [string, History][] {
-            return [...entries].map(([id, { timer, ...value }]) => [id, value]);
+            return [...entries].map(([id, { timer, bytes, ...value }]) => [id, value]);
         },
         restore(saved: [string, History][]) {
             for (const [id, value] of saved) {
                 const ms = value.expires - Date.now();
-                if (ms <= 0 || ms > ttl || entries.size >= maxEntries || used + value.bytes > maxBytes) {
+                const bytes = Buffer.byteLength(JSON.stringify(value.items));
+                if (
+                    ms <= 0 ||
+                    ms > ttl ||
+                    entries.has(id) ||
+                    entries.size >= maxEntries ||
+                    bytes > limit ||
+                    used() + bytes > maxBytes
+                ) {
                     continue;
                 }
                 const timer = setTimeout(() => drop(id), ms);
                 timer.unref();
-                entries.set(id, { ...value, timer });
-                used += value.bytes;
+                entries.set(id, { ...value, bytes, timer });
             }
         },
         clear() {

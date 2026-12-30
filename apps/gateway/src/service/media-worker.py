@@ -13,9 +13,15 @@ MAX_SECONDS = 120
 MAX_FRAMES = 12
 
 
+class MediaFailure(Exception):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
 def require(ok, code="invalid_media"):
     if not ok:
-        raise ValueError(code)
+        raise MediaFailure(code)
 
 
 def decode(blob, kind):
@@ -146,7 +152,7 @@ def decode(blob, kind):
                 local_files_only=True,
             )
         except Exception as exc:
-            raise ValueError("transcriber_unavailable") from exc
+            raise MediaFailure("transcriber_unavailable") from exc
         wave = np.frombuffer(samples, dtype="<i2").astype(np.float32) / 32768
         if np.max(np.abs(wave)) > 0.002:
             chunks, _ = model.transcribe(
@@ -170,11 +176,7 @@ def decode(blob, kind):
 
 try:
     print(json.dumps(decode(sys.stdin.buffer.read(25 * 1024 * 1024 + 1), sys.argv[1])))
-except Exception as exc:  # noqa: BLE001 - expose only allowlisted decoder errors over IPC
-    allowed = {
-        "media_too_long",
-        "media_too_large",
-        "media_duration_required",
-        "transcriber_unavailable",
-    }
-    print(json.dumps({"error": str(exc) if str(exc) in allowed else "invalid_media"}))
+except MediaFailure as exc:
+    print(json.dumps({"error": exc.code}))
+except Exception:  # noqa: BLE001 - decoder diagnostics must stay inside the worker
+    print(json.dumps({"error": "invalid_media"}))
