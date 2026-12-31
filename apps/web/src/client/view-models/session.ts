@@ -40,7 +40,7 @@ export function createSession() {
         }
     }
     let channel: BroadcastChannel | undefined;
-    function clear() {
+    function clear(reason: "session" | "unload" = "session") {
         pending?.abort();
         const { command } = get();
         if (command.kind === "running") {
@@ -48,7 +48,7 @@ export function createSession() {
         }
         const { screen } = get();
         if ("workspace" in screen) {
-            screen.workspace.stop();
+            screen.workspace.stop(reason);
         }
     }
     function end(message: string) {
@@ -159,6 +159,7 @@ export function createSession() {
             if (event.data === "session-ended") {
                 end(zh.sessionEnded);
             } else if (event.data === "login" || event.data === "logout") {
+                clear();
                 reload();
             }
         };
@@ -178,7 +179,7 @@ export function createSession() {
         window.addEventListener("focus", focus);
         void current();
         return () => {
-            clear();
+            clear("unload");
             channel?.close();
             window.removeEventListener("session-ended", expired);
             window.removeEventListener("pageshow", resume);

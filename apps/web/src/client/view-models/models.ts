@@ -122,11 +122,13 @@ export function createModels(name: string) {
                 }
             });
         },
-        stop() {
+        stop(reason: "session" | "unload") {
             current?.abort();
             lifetime.abort();
-            pending = [];
-            drafts.write(pending);
+            // 刷新时保留尚未确认的选择，结束登录会话时才丢弃。
+            if (reason === "session") {
+                drafts.write([]);
+            }
         },
     };
 }
