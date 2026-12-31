@@ -17,10 +17,11 @@ on:
 permissions:
   contents: read
 
-# Serialize the full production run, including scope selection and both health checks.
+# Supersede the entire PR run together. Keep production serialized through both health checks.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'production' || github.run_id }}
-  queue: max
+  group: ${{ github.ref == 'refs/heads/main' && 'production' || github.event_name == 'pull_request' && github.ref || github.run_id }}
+  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   security:
@@ -30,9 +31,6 @@ jobs:
     permissions:
       contents: read
       deployments: read
-    concurrency:
-      group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       fly: ${{ steps.scope.outputs.fly }}
       worker: ${{ steps.scope.outputs.worker }}
