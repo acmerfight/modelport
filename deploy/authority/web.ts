@@ -26,6 +26,7 @@ if (!data.success || !data.result?.[0]?.success || !Array.isArray(rows)) {
     throw new Error("Invalid D1 binding audit");
 }
 const digest = createHash("sha256");
+const disabled = [];
 for (const row of rows) {
     if (
         !/^m-[1-9][0-9]*$/.test(row.name) ||
@@ -34,8 +35,12 @@ for (const row of rows) {
     ) {
         throw new Error("Resolve pending membership operations before changing authority");
     }
-    digest.update([row.name, row.digest, Number(row.access === "disabled")].join(":") + "\n");
+    const binding = [row.name, row.digest, Number(row.access === "disabled")].join(":");
+    digest.update(binding + "\n");
+    if (row.access === "disabled") {
+        disabled.push(createHash("sha256").update(binding).digest("hex"));
+    }
 }
-const active = rows.filter((row) => row.access === "active").length;
-console.log("Web bindings:", active, "active,", rows.length - active, "disabled");
+console.log("Web bindings:", rows.length - disabled.length, "active,", disabled.length, "disabled");
 appendFileSync(env.GITHUB_OUTPUT, "bindings=" + digest.digest("hex") + "\n");
+appendFileSync(env.GITHUB_OUTPUT, "disabled=" + disabled.join(",") + "\n");

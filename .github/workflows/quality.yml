@@ -166,6 +166,7 @@ jobs:
       deployment: false
     outputs:
       bindings: ${{ steps.audit.outputs.bindings }}
+      disabled: ${{ steps.audit.outputs.disabled }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,6 +217,7 @@ jobs:
           MODELPORT_URL: ${{ vars.MODELPORT_URL }}
           CUTOVER: ${{ needs.gateway.outputs.cutover }}
           EXPECTED_BINDINGS: ${{ needs.verify-memberships.outputs.bindings }}
+          DISABLED_BINDINGS: ${{ needs.verify-memberships.outputs.disabled }}
           MODELPORT_MANAGEMENT_KEY: ${{ secrets.MODELPORT_MANAGEMENT_KEY }}
         run: |
           set -euo pipefail

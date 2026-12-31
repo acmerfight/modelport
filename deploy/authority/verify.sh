@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${FLY_APP:?}" "${EXPECTED_BINDINGS:?}" "${RUNNER_TEMP:?}"
-# Send only the read-only audit program. Credentials and individual rows stay on the machine.
+# Each optional marker commits to a disabled Web binding without disclosing the member ID or Web digest.
+disabled=${DISABLED_BINDINGS:-}
+[[ -z $disabled || $disabled =~ ^[a-f0-9]{64}(,[a-f0-9]{64})*$ ]]
 audit=$(flyctl ssh console --quiet -a "$FLY_APP" --user node \
-    --command '/usr/local/bin/node --input-type=module -' < deploy/authority/ledger.ts)
+    --command "/usr/local/bin/node --input-type=module - $disabled" < deploy/authority/ledger.ts)
 read -r marker bindings credentials extra <<< "$(tr -d '\r' <<< "$audit" | grep '^AUTHORITY ')"
 [[ $marker == AUTHORITY && $bindings =~ ^[a-f0-9]{64}$ && $credentials =~ ^[a-f0-9]{64}$ && -z $extra ]] || {
     echo "Invalid ledger audit response"
