@@ -9,7 +9,6 @@ import type { GatewayOptions } from "./http/types.ts";
 import { currentAccount, post } from "./provider/direct.ts";
 import { dshPatch, loadModels } from "./provider/models.ts";
 import { toolClient } from "./provider/tool-client.ts";
-import { webAccess } from "./provider/web-access.ts";
 import { openMonthly } from "./service/monthly.ts";
 import { requestJournal } from "./storage/diagnostics.ts";
 import { restartState } from "./storage/restart-state.ts";
@@ -72,12 +71,10 @@ function readCredential(path: URL, pattern: RegExp) {
 
 export async function startGateway(
     options: GatewayOptions & {
-        readonly webOrigin?: string | undefined;
         readonly checkpointPath?: string | undefined;
         readonly oauth?: ReturnType<typeof modelPortAuth> | undefined;
     },
 ) {
-    const web = webAccess(options.webOrigin, options.managementKey);
     const { token, expectedAccount, checkpointPath, send = post } = options;
     if (!token || token.length < 32) {
         throw new GatewayError("weak_gateway_token", "Expected a strong gateway token");
@@ -104,8 +101,6 @@ export async function startGateway(
         return serveGateway({
             ...options,
             toolClient,
-            checkAccess: web?.checkAccess,
-            saveImage: web?.saveImage,
             ...auth,
             checkpoint,
             authMode: options.oauth.mode,
@@ -116,8 +111,6 @@ export async function startGateway(
     return serveGateway({
         ...options,
         toolClient,
-        checkAccess: web?.checkAccess,
-        saveImage: web?.saveImage,
         models,
         send,
         checkpoint,
@@ -160,7 +153,6 @@ if (import.meta.main) {
         port: portNumber,
         publicOrigin: process.env["MODELPORT_PUBLIC_ORIGIN"],
         managementKey: managementKey(),
-        webOrigin: process.env["MODELPORT_WEB_ORIGIN"] ?? "http://127.0.0.1:8787",
         oauth,
         checkpointPath:
             process.env["LOCAL_RESTART_STATE"] === "1"

@@ -1,4 +1,3 @@
-import { imageReceiptPath, memberAccessPath } from "@modelport/contracts";
 import { Fault, fault } from "../domain/error.ts";
 import type { chatService } from "../service/chat.ts";
 
@@ -46,14 +45,6 @@ async function route(r: Request, api: Service) {
     signal.throwIfAborted();
     const noContent = () => new Response(null, { status: 204 });
     const origin = r.headers.get("Origin");
-    if (url.pathname === imageReceiptPath && post && origin === null) {
-        await api.saveImage(r.headers.get("Authorization"), await body(r, 4000000));
-        return noContent();
-    }
-    if (url.pathname === memberAccessPath && post && origin === null) {
-        await api.checkAccess(r.headers.get("Authorization"), await body(r, 256));
-        return noContent();
-    }
     if ((origin && origin !== url.origin) || (!get && (origin !== url.origin || r.headers.get("X-Chat") !== "1"))) {
         throw new Fault(403, "forbidden");
     }
@@ -131,7 +122,7 @@ async function route(r: Request, api: Service) {
     }
     if (path === "/chats") {
         if (get) {
-            return Response.json(await api.threads(a));
+            return Response.json(await api.threads(a, signal));
         }
         if (post) {
             const generation = await api.send(a, await body(r, 5500000), signal, r.headers.get("X-Request-ID"));

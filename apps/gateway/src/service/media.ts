@@ -293,7 +293,7 @@ export function mediaStore({ decode = decodeMedia, now = Date.now, ttl = 15 * 60
         style: string,
         user: string,
         signal: AbortSignal,
-        allow: () => Promise<void>,
+        allow: () => void,
         record: Draft<{
             readonly media?: { readonly files: number; readonly frames: number; readonly segments: number };
         }>,
@@ -305,7 +305,7 @@ export function mediaStore({ decode = decodeMedia, now = Date.now, ttl = 15 * 60
                 bad("too_many_media", 413);
             }
             if (count === 1) {
-                await allow();
+                allow();
             }
             const result = await convert(user, source, signal);
             total += Buffer.byteLength(JSON.stringify(result));

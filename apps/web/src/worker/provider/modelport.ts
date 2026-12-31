@@ -1,8 +1,9 @@
-import { cancelDrawingPath, imageAttemptHeader, managementPath } from "@modelport/contracts";
+import { drawingPath, drawingResponseLimit, imageAttemptHeader, managementPath } from "@modelport/contracts";
 import { z } from "zod";
 import { effort, grant, hostedTool, modelDetails, models, usage } from "../../shared/contracts/api.ts";
 import type { Provider } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
+import { finalOutput } from "../domain/output.ts";
 import { responses } from "./responses.ts";
 export function modelPort(base: string, request: (r: Request) => Promise<Response>, managementKey?: string): Provider {
     const url = new URL(base);
@@ -15,6 +16,17 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
         !/^\/v1\/?$/.test(url.pathname)
     ) {
         throw new Fault(503, "configuration");
+    }
+    function drawingRequest(key: string, attempt: string, method: "GET" | "DELETE", signal: AbortSignal) {
+        return request(
+            new Request(url.origin + drawingPath, {
+                method,
+                headers: { Authorization: "Bearer " + key, [imageAttemptHeader]: attempt },
+                signal,
+                redirect: "manual",
+                cache: "no-store",
+            }),
+        );
     }
     async function call(
         key: string,
@@ -217,15 +229,44 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 return [];
             }
         },
+        async drawing(key, attempt, signal) {
+            const response = await drawingRequest(key, attempt, "GET", signal);
+            if (response.status === 404) {
+                await response.body?.cancel();
+                return null;
+            }
+            if (!response.ok || !response.body) {
+                await response.body?.cancel();
+                throw new Fault(502, "upstream");
+            }
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder("utf-8", { fatal: true });
+            let raw = "",
+                size = 0;
+            try {
+                for (;;) {
+                    signal.throwIfAborted();
+                    const { done, value } = await reader.read();
+                    if (done) {
+                        break;
+                    }
+                    size += value.byteLength;
+                    if (size > drawingResponseLimit) {
+                        throw new Fault(502, "invalid_image");
+                    }
+                    raw += decoder.decode(value, { stream: true });
+                }
+            } finally {
+                await reader.cancel().catch(() => undefined);
+            }
+            const saved = finalOutput(JSON.parse(raw + decoder.decode()), "image", true, true);
+            if (saved.text.length > 200000) {
+                throw new Fault(502, "incomplete");
+            }
+            return saved;
+        },
         async stopDrawing(key, attempt, signal) {
-            const res = await request(
-                new Request(url.origin + cancelDrawingPath, {
-                    method: "DELETE",
-                    headers: { Authorization: "Bearer " + key, [imageAttemptHeader]: attempt },
-                    signal,
-                    redirect: "manual",
-                }),
-            );
+            const res = await drawingRequest(key, attempt, "DELETE", signal);
             await res.body?.cancel();
         },
         async send(key, model, files, turns, question, signal, options) {

@@ -33,7 +33,7 @@ export type Result = { readonly sources: readonly Source[]; readonly jpeg?: stri
 export type Progress = Extract<EventData, { readonly type: "text" | "status" }>;
 export type Store = {
     readonly limit: (scope: string, max: number) => Promise<boolean>;
-    readonly allowsAccess: (name: string, digest: string) => Promise<boolean>;
+
     readonly login: (email: string) => Promise<Login | null>;
     readonly replacePassword: (user: Login, password: string, actor: Actor) => Promise<boolean>;
     readonly open: (login: Login, token: string, stamp: string) => Promise<boolean>;
@@ -69,6 +69,17 @@ export type Store = {
     readonly turns: (actor: Actor, id: string) => Promise<readonly Turn[]>;
     readonly remove: (actor: Actor, id: string, revision?: number) => Promise<"deleted" | "changed" | "missing">;
     readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
+    readonly drawings: (
+        at: number,
+        owner?: string,
+    ) => Promise<
+        readonly {
+            readonly owner: string;
+            readonly cipher: string;
+            readonly digest: string;
+            readonly attempt: string;
+        }[]
+    >;
     readonly saveImage: (
         owner: string,
         digest: string,
@@ -105,6 +116,11 @@ export type Provider = {
     readonly usage: (key: string, signal: AbortSignal) => Promise<Usage>;
     readonly models: (key: string, signal: AbortSignal) => Promise<readonly string[]>;
     readonly capabilities: (key: string, signal: AbortSignal) => Promise<readonly ModelDetails[]>;
+    readonly drawing: (
+        key: string,
+        attempt: string,
+        signal: AbortSignal,
+    ) => Promise<{ readonly text: string; readonly result: Result } | null>;
     readonly stopDrawing: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
     readonly send: (
         key: string,
@@ -123,4 +139,4 @@ export type Provider = {
         },
     ) => Promise<AsyncGenerator<Progress, Result>>;
 };
-export type Settings = { readonly admin: string; readonly secret: string; readonly management?: string | undefined };
+export type Settings = { readonly admin: string; readonly secret: string };

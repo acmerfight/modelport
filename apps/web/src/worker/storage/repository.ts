@@ -56,13 +56,6 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             ).first();
             return z.object({ count: z.number() }).parse(result).count <= max;
         },
-        async allowsAccess(name, digest) {
-            return !!(await stmt(
-                "SELECT 1 FROM members WHERE name=? AND digest=? AND access='active'",
-                name,
-                digest,
-            ).first());
-        },
         async login(name) {
             return login
                 .nullable()
@@ -384,6 +377,21 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 ),
             );
         },
+        async drawings(at, owner) {
+            const data = await stmt(
+                `SELECT c.owner,c.attempt,m.digest,m.cipher
+                 FROM generation_claims c JOIN members m ON m.name=c.owner JOIN sessions s ON s.token=c.session AND s.name=c.owner
+                 WHERE c.image_model IS NOT NULL AND m.access='active' AND m.version=s.version AND s.expires>? AND c.started>?
+                 AND (?='' OR c.owner=?) ORDER BY c.started LIMIT 8`,
+                at,
+                at - claimMs,
+                owner ?? "",
+                owner ?? "",
+            ).all();
+            return z
+                .array(z.object({ owner: z.string(), attempt: z.uuid(), digest: z.string(), cipher: z.string() }))
+                .parse(data.results);
+        },
         async saveImage(owner, binding, attempt, answer, result) {
             if (!result.jpeg) {
                 return false;
@@ -415,7 +423,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             if (written?.meta.changes === 1) {
                 return true;
             }
-            // 确认丢失时只承认同一成员的同一张已保存图片。
+            // 并发恢复与正常流提交可能同时完成。
             return (
                 (await stmt(
                     `SELECT 1 FROM turns t JOIN members m ON t.owner=m.name WHERE t.owner=? AND t.attempt=? AND t.jpeg=? AND m.digest=? AND m.access='active'`,
@@ -486,7 +494,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     a.token,
                 ),
             ]);
-            return written?.meta.changes === 1;
+            return written?.meta.changes === 1 || (!!result.jpeg && (await saved(a, t.unique)));
         },
         async cancel(a, id, revision, requestId) {
             const deleted = await stmt(

@@ -6,7 +6,7 @@ import { localRequire } from "../src/config/dependencies.ts";
 import { failure } from "../src/domain/streaming.ts";
 import { newToken, startGateway } from "../src/main.ts";
 import { openMonthly } from "../src/service/monthly.ts";
-import { accessPeer } from "./support/access.ts";
+
 import { scenario, type TestContext } from "./support/scenario.ts";
 
 const model = "gpt-6.2-sol";
@@ -26,7 +26,7 @@ const attachmentTurn = {
 } as const;
 const usage = { input_tokens: 100, input_tokens_details: { cached_tokens: 0 }, output_tokens: 10, total_tokens: 110 };
 
-async function setup(t: TestContext, web?: Awaited<ReturnType<typeof accessPeer>>["options"]) {
+async function setup(t: TestContext) {
     const db = await openMonthly(":memory:");
     const member = db.issue("trial", "trial@example.test", { models: [model], defaultModel: model, days: 1 });
     const waiting = Promise.withResolvers<void>();
@@ -35,7 +35,6 @@ async function setup(t: TestContext, web?: Awaited<ReturnType<typeof accessPeer>
     const cancelled = Promise.withResolvers<void>();
     const owner = newToken();
     const gw = await startGateway({
-        ...web,
         sockets: true,
         models: [{ id: model, lite: true, input: ["text", "image"] }],
         monthly: db,
@@ -174,6 +173,7 @@ scenario(
     "Given a personal key, When a remote agent searches, draws and edits, Then results share the existing allowance and only that key can reuse a recent image",
     async (t, clock) => {
         const { url, key, db, usage } = await setup(t);
+        db.manage({ action: "link", email: "trial@example.test", web: "sk-web-" + "5".repeat(64) });
         const client = await connect(t, url, key);
         const tools = await client.listTools();
         assert.deepEqual(tools.tools.map((tool) => tool.name).sort(), ["edit_image", "generate_image", "web_search"]);
@@ -311,8 +311,7 @@ scenario(
 scenario(
     "Given an image explicitly attached in Codex, When it is edited through MCP, Then the original bytes reach the edit and rotating the key disables the download",
     async (t) => {
-        const peer = await accessPeer(t);
-        const { url, key, db, usage, identity } = await setup(t, peer.options);
+        const { url, key, db, usage, identity } = await setup(t);
         const turn = await fetch(new URL("/v1/responses", url), {
             method: "POST",
             signal: t.signal,
@@ -331,11 +330,11 @@ scenario(
         const link = edited.content[2].text.match(/\((http:\/\/[^)]+)\)/)?.[1];
         assert.ok(link);
         db.manage({ action: "link", email: "trial@example.test", web: "sk-web-" + "3".repeat(64) });
-        peer.state.suspended.add(identity);
+        db.manage({ action: "disable", id: identity, web: "sk-web-" + "3".repeat(64), version: 1 });
         const blocked = await fetch(link, { signal: t.signal });
         await blocked.body?.cancel();
         assert.equal(blocked.status, 404);
-        peer.state.suspended.delete(identity);
+        db.manage({ action: "enable", id: identity, web: "sk-web-" + "3".repeat(64), version: 2 });
         db.rotate("trial");
         const denied = await fetch(link, { signal: t.signal });
         await denied.body?.cancel();

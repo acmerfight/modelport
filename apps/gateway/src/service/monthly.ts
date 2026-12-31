@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { MemberGrant } from "@modelport/contracts";
+import { drawingLifetimeMs, drawingResponseLimit } from "@modelport/contracts";
 import { memberError } from "../contracts/member-error.ts";
 import { isRecord } from "../contracts/wire.ts";
 import { defaultPerUser } from "../domain/concurrency.ts";
@@ -20,6 +21,15 @@ const directory = new URL("../../.local/", import.meta.url);
 export async function openMonthly(path: URL | string = new URL("monthly.sqlite", directory), now = Date.now) {
     const ledger = await openLedger(path);
     const { transaction, latest } = ledger;
+    ledger.pruneDrawings(now());
+    const cleanup = setInterval(() => {
+        try {
+            ledger.pruneDrawings(now());
+        } catch {
+            console.warn("drawing_cleanup_failed");
+        }
+    }, 60_000);
+    cleanup.unref();
     function member(name: string) {
         const m = name.includes("@") ? ledger.emailOwner(address(name)) : ledger.findMember(name);
         if (!m || m.revoked) {
@@ -188,7 +198,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                     return result(linked.id);
                 }
                 if (action === "link") {
-                    if (!current || current.revoked || ledger.webBinding(current.id)) {
+                    if (!current || current.revoked || ledger.hasBinding(current.id)) {
                         throw memberError("unknown_member");
                     }
                     ledger.attach(current.id, webHash);
@@ -228,8 +238,8 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                 return result(id, rotate(id));
             }
             if (action === "disable" || action === "enable") {
-                const version = input["version"] === undefined ? 0 : input["version"];
-                if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) {
+                const version = input["version"];
+                if (typeof version !== "number" || !Number.isSafeInteger(version) || version <= 0) {
                     throw memberError("invalid_limits");
                 }
                 if (!ledger.disable(id, action === "disable", version)) {
@@ -291,7 +301,14 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         revoke(name: string) {
             transaction(() => revoke(member(name)));
         },
-        webBinding: ledger.webBinding,
+        saveDrawing(request: string, memberId: number, attempt: string, output: readonly unknown[]) {
+            const payload = JSON.stringify({ status: "completed", output });
+            if (Buffer.byteLength(payload) > drawingResponseLimit) {
+                return false;
+            }
+            return ledger.saveDrawing(request, memberId, attempt, payload, now() + drawingLifetimeMs);
+        },
+        drawing: (memberId: number, attempt: string) => ledger.drawing(memberId, attempt, now()),
         resolveKey,
         imageGrant(key: string) {
             // The short-lived download grant retains only the digest. A key
@@ -359,6 +376,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             return ledger.refresh(request, now() + leaseMs, now());
         },
         close() {
+            clearInterval(cleanup);
             stopRetries();
             ledger.close();
         },

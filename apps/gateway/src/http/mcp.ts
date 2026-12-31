@@ -16,7 +16,7 @@ type Context = {
     readonly base: string;
     readonly key: string;
     readonly origin: string;
-    readonly active: (signal: AbortSignal) => Promise<boolean>;
+    readonly active: () => boolean;
     readonly stateOwner: string;
     readonly signal: AbortSignal;
     readonly policy: ReturnType<typeof readPolicy> | undefined;
@@ -56,7 +56,7 @@ export function remoteMcp(models: Models, client: ToolClient) {
                 work.throwIfAborted();
                 const result = await client(base, key, model)(action, work, requestId);
                 work.throwIfAborted();
-                if (!(await active(work))) {
+                if (!active()) {
                     return failed("access_denied");
                 }
                 if (action.type === "web_search") {

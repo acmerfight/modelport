@@ -1,24 +1,10 @@
-import { accessScope } from "@modelport/contracts";
-import { z } from "zod";
 import { credentials, passwordChange } from "../../shared/contracts/api.ts";
 import type { Actor, Settings, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
 import { type Access, parse, role } from "./access.ts";
-import { digest, hashPassword, token, verify, verifyProof } from "./secrets.ts";
+import { digest, hashPassword, token, verify } from "./secrets.ts";
 export function sessions(store: Store, config: Settings, { limit, stamp }: Access) {
     return {
-        async checkAccess(header: string | null, body: unknown) {
-            const { id, digest } = parse(
-                z.strictObject({ id: z.int().positive(), digest: z.base64().length(44) }),
-                body,
-            );
-            if (!(await verifyProof(config.management, header, accessScope(id, digest)))) {
-                throw new Fault(401, "forbidden");
-            }
-            if (!(await store.allowsAccess("m-" + id, digest))) {
-                throw new Fault(403, "forbidden");
-            }
-        },
         async login(body: unknown, ip: string) {
             const data = parse(credentials, body);
             await limit("login:" + ip, 20);

@@ -1,13 +1,19 @@
 export const managementPath = "/v1/management/members";
-export const memberAccessPath = "/api/internal/member-access";
-export const imageReceiptPath = "/api/internal/image";
-export const cancelDrawingPath = "/v1/internal/drawing";
+export const drawingPath = "/v1/internal/drawing";
 export const imageAttemptHeader = "x-modelport-image-attempt";
-export function imageScope(body: string) {
-    return "modelport:image:v1\n" + body;
-}
-export function accessScope(id: number, digest: string) {
-    return "modelport:member-access:v1\n" + id + "\n" + digest;
+export const drawingLifetimeMs = 15 * 60_000;
+export const drawingResponseLimit = 4_000_000;
+// The owner's history has room for one JPEG of at most 1,200,000 base64 characters.
+export function drawingJpeg(value: unknown): value is string {
+    if (typeof value !== "string" || value.length > 1_200_000 || !value.startsWith("/9j/")) {
+        return false;
+    }
+    try {
+        const bytes = atob(value);
+        return bytes.endsWith("\xff\xd9") && btoa(bytes) === value;
+    } catch {
+        return false;
+    }
 }
 export type MemberCommand = { readonly web: string } & (
     | {

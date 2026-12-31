@@ -3,7 +3,7 @@ import { scenario } from "@modelport/testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderAnswer } from "../src/client/components/answer.ts";
 import { history } from "../src/shared/contracts/api.ts";
-import { first, second, setup } from "./support/chat.ts";
+import { first, second, setup, signIn } from "./support/chat.ts";
 
 scenario(
     "Given two members, When searching two cities on one site and drawing, Then only the owner can revisit distinct city links and the private image until deletion",
@@ -119,7 +119,7 @@ scenario(
 );
 
 scenario(
-    "Given a drawing in flight, When the browser disconnects and the gateway delivers twice, Then only its owner can recover one saved image without resending",
+    "Given a drawing in flight, When the browser disconnects and the Worker retrieves the result, Then only its owner can recover one saved image without resending",
     async (t) => {
         const { call, admin, create, peer } = setup(t);
         const root = await admin();
@@ -133,9 +133,9 @@ scenario(
         assert.match(await (await call(alice, "/chats")).text(), /"pending":true/);
         assert.deepEqual(await (await call(bob, "/chats")).json(), []);
         assert.equal((await call(alice, "/chats", data)).status, 409);
-        assert.equal(await peer.deliver(true), 401);
-        assert.equal(await peer.deliver(), 204);
-        assert.equal(await peer.deliver(), 204);
+        peer.ready = true;
+        await Promise.all([call(alice, "/chats"), call(alice, "/chats")]);
+        assert.deepEqual(await (await call(bob, "/chats")).json(), []);
         const saved = history.parse(await (await call(alice, "/chats/" + id)).json());
         assert.equal(saved.length, 1);
         const image = saved[0]?.image;
@@ -145,7 +145,7 @@ scenario(
         assert.equal((await call(alice, "/chats", data)).status, 409);
         assert.equal(peer.used(first), 1);
         assert.equal((await call(alice, "/chats/" + id, undefined, {}, "DELETE")).status, 204);
-        assert.equal(await peer.deliver(), 403);
+        assert.equal((await call(alice, "/chats")).status, 200);
         assert.equal((await call(alice, "/images/" + image)).status, 404);
     },
 );
@@ -164,7 +164,35 @@ scenario(
         );
         await stream.body?.cancel();
         assert.equal((await call(a, "/chats/cancel", { id, revision: 0, request_id })).status, 204);
-        assert.equal(await peer.deliver(), 403);
+        peer.ready = true;
+        assert.equal((await call(a, "/chats")).status, 200);
         assert.deepEqual(await (await call(a, "/chats")).json(), []);
+    },
+);
+
+scenario(
+    "Given an interrupted drawing, When scheduled recovery runs without a browser, Then only a live session can commit the original image",
+    async (t) => {
+        const { call, admin, create, peer, recover } = setup(t);
+        const owner = await admin();
+        const alice = await create(owner, "alice", first);
+        const bob = await create(owner, "bob", second);
+        const id = crypto.randomUUID();
+        for (const user of [alice, bob]) {
+            const stream = await call(user, "/chats", { id, revision: 0, text: "draw", mode: "image" });
+            await stream.body?.cancel();
+        }
+        assert.equal((await call(owner, "/members/" + bob.name, { active: false })).status, 204);
+        peer.ready = true;
+        await recover();
+        await recover();
+        const rows = history.parse(await (await call(alice, "/chats/" + id)).json());
+        assert.equal(rows.length, 1);
+        assert.ok(rows[0]?.image);
+        assert.equal(peer.used(first), 1);
+        assert.equal((await call(bob, "/chats/" + id)).status, 401);
+        assert.equal((await call(owner, "/members/" + bob.name, { active: true })).status, 204);
+        const fresh = await signIn(call, "bob", bob.password);
+        assert.equal((await call(fresh, "/chats/" + id)).status, 404);
     },
 );

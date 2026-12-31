@@ -1,3 +1,4 @@
+import { drawingJpeg } from "@modelport/contracts";
 import { z } from "zod";
 import { citation, type Mode, type Source } from "../../shared/contracts/api.ts";
 import { sourceIdentity } from "../../shared/source.ts";
@@ -38,15 +39,7 @@ export function finalOutput(raw: unknown, mode: Mode, search: boolean, image: bo
     const searched = response.output.some((t) => t.type === "web_search_call" && t.status === "completed");
     for (const item of response.output) {
         if (item.type === "image_generation_call" && item.status === "completed") {
-            if (
-                !image ||
-                jpeg ||
-                typeof item.result !== "string" ||
-                item.result.length > 1200000 ||
-                !item.result.startsWith("/9j/") ||
-                !z.base64().safeParse(item.result).success ||
-                !atob(item.result).endsWith("\xff\xd9")
-            ) {
+            if (!image || jpeg || !drawingJpeg(item.result)) {
                 throw new Fault(502, "invalid_image");
             }
             jpeg = item.result;
