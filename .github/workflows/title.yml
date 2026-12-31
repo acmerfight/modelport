@@ -1,0 +1,23 @@
+name: Pull request title
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+  merge_group:
+
+permissions: {}
+
+jobs:
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    steps:
+      - name: Require an English Conventional Commits title
+        shell: bash
+        env:
+          LC_ALL: C
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9_./*-]+\))?!?: [A-Za-z][ -~]*$'
+          [[ "$PR_TITLE" =~ $pattern ]]
