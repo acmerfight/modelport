@@ -106,8 +106,3 @@ export function citationText(removed?: (start: number, end: number) => void) {
     }
     return { write, finish };
 }
-
-export function cleanAnswer(raw: string) {
-    const scanner = citationText();
-    return scanner.write(raw) + scanner.finish();
-}

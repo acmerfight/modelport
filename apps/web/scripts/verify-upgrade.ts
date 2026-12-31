@@ -45,6 +45,24 @@ try {
     );
     assert.equal(db.prepare("SELECT count(*) AS n FROM pending_citation_cleanup").get()?.["n"], 1);
     assert.equal(db.prepare("SELECT count(*) AS n FROM turn_citations").get()?.["n"], 0);
+    const complete = "0014_complete_citations.sql";
+    db.exec("SAVEPOINT migration_guard");
+    assert.throws(() => apply(complete), { errcode: 275 });
+    db.exec("ROLLBACK TO migration_guard; RELEASE migration_guard");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM pending_citation_cleanup").get()?.["n"], 1);
+    db.exec(
+        "UPDATE turns SET answer='answer' WHERE attempt='turn'; DELETE FROM pending_citation_cleanup WHERE attempt='turn'",
+    );
+    apply(complete);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM turn_sources WHERE attempt='turn'").get()?.["n"], 1);
+    assert.equal(
+        db
+            .prepare(
+                "SELECT count(*) AS n FROM sqlite_schema WHERE name IN ('pending_citation_cleanup','citation_migration_guard')",
+            )
+            .get()?.["n"],
+        0,
+    );
     db.exec("COMMIT");
     assert.equal(
         db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],
@@ -82,7 +100,7 @@ try {
     );
     assert.equal(
         db.prepare("SELECT answer FROM turns JOIN sessions ON owner=name WHERE token='session'").get()?.["answer"],
-        "answer\ue200cite\ue202turn1view0\ue201",
+        "answer",
     );
     assert.throws(() => db.exec("UPDATE members SET access='active' WHERE name='m-4'"), { errcode: 275 });
     assert.throws(() => db.exec("UPDATE members SET access='disabling' WHERE name='m-1'"), { errcode: 275 });

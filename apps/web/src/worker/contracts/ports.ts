@@ -106,7 +106,6 @@ export type Store = {
         revision: number,
         requestId: string,
     ) => Promise<"committed" | "cancelled" | "absent" | { readonly attempt: string }>;
-    readonly cleanCitations: () => Promise<void>;
     readonly clean: () => Promise<void>;
 };
 export type Provider = {

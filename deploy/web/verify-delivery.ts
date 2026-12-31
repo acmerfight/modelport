@@ -243,11 +243,6 @@ export async function verifyDelivery(
         ensure(!(await drawing(edit.image)).equals(jpeg), "unchanged_image");
         ensure((await bill(4, 3, 1)) > points, "unexpected_total");
         console.log("Verified distinct Web edit, four settled requests, pending 0, reserved 0");
-        ensure(
-            !(await query("SELECT 1 AS name FROM pending_citation_cleanup LIMIT 1", [])).length,
-            "incomplete_migration",
-        );
-        console.log("Verified historical citation cleanup queue empty");
     } finally {
         try {
             if (existsSync(file)) {
