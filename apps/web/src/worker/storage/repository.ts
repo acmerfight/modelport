@@ -13,7 +13,6 @@ import {
 } from "../../shared/contracts/api.ts";
 import { conversationTitle } from "../../shared/locale/zh.ts";
 import type { Actor, Store } from "../contracts/ports.ts";
-import { cleanAnswer } from "../domain/citation-text.ts";
 
 type Value = string | number;
 type Statement = {
@@ -313,7 +312,6 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 data.results.map((item) => {
                     const row = z
                         .object({
-                            answer: z.string(),
                             attachments: z.string(),
                             links: z.string(),
                             anchors: z.string(),
@@ -326,7 +324,6 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     const cited = new Set(anchors.map((anchor) => anchor.source)).size;
                     return {
                         ...row,
-                        answer: cleanAnswer(row.answer),
                         image: row.image ?? undefined,
                         sources: cited ? links.slice(0, cited) : undefined,
                         references: links.length > cited ? links.slice(cited) : undefined,
@@ -563,41 +560,6 @@ export function repository<S extends Statement>(db: Database<S>): Store {
         },
         async release(t) {
             await stmt("DELETE FROM generation_claims WHERE attempt=?", t.unique).run();
-        },
-        async cleanCitations() {
-            const rows = await stmt(`SELECT t.attempt,t.answer FROM pending_citation_cleanup p
-                JOIN turns t ON t.attempt=p.attempt LIMIT 8`).all();
-            const batch = z.array(z.object({ attempt: z.string(), answer: z.string() })).parse(rows.results);
-            if (!batch.length) {
-                return;
-            }
-            // 旧记录只有正文需要修复，保留同一问答、图片和交付凭据。成功后才移出队列。
-            const updates = batch.flatMap((row) => {
-                const answer = cleanAnswer(row.answer);
-                return [
-                    ...(answer === row.answer
-                        ? []
-                        : [
-                              stmt(
-                                  `UPDATE turns SET answer=? WHERE attempt=? AND answer=?
-                     AND EXISTS(SELECT 1 FROM pending_citation_cleanup WHERE attempt=?)`,
-                                  answer,
-                                  row.attempt,
-                                  row.answer,
-                                  row.attempt,
-                              ),
-                          ]),
-                    stmt(
-                        `DELETE FROM pending_citation_cleanup WHERE attempt=?
-                        AND EXISTS(SELECT 1 FROM turns WHERE attempt=? AND answer=?)`,
-                        row.attempt,
-                        row.attempt,
-                        answer,
-                    ),
-                ];
-            });
-            await db.batch(updates);
-            console.info("citation_cleanup_batch", batch.length);
         },
         async clean() {
             await stmt("DELETE FROM delivery_receipts WHERE created<?", Date.now() - 86400000).run();
