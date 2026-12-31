@@ -8,6 +8,8 @@ metadata:
 
 These repository rules adapt [Morty's engineering guidance](https://github.com/portalcrew/morty/blob/887914f7cb1028a64d1dbf2d8d9723e3073dfd8a/AGENTS.md) to ModelPort. Apply the [Web rules](apps/web/AGENTS.md) in that workspace. Read [contributing](docs/CONTRIBUTING.md) before proposing a change and follow [review](docs/CODE_REVIEW.md) and [acceptance](docs/TESTING.md) during delivery.
 
+Every UI or UX change must follow the [ModelPort design standard](apps/web/DESIGN.md). Read it before implementation and verify the affected flows against its acceptance checklist.
+
 ## State
 
 - Start with the facts needed to reproduce the outcome. Derive labels, totals, eligibility and other projections from those facts. Persist a snapshot only when its historical value matters, as with the price applied to an earlier charge.

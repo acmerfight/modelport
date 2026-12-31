@@ -8,6 +8,8 @@ metadata:
 
 Apply the [repository rules](../../AGENTS.md) and these Web constraints. The rendering boundaries adapt [Morty's Web guidance](https://github.com/portalcrew/morty/blob/887914f7cb1028a64d1dbf2d8d9723e3073dfd8a/packages/web/AGENTS.md).
 
+Follow the [design standard](DESIGN.md) for every visual or interaction change. Include comparable desktop and narrow-screen captures and the keyboard and touch checks performed in review evidence. Keep screenshots outside Git.
+
 ## Rendering and state must remain separate
 
 React renders a snapshot and forwards user intent. A view-model owns the business operation from validation through completion. A component disappearing or React repeating a mount must never send a message, change an account, charge points or restart a workflow.
