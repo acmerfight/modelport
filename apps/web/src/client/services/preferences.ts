@@ -6,9 +6,12 @@ export function preferenceDrafts(account: string) {
         read() {
             try {
                 return preference
+                    .optional()
+                    .catch(undefined)
                     .array()
                     .max(128)
-                    .parse(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+                    .parse(JSON.parse(sessionStorage.getItem(key) ?? "[]"))
+                    .filter((item) => item !== undefined);
             } catch {
                 return [];
             }

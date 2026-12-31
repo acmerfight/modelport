@@ -82,7 +82,7 @@ export const usage = z.object({
 });
 const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/);
 export const models = z.array(modelId).max(128);
-export const effort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
+export const effort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
 export type Effort = Value<z.infer<typeof effort>>;
 export const preference = z.strictObject({
     model: modelId,
@@ -90,7 +90,11 @@ export const preference = z.strictObject({
     order: z.strictObject({ writer: z.uuid(), sequence: z.int().positive() }).optional(),
 });
 export type Preference = Value<z.infer<typeof preference>>;
-export const preferences = z.object({ model: modelId.optional(), efforts: z.record(modelId, effort).optional() });
+// 旧偏好逐项校验，已下线的档位回到默认值，其他模型的选择仍有效。
+export const preferences = z.object({
+    model: modelId.optional(),
+    efforts: z.record(modelId, effort.optional().catch(undefined)).optional(),
+});
 export type Preferences = Value<z.infer<typeof preferences>>;
 export const hostedTool = z.enum(["web_search", "image_generation"]);
 export const mode = z.enum(["auto", "search", "image", "chat"]);

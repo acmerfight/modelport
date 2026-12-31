@@ -112,6 +112,25 @@ export async function verifyDelivery(
             mode: "image",
             text: "Draw one red apple on a plain blue background, without text.",
         };
+        const catalog = await call(member, "/models?details=1");
+        ensure(catalog.ok, "catalog_failed");
+        const { items } = await catalog.json();
+        ensure(Array.isArray(items), "invalid_catalog");
+        let hasHigh = false;
+        for (const item of items) {
+            ensure(
+                Array.isArray(item.reasoning_efforts) &&
+                    !item.reasoning_efforts.includes("persistent") &&
+                    item.default_effort !== "persistent" &&
+                    item.preferred_effort !== "persistent",
+                "invalid_web_effort",
+            );
+            if (item.id === chat.model && item.reasoning_efforts.includes("high")) {
+                hasHigh = true;
+            }
+        }
+        ensure(hasHigh, "missing_high_effort");
+        console.log("Verified Web reasoning catalog excludes persistent and retains high");
         const request = randomUUID();
         const stream = await call(member, "/chats", chat, request);
         ensure(stream.ok && (await stream.text()).includes('"type":"done"'), "drawing_failed");
