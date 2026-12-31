@@ -12,7 +12,7 @@
         "check:policy": "node ../../tools/quality/check-policy.ts gateway",
         "knip": "cd ../.. && knip --workspace apps/gateway",
         "lint": "biome ci --error-on-warnings --diagnostic-level=warn && node --run check:policy && node --run check:architecture && node --run knip",
-        "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.test.json && tsc -p tsconfig.tools.json",
+        "typecheck": "tsc --build --force",
         "check:static": "npm run typecheck && npm run lint",
         "ci:check": "node ../../tools/quality/ci-check.ts verify:ledger",
         "verify:ledger": "node tools/benchmarks/verify-ledger.ts && node tools/benchmarks/verify-quota-http.ts"

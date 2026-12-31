@@ -9,6 +9,9 @@ permissions:
 
 jobs:
   scan:
+    concurrency:
+      group: security-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -31,8 +34,11 @@ jobs:
             -e HOME=/tmp -e SEMGREP_SEND_METRICS=off -v "$GITHUB_WORKSPACE:/src:ro" -v "$rules:/rules:ro" \
             -w /src --entrypoint python semgrep/semgrep@sha256:83b9e9ee3df8ab1482dd7680cc78f25f6d9619a0caab7a687cf9eed31e88e4a1 \
             tools/ci/scan.py
+      # Quality audits the full lockfile using the same Node installation as the app checks.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'schedule'
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: npm audit --package-lock-only --audit-level=low
+      - if: github.event_name == 'schedule'
+        run: npm audit --package-lock-only --audit-level=low

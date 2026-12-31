@@ -12,7 +12,7 @@
         "check:policy": "node ../../tools/quality/check-policy.ts web",
         "knip": "cd ../.. && knip --workspace apps/web",
         "lint": "biome ci --error-on-warnings --diagnostic-level=warn && node --run check:policy && node --run check:architecture && node --run knip",
-        "typecheck": "node --run types:worker && tsc -p tsconfig.client.json && tsc -p tsconfig.speech.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json && tsc -p tsconfig.tools.json",
+        "typecheck": "node --run types:worker && tsc --build --force",
         "check:static": "npm run typecheck && npm run lint",
         "ci:check": "node ../../tools/quality/ci-check.ts build verify:upgrade && bash ../../deploy/web/release.sh --dry-run",
         "build": "vite build && node scripts/assets.ts",

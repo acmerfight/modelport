@@ -25,10 +25,8 @@ concurrency:
 jobs:
   security:
     uses: ./.github/workflows/security.yml
-  # The repository ruleset requires this exact check on every pull request.
-  gateway:
-    needs: security
-    if: '!cancelled()'
+
+  checks:
     permissions:
       contents: read
       deployments: read
@@ -41,9 +39,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require a successful security scan for every proposed change
-        if: needs.security.result != 'success'
-        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -59,6 +54,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node tools/ci/check-review.ts
+      - name: Audit the entire lockfile
+        run: npm audit --package-lock-only --audit-level=low
       - name: Find last successful production revisions
         if: github.event_name == 'push' && github.ref_protected
         env:
@@ -77,12 +74,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         shell: bash
         run: bash tools/ci/ci-scope.sh "$BASE" "$TARGET" | tee -a "$GITHUB_OUTPUT"
-      - name: Install and check selected workspaces
+      - name: Install selected workspaces
         if: steps.scope.outputs.apps != 'none'
         env:
           APPS: ${{ steps.scope.outputs.apps }}
-          BUNDLE: ${{ steps.scope.outputs.bundle }}
-          WRANGLER_SEND_METRICS: 'false'
         run: |
           case "$APPS" in
             gateway|web) targets=(--workspace "apps/$APPS") ;;
@@ -90,19 +85,24 @@ jobs:
             *) exit 1 ;;
           esac
           npm ci "${targets[@]}" --ignore-scripts --prefer-offline --no-audit --no-fund
-          if [[ "$APPS" == both ]]; then
-            npm audit --package-lock-only --audit-level=low
-          else
-            npm audit "${targets[@]}" --package-lock-only --audit-level=low
-          fi
-          node --run check:shared
-          if [[ "$APPS" != web ]]; then
-            (cd apps/gateway && node --run ci:check)
-          fi
+      - name: Check shared packages
+        if: steps.scope.outputs.apps != 'none'
+        run: node --run check:shared
+      - name: Check gateway
+        if: steps.scope.outputs.apps == 'gateway' || steps.scope.outputs.apps == 'both'
+        working-directory: apps/gateway
+        run: node --run ci:check
+      - name: Check Web
+        if: steps.scope.outputs.apps == 'web' || steps.scope.outputs.apps == 'both'
+        working-directory: apps/web
+        env:
+          BUNDLE: ${{ steps.scope.outputs.bundle }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
           if [[ "$BUNDLE" == true ]]; then
-            (cd apps/web && node --run ci:check)
-          elif [[ "$APPS" == web || "$APPS" == both ]]; then
-            (cd apps/web && node ../../tools/quality/ci-check.ts)
+            node --run ci:check
+          else
+            node ../../tools/quality/ci-check.ts
           fi
       - name: Verify Worker migrations on an empty local D1 database
         if: steps.scope.outputs.d1 == 'true'
@@ -120,6 +120,23 @@ jobs:
           go vet ./...
           go test ./...
           go build -o "$RUNNER_TEMP/relay" .
+
+  # The main ruleset requires this exact name. A skipped prerequisite must fail the gate.
+  gateway:
+    needs: [security, checks]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    outputs:
+      fly: ${{ needs.checks.outputs.fly }}
+      worker: ${{ needs.checks.outputs.worker }}
+    steps:
+      - name: Require both checks to succeed
+        env:
+          SECURITY: ${{ needs.security.result }}
+          CHECKS: ${{ needs.checks.result }}
+        run: test "$SECURITY" = success && test "$CHECKS" = success
 
   deploy-gateway:
     needs: gateway
