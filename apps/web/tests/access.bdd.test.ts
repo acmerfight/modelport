@@ -319,6 +319,38 @@ scenario(
     },
 );
 scenario(
+    "Given a saved persistent effort, When the Web catalog reloads, Then the model defaults safely and other choices survive",
+    async (t) => {
+        const { admin, create, call, peer, storage } = setup(t);
+        const user = await create(await admin(), "alice", first);
+        assert.equal((await call(user, "/preferences", { model: "test-model", reasoning_effort: "high" })).status, 204);
+        assert.equal((await call(user, "/preferences", { model: "vision" })).status, 204);
+        storage.seedEffort(user.name, "vision", "persistent");
+        const catalog = await call(user, "/models?details=1");
+        assert.equal(catalog.status, 200);
+        assert.deepEqual(await catalog.json(), {
+            selected: "vision",
+            items: [
+                {
+                    id: "test-model",
+                    hosted_tools: ["web_search", "image_generation"],
+                    reasoning_efforts: peer.efforts,
+                    default_effort: "low",
+                    preferred_effort: "high",
+                },
+                { id: "vision", reasoning_efforts: ["low", "high", "ultra"], default_effort: "low" },
+            ],
+        });
+        const retired = { model: "vision", reasoning_effort: "persistent" };
+        assert.equal((await call(user, "/preferences", retired)).status, 400);
+        const turn = { model: "vision", id: crypto.randomUUID(), revision: 0, text: "walk" };
+        assert.equal((await call(user, "/chats", { ...turn, ...retired })).status, 400);
+        assert.equal(peer.used(first), 0);
+        assert.match(await (await call(user, "/chats", turn)).text(), /vision:walk/);
+        assert.equal(peer.used(first), 1);
+    },
+);
+scenario(
     "Given model-specific reasoning levels, When changing effort between turns, Then only an available choice reaches the gateway and defaults remain implicit",
     async (t) => {
         const { admin, create, call, peer } = setup(t);
@@ -333,7 +365,7 @@ scenario(
         };
         assert.deepEqual(await details(a), {
             selected: null,
-            items: [base, { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" }],
+            items: [base, { id: "vision", reasoning_efforts: ["low", "high", "ultra"], default_effort: "low" }],
         });
         assert.deepEqual(await details(b), { selected: null, items: [base] });
         assert.deepEqual(await (await call(a, "/models")).json(), ["test-model", "vision"]);
@@ -349,10 +381,8 @@ scenario(
         peer.efforts = ["low"];
         assert.equal((await call(a, "/chats", { ...req, revision: 1, reasoning_effort: "high" })).status, 400);
         assert.match(
-            await (
-                await call(a, "/chats", { ...req, model: "vision", revision: 1, reasoning_effort: "persistent" })
-            ).text(),
-            /vision:persistent:walk/,
+            await (await call(a, "/chats", { ...req, model: "vision", revision: 1, reasoning_effort: "ultra" })).text(),
+            /vision:ultra:walk/,
         );
         peer.capabilitiesAvailable = false;
         assert.deepEqual(await details(a), {
@@ -374,7 +404,7 @@ scenario(
         const details = async (user: Session) => (await call(user, "/models?details=1")).json();
         const base = await details(b);
         const sol = { model: "test-model", reasoning_effort: "medium" };
-        const vision = { model: "vision", reasoning_effort: "persistent" };
+        const vision = { model: "vision", reasoning_effort: "ultra" };
         assert.equal((await call(a, "/preferences", sol)).status, 204);
         assert.equal((await call(a, "/preferences", vision)).status, 204);
         assert.equal((await call(b, "/preferences", sol, { "X-Account": a.name })).status, 409);
@@ -390,12 +420,12 @@ scenario(
             reasoning_efforts: peer.efforts,
             default_effort: "low",
         };
-        const two = { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" };
+        const two = { id: "vision", reasoning_efforts: ["low", "high", "ultra"], default_effort: "low" };
         assert.deepEqual(await details(next), {
             selected: "vision",
             items: [
                 { ...one, preferred_effort: "medium" },
-                { ...two, preferred_effort: "persistent" },
+                { ...two, preferred_effort: "ultra" },
             ],
         });
         assert.deepEqual(await (await call(next, "/models")).json(), ["test-model", "vision"]);
@@ -404,7 +434,7 @@ scenario(
             selected: "test-model",
             items: [
                 { ...one, preferred_effort: "medium" },
-                { ...two, preferred_effort: "persistent" },
+                { ...two, preferred_effort: "ultra" },
             ],
         });
         await call(next, "/preferences", { model: "vision", reasoning_effort: null });

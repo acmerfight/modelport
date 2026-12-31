@@ -16,7 +16,11 @@ export const first = "sk-month-" + "a".repeat(64),
     second = "sk-month-" + "b".repeat(64);
 const replacement = "sk-month-" + "c".repeat(64);
 export const password = "only-a-test-secret";
-function database(t: TestContext): Database & { failReceipt: () => void; restore: () => void } {
+function database(t: TestContext): Database & {
+    failReceipt: () => void;
+    restore: () => void;
+    seedEffort: (owner: string, model: string, level: string) => void;
+} {
     const db = new DatabaseSync(":memory:");
     t.after(() => db.close());
     const migrations = new URL("../../migrations/", import.meta.url);
@@ -26,6 +30,9 @@ function database(t: TestContext): Database & { failReceipt: () => void; restore
         db.exec(readFileSync(new URL(name, migrations), "utf8"));
     }
     return {
+        seedEffort(owner, model, level) {
+            db.prepare("INSERT INTO model_efforts(owner,model,effort) VALUES(?,?,?)").run(owner, model, level);
+        },
         failReceipt: () =>
             db.exec(
                 "CREATE TRIGGER unavailable BEFORE INSERT ON delivery_receipts BEGIN SELECT RAISE(ABORT,'unavailable'); END",
@@ -203,7 +210,11 @@ class Gateway {
                               reasoning_efforts: this.efforts,
                               default_effort: "medium",
                           },
-                          { id: "vision", reasoning_efforts: ["low", "high", "persistent"], default_effort: "low" },
+                          {
+                              id: "vision",
+                              reasoning_efforts: ["low", "high", "ultra", "persistent"],
+                              default_effort: "low",
+                          },
                           { id: "unlisted", reasoning_efforts: ["high"], default_effort: "high" },
                       ],
                   })
@@ -263,7 +274,7 @@ class Gateway {
                     ]),
                 ),
                 tool_choice: z.enum(["auto", "required"]),
-                reasoning: z.object({ effort: z.enum(["low", "medium", "high", "persistent"]) }).optional(),
+                reasoning: z.object({ effort: z.enum(["low", "medium", "high", "ultra", "persistent"]) }).optional(),
                 input: z.array(
                     z.object({
                         role: z.enum(["assistant", "user"]),

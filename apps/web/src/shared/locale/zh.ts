@@ -39,7 +39,6 @@ export const zh = {
         xhigh: "超高",
         max: "最大",
         ultra: "极致",
-        persistent: "持续",
     },
     defaultEffort: "默认",
     loadingModels: "读取模型中…",
