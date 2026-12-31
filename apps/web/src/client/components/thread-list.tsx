@@ -12,19 +12,20 @@ export function ThreadList({ list, listStatus, search, find, id, locked, navigat
     const term = search.trim();
     return (
         <>
-            <div className="search">
-                <Search />
+            <label className="search">
+                <Search aria-hidden="true" />
                 <input
                     type="search"
                     maxLength={90}
                     aria-label={zh.find}
-                    placeholder={zh.searchHint}
+                    aria-description={zh.searchHint}
+                    placeholder={zh.find}
                     value={search}
                     onChange={(e) => {
                         find(e.target.value);
                     }}
                 />
-            </div>
+            </label>
             <small>{zh.threads}</small>
             <nav>
                 {(listStatus || !list.length) && (

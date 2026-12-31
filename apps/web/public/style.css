@@ -616,7 +616,7 @@ progress::-webkit-progress-value {
     border-right: 1px solid var(--line);
     padding: 16px 12px 12px;
     overflow: auto;
-    gap: 6px;
+    gap: 8px;
 }
 .expanded aside,
 .sideToggle,
@@ -634,13 +634,15 @@ progress::-webkit-progress-value {
     margin-bottom: 16px;
 }
 .sideTop .brand {
-    font-size: 22px;
+    font-size: 20px;
     gap: 8px;
     letter-spacing: -0.9px;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 :where(.sideTop) .brand img {
-    width: 30px;
-    height: 30px;
+    width: 26px;
+    height: 26px;
 }
 .new,
 .search {
@@ -649,33 +651,26 @@ progress::-webkit-progress-value {
     gap: 12px;
     justify-content: flex-start;
     font-size: 14px;
-}
-.new {
-    background: var(--white);
-    border: 1px solid var(--line);
-}
-.new:enabled:hover {
-    background: var(--white);
-    border-color: var(--border);
+    line-height: calc(20 / 14);
+    border: 1px solid transparent;
 }
 .search {
     color: var(--muted);
-    border: 1px solid transparent;
+    background: var(--white);
+    border-color: var(--field-line);
     border-radius: 8px;
+    cursor: text;
 }
 .search input {
+    align-self: stretch;
     padding: 0;
     font-size: 14px;
-    height: 37px;
     outline: 0;
     color: var(--ink);
 }
-.search:focus-within {
-    background: var(--white);
-}
 aside > small {
-    margin: 24px 12px 4px;
-    font-weight: 550;
+    margin: 12px 12px 0;
+    font-weight: 500;
 }
 aside nav {
     flex: 1;
@@ -695,6 +690,7 @@ aside nav small {
     text-align: left;
     padding: 8px 12px;
     color: var(--secondary);
+    font-weight: 400;
     line-height: calc(20 / 14);
 }
 aside nav span {
@@ -703,19 +699,7 @@ aside nav span {
 .chat :where(nav) button[aria-current="true"] {
     background: var(--active);
     color: var(--ink);
-    font-weight: 500;
-    position: relative;
-    padding-right: 28px;
-}
-nav button[aria-current="true"]::after {
-    content: "";
-    position: absolute;
-    right: 11px;
-    top: 0;
-    width: 9px;
-    height: 16px;
-    background: var(--sun);
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+    font-weight: 600;
 }
 .chat aside .balance {
     border-top: 1px solid var(--line);
@@ -777,14 +761,9 @@ nav button[aria-current="true"]::after {
     font-variant-numeric: tabular-nums;
     margin-inline: 6px;
 }
-.matches::before {
-    content: "";
-    width: 11px;
-    height: 17px;
-    margin: 0 5px;
-    background: var(--sun);
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
-    flex: none;
+.matches > svg {
+    margin-inline: 4px;
+    color: var(--secondary);
 }
 .chat header strong {
     font-size: 15px;
