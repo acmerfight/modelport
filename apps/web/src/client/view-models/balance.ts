@@ -36,7 +36,9 @@ export type BalanceView = ReturnType<typeof balanceView>;
 export function createBalance(name: string, path: string) {
     const state = createStore<Balance>(() => ({ kind: "loading" }));
     let current: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     function stop() {
+        clearTimeout(timer);
         current?.abort();
     }
     async function load() {
@@ -50,6 +52,10 @@ export function createBalance(name: string, path: string) {
         try {
             const info = await read(name, path, usage, c.signal);
             if (!c.signal.aborted) {
+                // 重连时网关可能仍在结算，只有尚在预留的额度需要继续核对。
+                if (info.status === "active" && info.reserved_points > 0) {
+                    timer = setTimeout(() => void load(), 3500);
+                }
                 state.setState({ kind: "ready", value: info }, true);
             }
         } catch (error) {

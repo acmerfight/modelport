@@ -223,7 +223,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                     method: "DELETE",
                     headers: { Authorization: "Bearer " + key, [imageAttemptHeader]: attempt },
                     signal,
-                    redirect: "error",
+                    redirect: "manual",
                 }),
             );
             await res.body?.cancel();
