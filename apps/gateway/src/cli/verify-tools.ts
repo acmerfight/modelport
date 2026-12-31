@@ -4,6 +4,8 @@ import { newToken, startGateway } from "../main.ts";
 import { productionBase, toolClient } from "../provider/tool-client.ts";
 import { openMonthly } from "../service/monthly.ts";
 
+import { verifyStandard } from "./verify-standard.ts";
+
 const model = "gpt-6.3-astra";
 const name = `qa-${randomUUID()}`;
 const signal = AbortSignal.timeout(600_000);
@@ -94,6 +96,7 @@ async function verify(db: Ledger, base: string) {
             }
         }
         console.log("Verified linked credentials without a Web account");
+        await verifyStandard(base, key, web, model, signal);
         const request = toolClient(base, key, model);
         const answer = await request(
             {
@@ -127,6 +130,7 @@ async function verify(db: Ledger, base: string) {
         }
         const bill = db.info(id);
         if (
+            bill.tokens.requests !== 4 ||
             bill.web_search.count < 1 ||
             bill.image_generation.count !== 2 ||
             bill.pending !== 0 ||

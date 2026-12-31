@@ -114,7 +114,6 @@ export function chatRequest(b: Body) {
         "max_tokens",
         "max_completion_tokens",
         "prompt_cache_key",
-        "service_tier",
         "store",
         "user",
         "metadata",
@@ -167,7 +166,6 @@ export function chatRequest(b: Body) {
     for (const k of [
         "stream",
         "parallel_tool_calls",
-        "service_tier",
         "prompt_cache_key",
         "metadata",
         "user",

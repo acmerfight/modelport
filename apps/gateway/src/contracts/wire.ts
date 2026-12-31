@@ -163,7 +163,6 @@ type RequestFields = {
     readonly temperature?: number;
     readonly top_p?: number;
     readonly truncation?: string;
-    readonly service_tier?: string;
     readonly stream_options?: { readonly include_usage?: boolean };
     readonly max_tokens?: number;
     readonly [k: string]: unknown;
@@ -171,6 +170,7 @@ type RequestFields = {
 export type Upstream = {
     readonly headers: Readonly<Record<string, string>> & { readonly "x-codex-turn-metadata": string };
     readonly body: RequestFields & {
+        readonly service_tier?: never;
         readonly input: readonly InputItem[];
         readonly client_metadata: Readonly<Record<string, string>> & {
             readonly session_id: string;

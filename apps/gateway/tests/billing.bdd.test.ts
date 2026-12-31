@@ -141,7 +141,7 @@ scenario(
         });
         t.after(() => sock.terminate());
         await once(sock, "open");
-        const turn = (generate: boolean) =>
+        const turn = (generate: boolean, service_tier?: string) =>
             new Promise<{ type: string; status: number }>((resolve) => {
                 const cb = (raw: RawData) => {
                     const e = JSON.parse(raw.toString());
@@ -156,11 +156,20 @@ scenario(
                         type: "response.create",
                         model,
                         input: [{ role: "user", content: "test" }],
+                        service_tier,
                         ...(generate ? {} : { generate: false }),
                     }),
                 );
             });
-        await turn(false);
+        for (const generate of [false, true]) {
+            assert.partialDeepStrictEqual(await turn(generate, "fast"), {
+                status: 400,
+                code: "unsupported_service_tier",
+                headers: { "x-should-retry": "false" },
+                error: { param: "service_tier", type: "invalid_request_error" },
+            });
+        }
+        await turn(false, "auto");
         assert.equal(db.info(a.id).used_points, 0);
         assert.equal((await turn(true)).type, "response.completed");
         assert.equal(db.info(a.id).used_points, 0.62);

@@ -7,7 +7,9 @@ import { events } from "../contracts/events.ts";
 import { portOf } from "../contracts/network.ts";
 import type { Draft } from "../contracts/wire.ts";
 import { isRecord } from "../contracts/wire.ts";
+import { errorBody } from "../domain/api-errors.ts";
 import type { readPolicy } from "../domain/key-policy.ts";
+import { tierError, unsupportedTier } from "../domain/service-tier.ts";
 
 // Optional localhost Responses WebSocket adapter. Each socket owns one bounded history.
 // Reuse the same HTTP route for validation, accounting, timeouts and authorization.
@@ -85,12 +87,18 @@ export function attachSocket(
                     ws.send(JSON.stringify(o));
                 }
             };
-            const fail = (code: string, status = 400, forwardedId?: string | null) => {
+            const fail = (code: string, status = 400, forwardedId?: string | null, param?: string) => {
                 const id = forwardedId ?? randomBytes(12).toString("hex");
                 if (!forwardedId) {
                     rejected?.(id, "frame", status, code, identity);
                 }
-                send({ type: "error", status, code, headers: { "x-request-id": id }, error: { code, message: code } });
+                send({
+                    type: "error",
+                    status,
+                    code,
+                    headers: { "x-request-id": id, ...(code === tierError ? { "x-should-retry": "false" } : {}) },
+                    error: errorBody(status, code, id, param).error,
+                });
             };
             const close = () => {
                 controller?.abort();
@@ -110,6 +118,8 @@ export function attachSocket(
                     readonly input: readonly unknown[];
                     readonly previous_response_id?: string | undefined;
                     readonly prompt_cache_key?: string;
+                    readonly service_tier?: unknown;
+                    readonly speed?: unknown;
                     readonly generate?: boolean;
                     readonly stream?: boolean;
                 }>;
@@ -139,6 +149,11 @@ export function attachSocket(
                 }
                 if (b?.type !== "response.create" || !Array.isArray(b.input) || typeof b.model !== "string") {
                     return fail("invalid_request");
+                }
+                // Warmups never enter the HTTP handler. Check before extending socket history.
+                const param = unsupportedTier(b);
+                if (param) {
+                    return fail(tierError, 400, undefined, param);
                 }
                 if (b.previous_response_id != null) {
                     if (last?.id && last.id === b.previous_response_id && last.model === b.model) {

@@ -5,9 +5,10 @@ import { attemptHeader, deliveryPath, managementPath } from "@modelport/contract
 import { GatewayError } from "../contracts/error.ts";
 import { portOf } from "../contracts/network.ts";
 import { type Draft, isRecord } from "../contracts/wire.ts";
-import { clientParameter, diagnosticCode, errorBody } from "../domain/api-errors.ts";
+import { clientParameter, diagnosticCode, errorBody, invalid } from "../domain/api-errors.ts";
 import { classifyResult } from "../domain/outcome.ts";
 import { budgetFor, estimateInput } from "../domain/pricing.ts";
+import { tierError, unsupportedTier } from "../domain/service-tier.ts";
 import { failure } from "../domain/streaming.ts";
 import { idleClock } from "../infrastructure/idle-clock.ts";
 import { fairScheduler } from "../service/fair-scheduler.ts";
@@ -17,7 +18,7 @@ import { responseState } from "../service/response-state.ts";
 import { streamWindows } from "../service/resume.ts";
 import { tokenRate } from "../service/token-rate.ts";
 import { accessControl } from "./access.ts";
-import { requestBody } from "./body.ts";
+import { requestBodies } from "./body.ts";
 import { catalogRoutes } from "./catalog.ts";
 import { type Delivery, deliver } from "./delivery.ts";
 import { attachSocket } from "./inbound.ts";
@@ -80,7 +81,7 @@ export async function serveGateway({
     }
     const schedulingQueue = fairScheduler(scheduling, monthly?.concurrency);
     const rate = scheduling?.tpm === 0 ? null : tokenRate(scheduling);
-    let inspecting = 0;
+    const requestBody = requestBodies();
     const health = providerHealth();
     const getCatalog = catalogRoutes({ monthly, models, catalog, scheduling, authMode, health, schedulingQueue, rate });
     const scope = (identity: number | string, model: string) => (identity === "owner" ? model : identity + "/" + model);
@@ -393,7 +394,7 @@ export async function serveGateway({
             settleRate: ((actual?: number) => void) | undefined,
             upstreamStart: number | undefined,
             queued: number | undefined;
-        // Waiting sockets remain paused. Abort the wait if the caller leaves.
+        // Cancel admission or queue waits when the caller leaves.
         req.once("aborted", () => abort.abort());
         let clock: ReturnType<typeof idleClock> | undefined,
             finishHealth: ReturnType<typeof health.start> | undefined,
@@ -403,28 +404,24 @@ export async function serveGateway({
         let signal = abort.signal;
         let outcome = "failed",
             toolResults = 0;
+        let bodyReader: ReturnType<typeof requestBody> | undefined;
         try {
-            const { read, parse, bytes } = requestBody(req, upload);
-            // Inspect only small, size-declared JSON. Keep large/unknown request streams paused.
-            let incoming: Record<string, unknown> | undefined;
-            if (
-                !upload &&
-                bytes <= 65536 &&
-                (req.headers["content-encoding"] ?? "identity") === "identity" &&
-                inspecting < 48
-            ) {
-                inspecting++;
-                try {
-                    incoming = await parse();
-                } finally {
-                    inspecting--;
+            bodyReader = requestBody(req, upload);
+            const decoded = upload ? null : await bodyReader.parse();
+            const incoming = decoded?.input;
+            if (incoming) {
+                const param = unsupportedTier(incoming, messages);
+                if (param) {
+                    invalid(tierError, param);
                 }
+                delete incoming["service_tier"];
+                delete incoming["speed"];
             }
             record.heavy =
                 upload ||
                 imageAPI ||
                 compact ||
-                bytes > 65536 ||
+                (decoded?.bytes ?? 0) > 65536 ||
                 Number(
                     incoming?.["max_output_tokens"] ??
                         incoming?.["max_completion_tokens"] ??
@@ -435,6 +432,7 @@ export async function serveGateway({
             queued = Date.now();
             inFlight.set(record.id, record);
             release = await schedulingQueue.acquire(identity, signal, record.heavy);
+            bodyReader.release();
             record.queueMs = Date.now() - queued;
             res.setHeader("x-local-queue-ms", String(record.queueMs));
             active++;
@@ -459,15 +457,14 @@ export async function serveGateway({
                 }
             };
             checkSubscription();
-            if (upload) {
-                const bytes = await read();
+            if (!incoming) {
+                const bytes = await bodyReader.read();
                 checkSubscription();
                 const data = await media.upload(stateOwner, req, bytes, route.endsWith("transcriptions"), signal);
                 outcome = "processed";
                 reply(res, 200, data);
                 return;
             }
-            incoming ??= await parse();
             const prepared = await prepare(incoming, {
                 req,
                 res,
@@ -659,6 +656,7 @@ export async function serveGateway({
             if (
                 !res.headersSent &&
                 [
+                    tierError,
                     "duplicate_image_request",
                     "duplicate_request",
                     "request_exceeds_balance",
@@ -703,6 +701,7 @@ export async function serveGateway({
                 }
             }
         } finally {
+            bodyReader?.release();
             progress?.stop();
             clock?.stop();
             clearInterval(refresh);

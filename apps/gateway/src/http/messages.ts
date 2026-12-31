@@ -313,5 +313,5 @@ export function messagesError(status: number, result: ReturnType<typeof errorBod
             429: "rate_limit_error",
             503: "overloaded_error",
         }[status] ?? (status >= 500 ? "api_error" : "invalid_request_error");
-    return { type: "error", error: { type, message: result.error.message }, request_id: id };
+    return { type: "error", error: { ...result.error, type }, request_id: id };
 }

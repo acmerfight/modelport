@@ -1,5 +1,6 @@
 import type { ProviderEvent } from "../contracts/wire.ts";
 import { isRecord } from "../contracts/wire.ts";
+import { tierError } from "./service-tier.ts";
 import { failure } from "./streaming.ts";
 
 export function invalid(code?: string, param: string | null = null, status = 400): never {
@@ -42,6 +43,7 @@ const explanations = new Map(
         ledger_unavailable: "Monthly usage is temporarily unavailable.",
         model_not_in_plan: "This model is not covered by the monthly plan.",
         invalid_api_key: "A valid local Bearer token is required.",
+        [tierError]: "Only Standard speed is available. Select Standard or remove the speed or service tier override.",
         unsupported_parameter: "This parameter is not supported. Remove it and try again.",
         invalid_json: "Expected a JSON object encoded as UTF-8.",
         previous_response_not_found: "No matching stored response. Send full history or start with store=true.",
