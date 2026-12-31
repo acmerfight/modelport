@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type Citation, citation, type Source } from "../../shared/contracts/api.ts";
+import { type Citation, citation, citationLimit, type Source, sourceGroupLimit } from "../../shared/contracts/api.ts";
 import { sourceIdentity } from "../../shared/source.ts";
 import { citationText } from "./citation-text.ts";
 import { Fault } from "./error.ts";
@@ -100,14 +100,14 @@ export function answerBuilder() {
         for (const row of located.sort((a, b) => a.start - b.start || a.end - b.end)) {
             const start = map[row.start],
                 end = map[row.end];
-            if (start === undefined || end === undefined || citations.length >= 256) {
+            if (start === undefined || end === undefined || citations.length >= citationLimit) {
                 invalid++;
                 continue;
             }
             const id = sourceIdentity(row.source.url);
             let source = identities.get(id);
             if (source === undefined) {
-                if (sources.length >= 16) {
+                if (sources.length >= sourceGroupLimit) {
                     invalid++;
                     continue;
                 }
@@ -127,7 +127,7 @@ export function answerBuilder() {
             if (!identities.has(id)) {
                 identities.set(id, -1);
                 references.push(row);
-                if (references.length === 16) {
+                if (references.length === sourceGroupLimit) {
                     break;
                 }
             }

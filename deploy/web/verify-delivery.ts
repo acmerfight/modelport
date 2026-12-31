@@ -146,7 +146,18 @@ export async function verifyDelivery(
                 .filter((e) => e.type === "text")
                 .map((e) => e.value)
                 .join("");
-            const history = await (await call(member, "/chats/" + input.id)).json();
+            const read = await call(member, "/chats/" + input.id);
+            if (!read.ok) {
+                console.error("History read failed", {
+                    status: read.status,
+                    sources: final.sources?.length ?? 0,
+                    references: final.references?.length ?? 0,
+                });
+                await read.body?.cancel();
+                throw new Error("history_read_failed");
+            }
+            const history = await read.json();
+            ensure(Array.isArray(history), "invalid_history");
             ensure(history.length === input.revision + 1, "missing_turn");
             const saved = history.at(-1);
             for (const key of ["answer", "image", "sources", "references", "citations"]) {

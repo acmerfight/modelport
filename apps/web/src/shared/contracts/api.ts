@@ -227,15 +227,20 @@ export const citation = z.object({
         }),
     title: z.string().max(240),
 });
-export const sources = z.array(citation).max(16);
+export const sourceGroupLimit = 16;
+export const citationLimit = 256;
+const sources = z.array(citation).max(sourceGroupLimit);
 export type Source = Value<z.infer<typeof citation>>;
 const anchor = z.strictObject({
     start: z.int().nonnegative(),
     end: z.int().nonnegative(),
-    source: z.int().min(0).max(15),
+    source: z
+        .int()
+        .min(0)
+        .max(sourceGroupLimit - 1),
 });
 export type Citation = Value<z.infer<typeof anchor>>;
-export const citations = z.array(anchor).max(256);
+export const citations = z.array(anchor).max(citationLimit);
 const output = z.object({
     answer: z.string().max(200000),
     sources: sources.optional(),

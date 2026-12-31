@@ -8,7 +8,7 @@ import {
     members,
     mode,
     preferences,
-    sources,
+    sourceGroupLimit,
     threads,
 } from "../../shared/contracts/api.ts";
 import { conversationTitle } from "../../shared/locale/zh.ts";
@@ -25,6 +25,8 @@ export type Database<S extends Statement = Statement> = {
     readonly batch: (statements: readonly S[]) => Promise<readonly { readonly meta: { readonly changes: number } }[]>;
 };
 const row = z.object({ name: z.string(), email: z.string().nullable(), version: z.number() });
+// D1 连续存放两组链接，拆分后由历史契约分别校验数量和内容。
+const storedLinks = z.array(z.unknown()).max(2 * sourceGroupLimit);
 const summary = threads.element.extend({ file: z.string().nullable(), drawing: z.number() });
 const login = row.extend({ password: z.string() });
 const live = `EXISTS(SELECT 1 FROM sessions s LEFT JOIN members u ON u.name=s.name
@@ -320,7 +322,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                         .passthrough()
                         .parse(item);
                     const anchors = citations.parse(JSON.parse(row.anchors));
-                    const links = sources.max(32).parse(JSON.parse(row.links));
+                    const links = storedLinks.parse(JSON.parse(row.links));
                     const cited = new Set(anchors.map((anchor) => anchor.source)).size;
                     return {
                         ...row,
