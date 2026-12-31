@@ -30,6 +30,7 @@ scenario(
         assert.match(markup, /href="https:\/\/example.org\/shanghai"[^>]*>Shanghai<\/a>/);
         assert.match(markup, /\(<a [^>]*>2<\/a>\)/);
         assert.match(markup, />\[1\]<\/a>/);
+        assert.match(markup, /href="https:\/\/example.org\/beijing"[^>]*>weather<\/a>/);
         assert.doesNotMatch(markup, /javascript:|<img|evil.invalid/);
         const path = "/images/" + picture.image;
         const image = await call(a, path);
@@ -114,5 +115,56 @@ scenario(
         assert.equal(denied.status, 402);
         assert.equal(peer.used(first), 1);
         assert.equal(peer.requests, 3);
+    },
+);
+
+scenario(
+    "Given a drawing in flight, When the browser disconnects and the gateway delivers twice, Then only its owner can recover one saved image without resending",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const root = await admin();
+        const alice = await create(root, "alice", first);
+        const bob = await create(root, "bob", second);
+        const id = crypto.randomUUID();
+        const data = { id, revision: 0, text: "draw", mode: "image" };
+        const stream = await call(alice, "/chats", data);
+        await stream.body?.cancel();
+        assert.equal((await call(alice, "/chats")).status, 200);
+        assert.match(await (await call(alice, "/chats")).text(), /"pending":true/);
+        assert.deepEqual(await (await call(bob, "/chats")).json(), []);
+        assert.equal((await call(alice, "/chats", data)).status, 409);
+        assert.equal(await peer.deliver(true), 401);
+        assert.equal(await peer.deliver(), 204);
+        assert.equal(await peer.deliver(), 204);
+        const saved = history.parse(await (await call(alice, "/chats/" + id)).json());
+        assert.equal(saved.length, 1);
+        const image = saved[0]?.image;
+        assert.ok(image);
+        assert.equal((await call(alice, "/images/" + image)).status, 200);
+        assert.equal((await call(bob, "/images/" + image)).status, 404);
+        assert.equal((await call(alice, "/chats", data)).status, 409);
+        assert.equal(peer.used(first), 1);
+        assert.equal((await call(alice, "/chats/" + id, undefined, {}, "DELETE")).status, 204);
+        assert.equal(await peer.deliver(), 403);
+        assert.equal((await call(alice, "/images/" + image)).status, 404);
+    },
+);
+scenario(
+    "Given an explicit stop, When the late drawing arrives, Then it cannot resurrect a cancelled turn",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID(),
+            request_id = crypto.randomUUID();
+        const stream = await call(
+            a,
+            "/chats",
+            { id, revision: 0, mode: "image", text: "draw" },
+            { "X-Request-ID": request_id },
+        );
+        await stream.body?.cancel();
+        assert.equal((await call(a, "/chats/cancel", { id, revision: 0, request_id })).status, 204);
+        assert.equal(await peer.deliver(), 403);
+        assert.deepEqual(await (await call(a, "/chats")).json(), []);
     },
 );

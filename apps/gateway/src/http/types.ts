@@ -79,6 +79,15 @@ export type GatewayOptions = {
 };
 export type ServerOptions = GatewayOptions & {
     readonly toolClient: ToolClient;
+    readonly saveImage:
+        | ((
+              id: number,
+              digest: string,
+              attempt: string,
+              output: readonly unknown[],
+              signal: AbortSignal,
+          ) => Promise<boolean>)
+        | undefined;
     readonly checkAccess: ((id: number, digest: string, signal: AbortSignal) => Promise<boolean>) | undefined;
     readonly models: Models;
     readonly send: Send;

@@ -1,4 +1,3 @@
-import { accessScope } from "@modelport/contracts";
 import { Fault } from "../domain/error.ts";
 
 const utf = new TextEncoder();
@@ -17,7 +16,7 @@ export async function webKey(secret: string, email: string) {
     const bytes = await crypto.subtle.sign("HMAC", key, utf.encode("modelport:web:v1\n" + email));
     return "sk-web-" + Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, "0")).join("");
 }
-export async function verifyAccess(key: string | undefined, header: string | null, id: number, binding: string) {
+export async function verifyProof(key: string | undefined, header: string | null, scope: string) {
     if (!key || !/^mp-admin-[a-f0-9]{64}$/.test(key)) {
         throw new Fault(503, "configuration");
     }
@@ -28,7 +27,7 @@ export async function verifyAccess(key: string | undefined, header: string | nul
     const verifier = await crypto.subtle.importKey("raw", utf.encode(key), { name: "HMAC", hash: "SHA-256" }, false, [
         "verify",
     ]);
-    return crypto.subtle.verify("HMAC", verifier, decode(proof), utf.encode(accessScope(id, binding)));
+    return crypto.subtle.verify("HMAC", verifier, decode(proof), utf.encode(scope));
 }
 async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
     const source = await crypto.subtle.importKey("raw", utf.encode(password), "PBKDF2", false, ["deriveBits"]);

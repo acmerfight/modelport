@@ -40,6 +40,7 @@ type ChatState = Draft & {
     readonly rows: readonly Turn[];
     readonly work: Work;
     readonly recovery: Recovery | undefined;
+    readonly stopped: boolean;
     readonly error: string;
 };
 
@@ -76,6 +77,7 @@ export function createChat(name: string) {
         rows: [],
         work: { kind: "idle" },
         recovery: undefined,
+        stopped: false,
         error: "",
     }));
     const models = createModels(name);
@@ -109,7 +111,7 @@ export function createChat(name: string) {
         balance.stop();
     }
     function reset(id: string, rows: readonly Turn[], keepDraft = false) {
-        set({ ...(keepDraft ? {} : emptyDraft()), id, rows, recovery: undefined, error: "" });
+        set({ ...(keepDraft ? {} : emptyDraft()), id, rows, recovery: undefined, error: "", stopped: false });
         window.history.replaceState(rows.length ? { account: name, chat: id } : null, "");
     }
     function newChat() {
@@ -261,7 +263,7 @@ export function createChat(name: string) {
                 set({ work: { kind: "sending", controller: c, pending: { ...base, answer }, activity } });
             }
         }
-        set({ error: "", text: "" });
+        set({ error: "", text: "", stopped: false });
         preview("");
         try {
             const result = await receive(
@@ -300,7 +302,7 @@ export function createChat(name: string) {
                         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]),
                     );
                     if (!lifetime.signal.aborted) {
-                        set({ error: zh.stopped });
+                        set({ stopped: true });
                     }
                 } catch {
                     if (!lifetime.signal.aborted) {
@@ -355,7 +357,7 @@ export function createChat(name: string) {
         ask,
         add,
         image,
-        write: (text: string) => set({ text }),
+        write: (text: string) => set({ text, stopped: false }),
         chooseIntent: (intent: Draft["intent"]) => set({ intent }),
         chooseTool(value: string) {
             const selection = mode.safeParse(value);
@@ -409,6 +411,7 @@ export function chatView(chat: Chat, data: ChatState, catalogue: ModelState, bal
                   ? zh.deleteConflict
                   : zh.uncertainReply
             : "",
+        stopped: data.stopped && !data.error && !data.recovery,
         warning: view.tooLong
             ? zh.fullDraft
             : data.error ||

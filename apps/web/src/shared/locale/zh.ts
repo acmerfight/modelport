@@ -10,6 +10,7 @@ export const zh = {
     drawHint: "描述想生成的图片…",
     webSearching: "正在搜索网页…",
     drawing: "正在生成图片…",
+    generating: (title: string) => "生成中 · " + title,
     sources: "参考来源",
     sourceCount: (count: number) => `${count} 个来源`,
     generated: "生成的图片",

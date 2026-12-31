@@ -8,11 +8,31 @@ export const testManagementKey = "mp-admin-" + "e".repeat(64);
 export async function accessPeer(t: TestContext) {
     const suspended = new Set<number>();
     const delayed = Promise.withResolvers<void>();
-    const state = { available: true, suspended, stall: false, waiting: delayed.promise };
+    const state = {
+        save: true,
+        images: new Map<string, string>(),
+        available: true,
+        suspended,
+        stall: false,
+        waiting: delayed.promise,
+    };
     const server = createServer(async (req, res) => {
         let raw = "";
         for await (const part of req) {
             raw += part;
+        }
+        if (req.url === "/api/internal/image") {
+            const proof = createHmac("sha256", testManagementKey)
+                .update("modelport:image:v1\n" + raw)
+                .digest("base64");
+            const { attempt, output } = JSON.parse(raw);
+            if (!state.save || req.headers.authorization !== "Bearer " + proof) {
+                res.writeHead(403).end();
+                return;
+            }
+            state.images.set(attempt, output[0].result);
+            res.writeHead(204).end();
+            return;
         }
         const { id, digest } = JSON.parse(raw);
         const proof = createHmac("sha256", testManagementKey)

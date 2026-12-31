@@ -1,4 +1,4 @@
-import { memberAccessPath } from "@modelport/contracts";
+import { imageReceiptPath, memberAccessPath } from "@modelport/contracts";
 import { Fault, fault } from "../domain/error.ts";
 import type { chatService } from "../service/chat.ts";
 
@@ -46,6 +46,10 @@ async function route(r: Request, api: Service) {
     signal.throwIfAborted();
     const noContent = () => new Response(null, { status: 204 });
     const origin = r.headers.get("Origin");
+    if (url.pathname === imageReceiptPath && post && origin === null) {
+        await api.saveImage(r.headers.get("Authorization"), await body(r, 4000000));
+        return noContent();
+    }
     if (url.pathname === memberAccessPath && post && origin === null) {
         await api.checkAccess(r.headers.get("Authorization"), await body(r, 256));
         return noContent();

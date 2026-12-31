@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { accessScope, memberAccessPath } from "@modelport/contracts";
+import { accessScope, imageReceiptPath, imageScope, memberAccessPath } from "@modelport/contracts";
 import { GatewayError } from "../contracts/error.ts";
 
 export function webAccess(origin: string | undefined, management: string | undefined) {
@@ -13,16 +13,15 @@ export function webAccess(origin: string | undefined, management: string | undef
     ) {
         return undefined;
     }
-    const endpoint = new URL(memberAccessPath, url);
-    return async (id: number, digest: string, signal: AbortSignal) => {
-        const proof = createHmac("sha256", management).update(accessScope(id, digest)).digest("base64");
+    const post = async (path: string, body: string, scope: string, signal: AbortSignal, ms: number) => {
+        const proof = createHmac("sha256", management).update(scope).digest("base64");
         const timeout = new AbortController();
-        const timer = setTimeout(() => timeout.abort(), 3000);
+        const timer = setTimeout(() => timeout.abort(), ms);
         try {
-            const response = await fetch(endpoint, {
+            const response = await fetch(new URL(path, url), {
                 method: "POST",
                 headers: { authorization: "Bearer " + proof, "content-type": "application/json" },
-                body: JSON.stringify({ id, digest }),
+                body,
                 signal: AbortSignal.any([signal, timeout.signal]),
                 redirect: "error",
                 cache: "no-store",
@@ -35,5 +34,23 @@ export function webAccess(origin: string | undefined, management: string | undef
         } finally {
             clearTimeout(timer);
         }
+    };
+    return {
+        checkAccess: (id: number, digest: string, signal: AbortSignal) =>
+            post(memberAccessPath, JSON.stringify({ id, digest }), accessScope(id, digest), signal, 3000),
+        async saveImage(id: number, digest: string, attempt: string, output: readonly unknown[], signal: AbortSignal) {
+            const body = JSON.stringify({ id, digest, attempt, output });
+            if (Buffer.byteLength(body) > 4000000) {
+                return false;
+            }
+            const submit = () => post(imageReceiptPath, body, imageScope(body), signal, 8000);
+            // Only the attempt-bound receipt can be repeated after a lost acknowledgement.
+            try {
+                return await submit();
+            } catch {
+                signal.throwIfAborted();
+                return submit();
+            }
+        },
     };
 }

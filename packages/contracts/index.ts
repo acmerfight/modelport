@@ -1,5 +1,11 @@
 export const managementPath = "/v1/management/members";
 export const memberAccessPath = "/api/internal/member-access";
+export const imageReceiptPath = "/api/internal/image";
+export const cancelDrawingPath = "/v1/internal/drawing";
+export const imageAttemptHeader = "x-modelport-image-attempt";
+export function imageScope(body: string) {
+    return "modelport:image:v1\n" + body;
+}
 export function accessScope(id: number, digest: string) {
     return "modelport:member-access:v1\n" + id + "\n" + digest;
 }

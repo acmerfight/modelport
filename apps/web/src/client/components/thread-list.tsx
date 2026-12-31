@@ -35,11 +35,11 @@ export function ThreadList({ list, listStatus, search, find, id, locked, navigat
                         <button
                             type="button"
                             key={t.id}
-                            disabled={locked}
+                            disabled={locked || t.pending}
                             aria-current={id === t.id}
                             onClick={() => navigate(t.id)}
                         >
-                            <span title={t.title}>{t.title}</span>
+                            <span title={t.title}>{t.pending ? zh.generating(t.title) : t.title}</span>
                         </button>
                     ))}
             </nav>

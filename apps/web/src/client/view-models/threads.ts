@@ -47,6 +47,9 @@ export function createThreads(name: string) {
                 );
                 if (!c.signal.aborted) {
                     state.setState({ result: { kind: "ready", value: list } });
+                    if (list.some((t) => t.pending)) {
+                        timer = setTimeout(() => void load(), 3500);
+                    }
                 }
             } catch (error) {
                 if (!c.signal.aborted) {
