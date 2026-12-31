@@ -84,7 +84,11 @@ const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/);
 export const models = z.array(modelId).max(128);
 export const effort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
 export type Effort = Value<z.infer<typeof effort>>;
-export const preference = z.strictObject({ model: modelId, reasoning_effort: effort.nullable().optional() });
+export const preference = z.strictObject({
+    model: modelId,
+    reasoning_effort: effort.nullable().optional(),
+    order: z.strictObject({ writer: z.uuid(), sequence: z.int().positive() }).optional(),
+});
 export type Preference = Value<z.infer<typeof preference>>;
 export const preferences = z.object({ model: modelId.optional(), efforts: z.record(modelId, effort).optional() });
 export type Preferences = Value<z.infer<typeof preferences>>;
@@ -203,7 +207,9 @@ export const entry = cancellation.omit({ request_id: true }).extend({
     reasoning_effort: effort.optional(),
     text: z.string().trim().min(1).max(messageLimit),
 });
-export const threads = z.array(z.object({ id: z.uuid(), title: z.string(), updated: z.number() }));
+export const threads = z.array(
+    z.object({ id: z.uuid(), title: z.string(), updated: z.number(), pending: z.boolean().optional() }),
+);
 export const citation = z.object({
     url: z
         .string()

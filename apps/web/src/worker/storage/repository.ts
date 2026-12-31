@@ -23,14 +23,26 @@ export type Database<S extends Statement = Statement> = {
     readonly batch: (statements: readonly S[]) => Promise<readonly { readonly meta: { readonly changes: number } }[]>;
 };
 const row = z.object({ name: z.string(), email: z.string().nullable(), version: z.number() });
-const summary = threads.element.extend({ file: z.string().nullable() });
+const summary = threads.element.extend({ file: z.string().nullable(), drawing: z.number() });
 const login = row.extend({ password: z.string() });
 const live = `EXISTS(SELECT 1 FROM sessions s LEFT JOIN members u ON u.name=s.name
 WHERE s.token=? AND s.name=? AND s.expires>? AND (s.name='admin' OR (u.email IS NOT NULL AND u.access='active' AND u.version=s.version)))`;
+const fileLabels = (files: readonly { readonly name: string; readonly kind: string }[]) =>
+    JSON.stringify(files.map(({ name, kind }) => ({ name, kind })));
 const auth = (a: Actor) => [a.token, a.name, Date.now()];
 export function repository<S extends Statement>(db: Database<S>): Store {
     const stmt = (sql: string, ...args: Value[]) => db.prepare(sql).bind(...args);
     const changed = async (s: Statement) => (await s.run()).meta.changes > 0;
+    async function saved(a: Actor, attempt: string) {
+        return (
+            (await stmt(
+                `SELECT 1 FROM turns WHERE owner=? AND attempt=? AND jpeg IS NOT NULL AND ${live}`,
+                a.name,
+                attempt,
+                ...auth(a),
+            ).first()) !== null
+        );
+    }
     return {
         async limit(scope, max) {
             const now = Date.now();
@@ -215,31 +227,44 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             const record = z.object({ model: z.string(), efforts: z.string() }).parse(data);
             return preferences.parse({ model: record.model, efforts: JSON.parse(record.efforts) });
         },
-        async prefer(a, { model, reasoning_effort: effort }) {
+        async prefer(a, { model, reasoning_effort: effort, order }) {
+            const writer = order?.writer ?? "";
+            const sequence = order?.sequence ?? 0;
+            // 只有同一页的写入有先后序号。其他设备和旧客户端仍可正常更新。
             const selection = stmt(
-                `INSERT INTO model_selection(owner,model) SELECT ?,? WHERE ${live}
-               ON CONFLICT(owner) DO UPDATE SET model=excluded.model`,
+                `INSERT INTO model_selection(owner,model,writer,sequence) SELECT ?,?,?,? WHERE ${live}
+                ON CONFLICT(owner) DO UPDATE SET model=excluded.model,writer=excluded.writer,sequence=excluded.sequence
+                WHERE excluded.writer='' OR writer IS NOT excluded.writer OR sequence<excluded.sequence`,
                 a.name,
                 model,
+                writer,
+                sequence,
                 ...auth(a),
             );
-            if (effort === undefined) {
-                return changed(selection);
+            const guard = `EXISTS(SELECT 1 FROM model_selection WHERE owner=? AND model=? AND writer=? AND sequence=?) AND ${live}`;
+            const params = [a.name, model, writer, sequence, ...auth(a)];
+            const batch = [selection];
+            if (effort !== undefined) {
+                batch.push(
+                    effort === null
+                        ? stmt(
+                              `DELETE FROM model_efforts WHERE owner=? AND model=? AND ${guard}`,
+                              a.name,
+                              model,
+                              ...params,
+                          )
+                        : stmt(
+                              `INSERT INTO model_efforts(owner,model,effort) SELECT ?,?,? WHERE ${guard}
+                    ON CONFLICT(owner,model) DO UPDATE SET effort=excluded.effort`,
+                              a.name,
+                              model,
+                              effort,
+                              ...params,
+                          ),
+                );
             }
-            // D1 批次保证选中的模型和当前模型的推理档位一起生效。
-            const level =
-                effort === null
-                    ? stmt(`DELETE FROM model_efforts WHERE owner=? AND model=? AND ${live}`, a.name, model, ...auth(a))
-                    : stmt(
-                          `INSERT INTO model_efforts(owner,model,effort) SELECT ?,?,? WHERE ${live}
-                 ON CONFLICT(owner,model) DO UPDATE SET effort=excluded.effort`,
-                          a.name,
-                          model,
-                          effort,
-                          ...auth(a),
-                      );
-            const [result] = await db.batch([selection, level]);
-            return result?.meta.changes === 1;
+            const [result] = await db.batch(batch);
+            return result?.meta.changes === 1 || (await stmt(`SELECT 1 WHERE ${live}`, ...auth(a)).first()) !== null;
         },
         async threads(a, keyword) {
             // 在分组后筛选，匹配追问时仍保留首轮标题和最后更新时间。
@@ -248,17 +273,28 @@ export function repository<S extends Statement>(db: Database<S>): Store {
  EXISTS(SELECT 1 FROM json_each(attachments) f WHERE instr(lower(json_extract(f.value,'$.name')),lower(?))>0))`
                 : "";
             const data = await stmt(
-                `SELECT chat id,substr(max(CASE WHEN seq=0 THEN question END),1,128) title,
- max(CASE WHEN seq=0 THEN json_extract(attachments,'$[0].name') END) file,max(started) updated FROM turns
- WHERE owner=? AND ${live} GROUP BY chat ${filter} ORDER BY updated DESC LIMIT 200`,
+                `WITH visible AS (
+ SELECT chat,seq,question,answer,attachments,started,0 AS drawing FROM turns WHERE owner=?
+ UNION ALL SELECT c.chat,c.seq,c.question,'',c.image_files,c.started,1 FROM generation_claims c
+ JOIN sessions s ON s.token=c.session AND s.name=c.owner
+ WHERE c.owner=? AND c.image_model IS NOT NULL AND c.started>? AND s.expires>? AND s.version=?
+)
+ SELECT chat id,substr(max(CASE WHEN seq=0 THEN question END),1,128) title,
+ max(CASE WHEN seq=0 THEN json_extract(attachments,'$[0].name') END) file,max(started) updated,max(drawing) drawing FROM visible
+ WHERE ${live} GROUP BY chat ${filter} ORDER BY updated DESC LIMIT 200`,
                 a.name,
+                a.name,
+                Date.now() - claimMs,
+                Date.now(),
+                a.version,
                 ...auth(a),
                 ...(keyword ? [keyword, keyword, keyword] : []),
             ).all();
             return summary
                 .array()
                 .parse(data.results)
-                .map(({ id, title, file, updated }) => ({
+                .map(({ id, title, file, updated, drawing }) => ({
+                    ...(drawing ? { pending: true } : {}),
                     id,
                     title: conversationTitle(title, file),
                     updated,
@@ -327,7 +363,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     `INSERT INTO generation_claims(owner,chat,seq,attempt,started,question,session,request)
  SELECT ?,?,?,?,?,?,?,? WHERE ${live} AND (SELECT count(*) FROM turns WHERE owner=? AND chat=?)=?
  ON CONFLICT(owner,chat) DO UPDATE SET seq=excluded.seq,attempt=excluded.attempt,started=excluded.started,question=excluded.question,
- session=excluded.session,request=excluded.request
+ session=excluded.session,request=excluded.request,image_model=NULL,image_files=NULL
  WHERE generation_claims.started<? OR NOT EXISTS(
  SELECT 1 FROM sessions WHERE token=generation_claims.session AND name=generation_claims.owner AND version=? AND expires>?)`,
                     a.name,
@@ -348,7 +384,63 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 ),
             );
         },
-        async pending(a, t) {
+        async saveImage(owner, binding, attempt, answer, result) {
+            if (!result.jpeg) {
+                return false;
+            }
+            const now = Date.now();
+            const [written] = await db.batch([
+                stmt(
+                    `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,sources,jpeg)
+ SELECT c.owner,c.chat,c.seq,c.attempt,c.started,c.question,?,c.image_model,c.image_files,?,?
+ FROM generation_claims c JOIN members m ON m.name=c.owner JOIN sessions s ON s.token=c.session AND s.name=c.owner
+ WHERE c.owner=? AND c.attempt=? AND m.digest=? AND m.access='active' AND m.version=s.version
+ AND s.expires>? AND c.started>? AND c.image_model IS NOT NULL`,
+                    answer,
+                    JSON.stringify(result.sources),
+                    result.jpeg,
+                    owner,
+                    attempt,
+                    binding,
+                    now,
+                    now - claimMs,
+                ),
+                stmt(
+                    "DELETE FROM generation_claims WHERE owner=? AND attempt=? AND EXISTS(SELECT 1 FROM turns WHERE attempt=?)",
+                    owner,
+                    attempt,
+                    attempt,
+                ),
+            ]);
+            if (written?.meta.changes === 1) {
+                return true;
+            }
+            // 确认丢失时只承认同一成员的同一张已保存图片。
+            return (
+                (await stmt(
+                    `SELECT 1 FROM turns t JOIN members m ON t.owner=m.name WHERE t.owner=? AND t.attempt=? AND t.jpeg=? AND m.digest=? AND m.access='active'`,
+                    owner,
+                    attempt,
+                    result.jpeg,
+                    binding,
+                ).first()) !== null
+            );
+        },
+        async pending(a, t, drawing) {
+            if (drawing) {
+                return changed(
+                    stmt(
+                        `UPDATE generation_claims SET image_model=?,image_files=?
+                    WHERE owner=? AND attempt=? AND session=? AND ${live}`,
+                        drawing.model,
+                        fileLabels(drawing.files),
+                        a.name,
+                        t.unique,
+                        a.token,
+                        ...auth(a),
+                    ),
+                );
+            }
             return (
                 (await stmt(
                     `SELECT 1 FROM generation_claims WHERE owner=? AND chat=? AND attempt=? AND ${live}`,
@@ -356,7 +448,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     t.id,
                     t.unique,
                     ...auth(a),
-                ).first()) !== null
+                ).first()) !== null || saved(a, t.unique)
             );
         },
         async image(a, id) {
@@ -369,6 +461,9 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             return z.object({ jpeg: z.string() }).nullable().parse(row)?.jpeg ?? null;
         },
         async commit(a, t, answer, model, files, result) {
+            if (result.jpeg && (await saved(a, t.unique))) {
+                return true;
+            }
             const [written] = await db.batch([
                 stmt(
                     `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,sources,jpeg)
@@ -376,7 +471,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 WHERE owner=? AND attempt=? AND session=? AND ${live}`,
                     answer,
                     model,
-                    JSON.stringify(files.map(({ name, kind }) => ({ name, kind }))),
+                    fileLabels(files),
                     JSON.stringify(result.sources),
                     result.jpeg ?? "",
                     a.name,
@@ -394,19 +489,19 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             return written?.meta.changes === 1;
         },
         async cancel(a, id, revision, requestId) {
-            const deleted = await changed(
-                stmt(
-                    `DELETE FROM generation_claims WHERE owner=? AND chat=? AND seq=? AND session=? AND request=? AND ${live}`,
-                    a.name,
-                    id,
-                    revision,
-                    a.token,
-                    requestId,
-                    ...auth(a),
-                ),
-            );
+            const deleted = await stmt(
+                `DELETE FROM generation_claims WHERE owner=? AND chat=? AND seq=? AND session=? AND request=? AND ${live}
+                RETURNING CASE WHEN image_model IS NOT NULL THEN attempt END AS drawing`,
+                a.name,
+                id,
+                revision,
+                a.token,
+                requestId,
+                ...auth(a),
+            ).first();
             if (deleted) {
-                return "cancelled";
+                const { drawing } = z.object({ drawing: z.uuid().nullable() }).parse(deleted);
+                return drawing ? { attempt: drawing } : "cancelled";
             }
             const saved = await stmt(
                 `SELECT 1 FROM turns WHERE owner=? AND chat=? AND seq=? AND ${live}`,

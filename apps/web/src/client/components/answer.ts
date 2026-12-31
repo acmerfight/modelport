@@ -4,6 +4,7 @@ import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkGfm from "remark-gfm";
 import type { Source } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
+import { sourceIdentity } from "../../shared/source.ts";
 import { CopyAction } from "./copy.ts";
 
 function cellText(cell: HTMLTableCellElement) {
@@ -49,7 +50,7 @@ export function renderAnswer(answer: string, sources: readonly Source[] = []) {
                 pre: Code,
                 table: Table,
                 a: ({ href, children, node }) => {
-                    const index = sources.findIndex((s) => s.url === href);
+                    const index = href ? sources.findIndex((s) => sourceIdentity(s.url) === sourceIdentity(href)) : -1;
                     const source = sources[index];
                     if (!source) {
                         return children;

@@ -1,12 +1,16 @@
+import { imageScope } from "@modelport/contracts";
+import { z } from "zod";
 import { cancellation, type EventData, entry, generationMs } from "../../shared/contracts/api.ts";
 import { toolPolicy } from "../../shared/tools.ts";
 import type { Actor, Provider, Settings, Store } from "../contracts/ports.ts";
 import { requireModel } from "../domain/catalog.ts";
 import { Fault, fault } from "../domain/error.ts";
+import { finalOutput } from "../domain/output.ts";
 import { access, parse, role } from "./access.ts";
 import { history } from "./history.ts";
 import { members } from "./members.ts";
 import { models } from "./models.ts";
+import { verifyProof } from "./secrets.ts";
 import { sessions } from "./sessions.ts";
 export function chatService(store: Store, port: Provider, config: Settings, waitUntil: (task: Promise<void>) => void) {
     const permissions = access(store, config);
@@ -16,7 +20,32 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
         ...sessions(store, config, permissions),
         ...members(store, port, config, permissions),
         ...preferences,
-        ...history(store),
+        ...history(store, (actor, attempt) => {
+            // 占用已删除，迟到的图片无法入账。通知网关尽快释放上游连接。
+            waitUntil(
+                secret(actor, actor.name)
+                    .then((key) => port.stopDrawing(key, attempt, AbortSignal.timeout(3000)))
+                    .catch(() => undefined),
+            );
+        }),
+        async saveImage(header: string | null, body: unknown) {
+            if (!(await verifyProof(config.management, header, imageScope(JSON.stringify(body))))) {
+                throw new Fault(401, "forbidden");
+            }
+            const { id, digest, attempt, output } = parse(
+                z.strictObject({
+                    id: z.int().positive(),
+                    digest: z.base64().length(44),
+                    attempt: z.uuid(),
+                    output: z.array(z.unknown()),
+                }),
+                body,
+            );
+            const { text, result } = finalOutput({ status: "completed", output }, "image", true, true);
+            if (text.length > 200000 || !(await store.saveImage("m-" + id, digest, attempt, text, result))) {
+                throw new Fault(403, "forbidden");
+            }
+        },
         async send(a: Actor, body: unknown, stop: AbortSignal, requestId: string | null) {
             role(a, false);
             const unique = crypto.randomUUID();
@@ -39,22 +68,27 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             const signal = AbortSignal.any([controller.signal, stop]);
             const deadline = setTimeout(() => {
                 controller.abort(new Fault(504, "timeout"));
-                disconnect();
+                waitUntil(release());
             }, generationMs);
+            let drawing = false;
             let cleanup: Promise<void> | undefined;
             function finish() {
                 clearTimeout(deadline);
                 stop.removeEventListener("abort", disconnect);
             }
-            function release() {
+            function release(detach = false) {
                 finish();
                 controller.abort();
+                // 页面断开后由网关交付图片。显式停止仍由取消接口撤销占用。
+                if (detach && drawing) {
+                    return Promise.resolve();
+                }
                 cleanup ??= claim.then((claimed) => (claimed ? store.release(input) : undefined));
                 return cleanup;
             }
             // 首字返回前还没有响应流，断开时也要等本次占用释放。
             function disconnect() {
-                waitUntil(release());
+                waitUntil(release(true));
             }
             stop.addEventListener("abort", disconnect, { once: true });
             try {
@@ -82,14 +116,16 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 if (unavailable) {
                     throw new Fault(400, "tool_unavailable");
                 }
-                if (!(await store.pending(a, input))) {
+                if (!(await store.pending(a, input, image ? { model, files: input.files } : undefined))) {
                     throw new Fault(403, "forbidden");
                 }
                 signal.throwIfAborted();
+                drawing = image && input.mode === "image";
                 const send = (image: boolean) =>
                     port.send(key, model, input.files, turns, input.text, signal, {
                         effort: input.reasoning_effort,
                         requestId: input.requestId,
+                        attempt: unique,
                         mode: input.mode,
                         search,
                         image,
@@ -116,9 +152,9 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 let answer = "";
                 let sealed = false;
                 let checkAt = 0;
-                const close = async () => {
+                const close = async (detach = false) => {
                     if (!sealed) {
-                        await release();
+                        await release(detach);
                     }
                     await source.return({ sources: [] });
                 };
@@ -128,6 +164,9 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                             const item = await source.next();
                             signal.throwIfAborted();
                             if (!item.done) {
+                                if (item.value.type === "status" && item.value.value === "drawing") {
+                                    drawing = true;
+                                }
                                 // 首段和长回答途中复核会话，避免每个分片都访问 D1。
                                 if (Date.now() >= checkAt) {
                                     if (!(await store.pending(a, input))) {
@@ -164,17 +203,17 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                                 : error instanceof Fault
                                   ? error
                                   : new Fault(502, "interrupted", error);
-                            await close();
+                            await close(stop.aborted || controller.signal.aborted);
                             return {
                                 type: "error",
                                 code: failure.code,
                             };
                         }
                     },
-                    cancel: close,
+                    cancel: () => close(true),
                 };
             } catch (error) {
-                await release();
+                await release(stop.aborted);
                 throw error;
             }
         },

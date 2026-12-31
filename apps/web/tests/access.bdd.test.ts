@@ -921,3 +921,17 @@ scenario(
         }
     },
 );
+
+scenario(
+    "Given a page reload during rapid effort changes, When the previous save arrives late, Then the newest reasoning choice survives",
+    async (t) => {
+        const { admin, call, create } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const writer = crypto.randomUUID();
+        const save = (sequence: number, reasoning_effort: string) =>
+            call(a, "/preferences", { model: "test-model", reasoning_effort, order: { writer, sequence } });
+        assert.equal((await save(2, "high")).status, 204);
+        assert.equal((await save(1, "medium")).status, 204);
+        assert.match(await (await call(a, "/models?details=1")).text(), /"preferred_effort":"high"/);
+    },
+);

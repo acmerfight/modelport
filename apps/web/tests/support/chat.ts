@@ -74,6 +74,23 @@ class Gateway {
     loseKeyReply = false;
     unavailableOnce = false;
     accessOffline = false;
+    private delivery: { id: number; digest: string; attempt: string; output: readonly unknown[] } | undefined;
+    async deliver(tamper = false) {
+        assert.ok(this.delivery);
+        const body = JSON.stringify(this.delivery);
+        const proof = createHmac("sha256", manager)
+            .update("modelport:image:v1\n" + body)
+            .digest("base64");
+        return (
+            await this.check(
+                new Request("https://chat.invalid/api/internal/image", {
+                    method: "POST",
+                    headers: { "content-type": "application/json", authorization: "Bearer " + proof },
+                    body: tamper ? JSON.stringify({ ...this.delivery, id: this.delivery.id + 1 }) : body,
+                }),
+            )
+        ).status;
+    }
     requests = 0;
     interrupt = false;
     denyImages = false;
@@ -185,6 +202,9 @@ class Gateway {
             }
         }
         const key = user.key;
+        if (path === "/v1/internal/drawing" && r.method === "DELETE") {
+            return new Response(null, { status: 204 });
+        }
         if (path === "/v1/capabilities") {
             return this.capabilitiesAvailable
                 ? Response.json({
@@ -323,7 +343,7 @@ class Gateway {
             : describe
               ? "red crane"
               : search
-                ? "[Beijing](https://example.org/beijing) [Shanghai](https://example.org/shanghai) ([example.org](https://example.org/shanghai)) [example.org](https://example.org/beijing) [other](https://evil.invalid/)"
+                ? "[Beijing](https://example.org/beijing) [Shanghai](https://example.org/shanghai) ([example.org](https://example.org/shanghai)) [example.org](https://example.org/beijing) [other](https://evil.invalid/) [weather](https://example.org/beijing/?utm_source=chatgpt.com)"
                 : Array.isArray(message)
                   ? data.model +
                     ":" +
@@ -336,6 +356,11 @@ class Gateway {
             ? [
                   { type: "url_citation", url: "https://example.org/beijing", title: "Beijing weather" },
                   { type: "url_citation", url: "https://example.org/shanghai", title: "Shanghai weather" },
+                  {
+                      type: "url_citation",
+                      url: "https://example.org/beijing/?utm_source=chatgpt.com",
+                      title: "Beijing weather",
+                  },
                   { type: "url_citation", url: "javascript:alert(1)", title: "X" },
               ]
             : [];
@@ -352,6 +377,15 @@ class Gateway {
                 : []),
             { type: "message", content: [{ type: "output_text", text: content, annotations }] },
         ];
+        const attempt = r.headers.get("X-ModelPort-Image-Attempt");
+        if (image && attempt) {
+            this.delivery = {
+                id: user.id,
+                digest: createHash("sha256").update(token).digest("base64"),
+                attempt,
+                output,
+            };
+        }
         const start = image
             ? 'data: {"type":"response.image_generation_call.generating"}\n\n'
             : search

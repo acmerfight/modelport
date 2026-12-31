@@ -27,6 +27,12 @@ try {
     db.exec(`INSERT INTO turns(owner,chat,seq,attempt,started,question,pending_session,pending_request)
         VALUES('m-1','chat',1,'working',101,'pending','session','client');`);
     apply("0010_generation_claims.sql");
+    apply("0011_image_delivery.sql");
+    assert.equal(
+        db.prepare("SELECT image_model FROM generation_claims WHERE attempt='working'").get()?.["image_model"],
+        null,
+    );
+    assert.equal(db.prepare("SELECT sequence FROM model_selection WHERE owner='m-1'").get()?.["sequence"], 0);
     db.exec("COMMIT");
     assert.equal(
         db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],

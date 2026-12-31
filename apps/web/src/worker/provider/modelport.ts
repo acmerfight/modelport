@@ -1,4 +1,4 @@
-import { managementPath } from "@modelport/contracts";
+import { cancelDrawingPath, imageAttemptHeader, managementPath } from "@modelport/contracts";
 import { z } from "zod";
 import { effort, grant, hostedTool, modelDetails, models, usage } from "../../shared/contracts/api.ts";
 import type { Provider } from "../contracts/ports.ts";
@@ -16,7 +16,14 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
     ) {
         throw new Fault(503, "configuration");
     }
-    async function call(key: string, signal: AbortSignal, body?: object, resource = "usage", requestId?: string) {
+    async function call(
+        key: string,
+        signal: AbortSignal,
+        body?: object,
+        resource = "usage",
+        requestId?: string,
+        attempt?: string,
+    ) {
         signal.throwIfAborted();
         let response: Response;
         try {
@@ -27,6 +34,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                         Authorization: "Bearer " + key,
                         "Content-Type": "application/json",
                         ...(requestId ? { "Idempotency-Key": requestId } : {}),
+                        ...(attempt ? { [imageAttemptHeader]: attempt } : {}),
                         Accept: body ? "text/event-stream" : "application/json",
                     },
                     body: body ? JSON.stringify(body) : null,
@@ -209,6 +217,17 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 return [];
             }
         },
+        async stopDrawing(key, attempt, signal) {
+            const res = await request(
+                new Request(url.origin + cancelDrawingPath, {
+                    method: "DELETE",
+                    headers: { Authorization: "Bearer " + key, [imageAttemptHeader]: attempt },
+                    signal,
+                    redirect: "error",
+                }),
+            );
+            await res.body?.cancel();
+        },
         async send(key, model, files, turns, question, signal, options) {
             const { search, image, mode, effort, requestId } = options;
             const attachmentContext = turns.some((turn) => turn.files?.length)
@@ -251,6 +270,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 },
                 "responses",
                 requestId,
+                image ? options.attempt : undefined,
             );
             if (!res.headers.get("content-type")?.includes("text/event-stream")) {
                 await res.body?.cancel();

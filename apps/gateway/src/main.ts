@@ -77,7 +77,7 @@ export async function startGateway(
         readonly oauth?: ReturnType<typeof modelPortAuth> | undefined;
     },
 ) {
-    const checkAccess = webAccess(options.webOrigin, options.managementKey);
+    const web = webAccess(options.webOrigin, options.managementKey);
     const { token, expectedAccount, checkpointPath, send = post } = options;
     if (!token || token.length < 32) {
         throw new GatewayError("weak_gateway_token", "Expected a strong gateway token");
@@ -101,11 +101,27 @@ export async function startGateway(
             );
         }
         const checkpoint = checkpointPath ? restartState(checkpointPath, token, auth.expectedAccount) : null;
-        return serveGateway({ ...options, toolClient, checkAccess, ...auth, checkpoint, authMode: options.oauth.mode });
+        return serveGateway({
+            ...options,
+            toolClient,
+            checkAccess: web?.checkAccess,
+            saveImage: web?.saveImage,
+            ...auth,
+            checkpoint,
+            authMode: options.oauth.mode,
+        });
     }
     const models = options.models ?? (await loadModels());
     const checkpoint = checkpointPath ? restartState(checkpointPath, token, expectedAccount) : null;
-    return serveGateway({ ...options, toolClient, checkAccess, models, send, checkpoint });
+    return serveGateway({
+        ...options,
+        toolClient,
+        checkAccess: web?.checkAccess,
+        saveImage: web?.saveImage,
+        models,
+        send,
+        checkpoint,
+    });
 }
 if (import.meta.main) {
     process.umask(0o077);

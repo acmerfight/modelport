@@ -3,6 +3,7 @@ import { type Catalog, catalogResult, modelGrant, type Preference } from "../../
 import { zh } from "../../shared/locale/zh.ts";
 import { notice, read, request } from "../services/api.ts";
 
+import { preferenceDrafts } from "../services/preferences.ts";
 import { type Query, snapshot } from "./state.ts";
 export type ModelState = {
     readonly result: Query<Catalog>;
@@ -40,6 +41,9 @@ export function createModels(name: string) {
     const lifetime = new AbortController();
     let current: AbortController | undefined;
     let writes = Promise.resolve();
+    const drafts = preferenceDrafts(name);
+    let pending: Preference[] = [];
+    let order: Preference["order"];
     async function load() {
         if (lifetime.signal.aborted) {
             return;
@@ -58,6 +62,12 @@ export function createModels(name: string) {
                         ? { kind: "ready", value: catalog }
                         : { kind: "failed", message: zh.modelFail },
                 });
+                for (const item of drafts.read()) {
+                    if (item.order) {
+                        prefer(item);
+                    }
+                }
+                drafts.write(pending);
             }
         } catch (e) {
             if (!c.signal.aborted) {
@@ -73,16 +83,25 @@ export function createModels(name: string) {
         if (modelGrant(result.value.items, change.model, change.reasoning_effort).kind !== "granted") {
             return;
         }
-        state.setState({ result: { kind: "ready", value: withPreference(result.value, change) } });
+        // 仅保留每个模型尚未确认的最后一次选择，切换回来时带上未保存的档位。
+        const previous = pending.find((item) => item.model === change.model);
+        order = change.order ?? { writer: order?.writer ?? crypto.randomUUID(), sequence: (order?.sequence ?? 0) + 1 };
+        const item = { ...previous, ...change, order };
+        pending = pending.filter((value) => value.model !== item.model);
+        pending.push(item);
+        drafts.write(pending);
+        state.setState({ result: { kind: "ready", value: withPreference(result.value, item) } });
         // 快速切换时按操作顺序写入，退出前等最后一次保存完成。
         const { signal } = lifetime;
         writes = writes.then(async () => {
-            if (signal.aborted) {
+            if (signal.aborted || !pending.includes(item)) {
                 return;
             }
             try {
-                await request(name, "/preferences", change, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+                await request(name, "/preferences", item, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
                 if (!signal.aborted) {
+                    pending = pending.filter((value) => value !== item);
+                    drafts.write(pending);
                     state.setState({ preferenceError: "" });
                 }
             } catch {
@@ -106,6 +125,8 @@ export function createModels(name: string) {
         stop() {
             current?.abort();
             lifetime.abort();
+            pending = [];
+            drafts.write(pending);
         },
     };
 }

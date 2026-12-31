@@ -58,11 +58,29 @@ export type Store = {
     readonly threads: (
         actor: Actor,
         keyword?: string,
-    ) => Promise<readonly { readonly id: string; readonly title: string; readonly updated: number }[]>;
+    ) => Promise<
+        readonly {
+            readonly id: string;
+            readonly title: string;
+            readonly updated: number;
+            readonly pending?: boolean | undefined;
+        }[]
+    >;
     readonly turns: (actor: Actor, id: string) => Promise<readonly Turn[]>;
     readonly remove: (actor: Actor, id: string, revision?: number) => Promise<"deleted" | "changed" | "missing">;
     readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
-    readonly pending: (actor: Actor, input: Attempt) => Promise<boolean>;
+    readonly saveImage: (
+        owner: string,
+        digest: string,
+        attempt: string,
+        answer: string,
+        result: Result,
+    ) => Promise<boolean>;
+    readonly pending: (
+        actor: Actor,
+        input: Attempt,
+        drawing?: { readonly model: string; readonly files: readonly Attachment[] },
+    ) => Promise<boolean>;
     readonly image: (actor: Actor, id: string) => Promise<string | null>;
     readonly commit: (
         actor: Actor,
@@ -78,7 +96,7 @@ export type Store = {
         id: string,
         revision: number,
         requestId: string,
-    ) => Promise<"committed" | "cancelled" | "absent">;
+    ) => Promise<"committed" | "cancelled" | "absent" | { readonly attempt: string }>;
     readonly clean: () => Promise<void>;
 };
 export type Provider = {
@@ -87,6 +105,7 @@ export type Provider = {
     readonly usage: (key: string, signal: AbortSignal) => Promise<Usage>;
     readonly models: (key: string, signal: AbortSignal) => Promise<readonly string[]>;
     readonly capabilities: (key: string, signal: AbortSignal) => Promise<readonly ModelDetails[]>;
+    readonly stopDrawing: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
     readonly send: (
         key: string,
         model: string,
@@ -96,6 +115,7 @@ export type Provider = {
         signal: AbortSignal,
         options: {
             readonly requestId: string;
+            readonly attempt: string;
             readonly mode: Mode;
             readonly search: boolean;
             readonly image: boolean;
