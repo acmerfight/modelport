@@ -100,14 +100,14 @@ export function createChat(name: string) {
             window.history.replaceState(null, "");
         }
     }
-    function stop() {
+    function stop(reason: "session" | "unload") {
         lifetime.abort();
         const { work } = get();
         if (work.kind !== "idle") {
             work.controller.abort();
         }
         threads.stop();
-        models.stop();
+        models.stop(reason);
         balance.stop();
     }
     function reset(id: string, rows: readonly Turn[], keepDraft = false) {
