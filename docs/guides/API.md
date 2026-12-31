@@ -21,6 +21,21 @@ metadata:
 
 `GET /v1/capabilities` 可确认网关提供的能力。客户端还需要实现对应的请求、结果解码和展示。比如支持上传图片只说明能读图。改图需要在同一条 Responses 输入里同时提交参考图、修改描述和图片工具声明。共用 Key 时共用额度、并发和撤销状态，建议给不同使用者分别发放个人 Key。
 
+## 服务速度与推理强度
+
+ModelPort 只提供 **Standard**。保持客户端的速度设置为 Standard 即可。模型及推理强度可以独立选择，具体取值见 `GET /v1/capabilities` 中的 `reasoning_efforts`。该接口的 `service_tiers` 仅有 `default`，`default_service_tier` 也是 `default`。
+
+| 接入方式 | 如何选择 Standard |
+| --- | --- |
+| Responses、压缩、Chat Completions、图片生成 | 省略 `service_tier`，或传 `"default"`、`"auto"`。网关将这三种输入统一为 Standard。 |
+| Messages | 也接受此协议的 `service_tier: "standard_only"` 和 `speed: "standard"`。同时传多个选择时，每个值都要符合规则。 |
+| Codex CLI 和桌面端 | 网关模型目录不提供加速选项。客户端若保留了旧选择，按[配置与排障](CODEX.md#遇到问题)切回 Standard。 |
+| Web 和 MCP 工具 | 不提供速度参数。生成、搜索和改图沿用同一网关策略。 |
+
+`fast`、`priority`、`ultrafast`、`flex`、未知值及非法类型都会收到 HTTP 400，错误码为 `unsupported_service_tier`，`error.param` 标明需修改的字段。WebSocket 的创建和预热帧返回相同状态与错误码。请先修正设置，再重新发送。被拒请求不会进入推理队列、调用模型、预留额度或扣点。兼容采样模式不放宽此规则。
+
+[公开 API 的 Fast 文档](https://developers.openai.com/api/docs/guides/fast-mode)说明了 `priority` 与 `fast` 的关系。ModelPort 向公开 Responses API 显式发送 `service_tier: "default"`，避免继承项目的加速配置。Codex 原生协议则省略速度覆盖字段。两种上游都保留模型支持的推理强度。
+
 ## 远程 MCP
 
 需要已部署 `/mcp` 的网关。从 1.1.0 起，[配置页](https://chat.strayhum.com/setup)提供的安装命令会自动配置远程图片工具。先完全退出 Codex，按提示输入个人 Key 后重新打开。CLI 和桌面端共用同一个 Codex 配置目录时只配置一次。搜索沿用 Codex 原生设置。
@@ -58,7 +73,7 @@ metadata:
 | `DELETE /v1/files/{file_id}` | 删除当前账号下的附件引用 |
 | `POST /v1/audio/transcriptions` | multipart 上传音频，使用本地 Whisper small 转写 |
 | `POST /v1/images/generations` | 生成单张图片，返回 data[0].b64_json |
-| `GET /v1/capabilities` | 模型能力表，包含输入类型、推理档位、采样、缓存和续接策略 |
+| `GET /v1/capabilities` | 模型能力表，包含输入类型、服务速度、推理档位、采样、缓存和续接策略 |
 | `GET /v1/status` | 仅所有者可查各模型被动健康状态 |
 | `POST /v1/messages` | Messages 子集，接受 x-api-key 或 Bearer，支持 JSON 和 SSE |
 | `GET /v1/usage` | 本地扩展，返回当前套餐额度、用量、到期时间和待核对笔数 |
@@ -203,7 +218,9 @@ HTTP 错误采用 `{"error":{"message":"…","type":"invalid_request_error","par
 
 上游返回 429、503、504 或连续 3 个短请求的上游首段文字耗时超过 6 秒时降并发。连续 6 个短请求低于 4 秒后加 1，调整后冷却 10 秒。排队耗时不参与判定，已执行的请求不会中断。`scheduling.limit` 是当前上限，`reductions` 和 `recoveries` 是调整次数。
 
-上传、图片生成接口、压缩、声明长度超过 64 KiB 的请求按长任务处理。其余可提前解析的小型 JSON 若声明输出上限超过 1024 Token，也按长任务处理。跨账号优先调度短请求，当前上限为 6 且已有 4 个长任务执行时，新长任务最多让位 1.5 秒后可借用空位。等待满 5 秒则恢复正常轮转优先级，仍须等到有空位。
+推理 JSON 在入队前完成解析和速度校验。每个网关进程最多同时读取 48 个 JSON 请求，读取和等待调度期间按正文大小合计限制为 32 MiB，解压后按展开大小计。超出并发或缓冲预算返回 429。执行、取消或拒绝后释放相应预算。文件上传仍在取得执行槽后读取。
+
+上传、图片生成接口、上下文压缩、解码后正文超过 64 KiB 的请求按长任务处理。其余 JSON 若声明输出上限超过 1024 Token，也按长任务处理。跨账号优先调度短请求，当前上限为 6 且已有 4 个长任务执行时，新长任务最多让位 1.5 秒后可借用空位。等待满 5 秒则恢复正常轮转优先级，仍须等到有空位。
 
 每个进程按全局 150 万、单身份 60 万 Token/分钟补充令牌，允许突发使用一分钟的量。`tokenRate` 显示补充速率和拒绝次数。发往模型前估算输入和输出，输出预留最多 4096，未指定时按 1024。完成后用实际用量校正，含缓存输入。用量缺失时保留估算，超出预留从后续余额抵扣。暂时不足返回 429 `token_rate_limited` 和 `Retry-After`，单次估算超出容量返回 413 `token_budget_too_large`。本地拒绝不扣套餐点数。以上均为本机试运行参数。
 
