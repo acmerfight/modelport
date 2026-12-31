@@ -7,7 +7,7 @@ import { z } from "zod";
 import { handle } from "../../src/worker/http/routes.ts";
 import { modelPort } from "../../src/worker/provider/modelport.ts";
 import { chatService } from "../../src/worker/service/chat.ts";
-import { recoverDrawings } from "../../src/worker/service/drawings.ts";
+import { recoverDeliveries } from "../../src/worker/service/delivery.ts";
 import { retrySuspensions } from "../../src/worker/service/suspensions.ts";
 import { type Database, repository } from "../../src/worker/storage/repository.ts";
 
@@ -16,7 +16,7 @@ export const first = "sk-month-" + "a".repeat(64),
     second = "sk-month-" + "b".repeat(64);
 const replacement = "sk-month-" + "c".repeat(64);
 export const password = "only-a-test-secret";
-function database(t: TestContext): Database {
+function database(t: TestContext): Database & { failReceipt: () => void; restore: () => void } {
     const db = new DatabaseSync(":memory:");
     t.after(() => db.close());
     const migrations = new URL("../../migrations/", import.meta.url);
@@ -26,6 +26,11 @@ function database(t: TestContext): Database {
         db.exec(readFileSync(new URL(name, migrations), "utf8"));
     }
     return {
+        failReceipt: () =>
+            db.exec(
+                "CREATE TRIGGER unavailable BEFORE INSERT ON delivery_receipts BEGIN SELECT RAISE(ABORT,'unavailable'); END",
+            ),
+        restore: () => db.exec("DROP TRIGGER unavailable"),
         async batch(statements) {
             db.exec("BEGIN");
             try {
@@ -79,6 +84,9 @@ class Gateway {
     private readonly results = new Map<string, readonly unknown[]>();
     requests = 0;
     interrupt = false;
+    truncated = false;
+    receiptsOffline = false;
+    readonly delivered = new Set<string>();
     denyImages = false;
     exhausted = false;
     pause: { hit: () => void; resume: Promise<void> } | undefined;
@@ -164,8 +172,8 @@ class Gateway {
         if (!user?.active) {
             return new Response(null, { status: 401 });
         }
-        if (path === "/v1/internal/drawing" && r.method === "GET") {
-            const attempt = r.headers.get("X-ModelPort-Image-Attempt");
+        if (path === "/v1/internal/delivery" && r.method === "GET") {
+            const attempt = r.headers.get("X-ModelPort-Attempt");
             const output = this.results.get(token + "/" + attempt);
             if (!this.ready || !output) {
                 return new Response(null, { status: 404 });
@@ -173,7 +181,16 @@ class Gateway {
             return Response.json({ status: "completed", output });
         }
         const key = user.key;
-        if (path === "/v1/internal/drawing" && r.method === "DELETE") {
+        if (path === "/v1/internal/delivery" && r.method === "PUT") {
+            if (this.receiptsOffline) {
+                return new Response(null, { status: 503 });
+            }
+            const attempt = r.headers.get("x-modelport-attempt");
+            assert.ok(attempt);
+            this.delivered.add(token + "/" + attempt);
+            return new Response(null, { status: 204 });
+        }
+        if (path === "/v1/internal/delivery" && r.method === "DELETE") {
             return new Response(null, { status: 204 });
         }
         if (path === "/v1/capabilities") {
@@ -224,7 +241,7 @@ class Gateway {
         if (this.empty.has(key)) {
             return new Response("private-upstream", { status: 402 });
         }
-        assert.equal(path, "/v1/responses");
+        assert.equal(path, "/v1/internal/delivery");
         assert.ok(z.uuid().safeParse(r.headers.get("Idempotency-Key")).success);
         const data = z
             .strictObject({
@@ -348,7 +365,7 @@ class Gateway {
                 : []),
             { type: "message", content: [{ type: "output_text", text: content, annotations }] },
         ];
-        const attempt = r.headers.get("X-ModelPort-Image-Attempt");
+        const attempt = r.headers.get("X-ModelPort-Attempt");
         if (image && attempt) {
             this.results.set(token + "/" + attempt, output);
         }
@@ -359,7 +376,18 @@ class Gateway {
               : "";
         const end =
             "data: " +
-            JSON.stringify({ type: "response.completed", response: { status: "completed", output } }) +
+            JSON.stringify(
+                this.truncated
+                    ? {
+                          type: "response.incomplete",
+                          response: {
+                              status: "incomplete",
+                              incomplete_details: { reason: "max_output_tokens" },
+                              output,
+                          },
+                      }
+                    : { type: "response.completed", response: { status: "completed", output } },
+            ) +
             "\n\ndata: [DONE]\n\n";
         const pause = this.streamPause;
         if (pause) {
@@ -405,7 +433,8 @@ export async function signIn(call: Call, name: string, pass: string) {
 }
 export function setup(t: TestContext, management = manager) {
     const peer = new Gateway();
-    const store = repository(database(t));
+    const storage = database(t);
+    const store = repository(storage);
     const port = modelPort("https://gateway.invalid/v1", (r) => peer.reply(r), management);
     const settings = { admin: password, secret: "z".repeat(40) };
     const api = chatService(store, port, settings, (task) => t.after(() => task));
@@ -427,8 +456,9 @@ export function setup(t: TestContext, management = manager) {
         );
     return {
         peer,
+        storage,
         call,
-        recover: () => recoverDrawings(store, port, settings.secret),
+        recover: () => recoverDeliveries(store, port, settings.secret),
         scheduled: (at: number) => retrySuspensions(store, port, settings.secret, at),
         direct: (key: string) =>
             peer.reply(

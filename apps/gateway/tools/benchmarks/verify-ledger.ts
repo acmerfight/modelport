@@ -35,7 +35,8 @@ try {
                 }
                 const state = i % 10 === 1 ? "rejected" : i % 10 === 2 ? "waived" : "settled";
                 const cost = state === "settled" ? 3 : 0;
-                ledger.settle(id, period, null, cost, cost, state);
+                ledger.meter(id, null, cost);
+                ledger.settle(id, period, cost, state);
             }
         });
         const stored = () => ledger.balance(period).used;
@@ -47,7 +48,7 @@ try {
         assert.equal(totals.pending_review, 5000);
         assert.equal(totals.pending, 5000);
         assert.equal(totals.tokens.requests, 35000);
-        assert.throws(() => ledger.transaction(() => ledger.settle("3", period, null, 3, 3, "settled")), {
+        assert.throws(() => ledger.transaction(() => ledger.settle("3", period, 3, "settled")), {
             code: "debit_conflict",
         });
         assert.equal(stored(), computed());

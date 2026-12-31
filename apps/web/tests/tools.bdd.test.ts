@@ -94,8 +94,17 @@ scenario(
         const cut = await call(user, "/chats", { id, revision: 0, text: "draw", mode: "image" });
         assert.match(await cut.text(), /interrupted/);
         assert.equal((await call(user, "/chats/" + id)).status, 404);
+        assert.equal((await call(user, "/chats", { id, revision: 0, text: "draw", mode: "image" })).status, 409);
         assert.equal(
-            (await call(user, "/chats", { id, revision: 0, model: "vision", text: "draw", mode: "image" })).status,
+            (
+                await call(user, "/chats", {
+                    id: crypto.randomUUID(),
+                    revision: 0,
+                    model: "vision",
+                    text: "draw",
+                    mode: "image",
+                })
+            ).status,
             400,
         );
         assert.equal(peer.requests, 2);
@@ -194,5 +203,50 @@ scenario(
         assert.equal((await call(owner, "/members/" + bob.name, { active: true })).status, 204);
         const fresh = await signIn(call, "bob", bob.password);
         assert.equal((await call(fresh, "/chats/" + id)).status, 404);
+    },
+);
+
+scenario(
+    "Given a finished image with truncated text, When settlement is offline, Then history is durable and recovery confirms one delivery",
+    async (t) => {
+        const { call, admin, create, peer, recover } = setup(t);
+        const user = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        peer.truncated = true;
+        peer.receiptsOffline = true;
+        const stream = await call(user, "/chats", { id, revision: 0, mode: "image", text: "draw" });
+        assert.match(await stream.text(), /"done"/);
+        const [turn] = history.parse(await (await call(user, "/chats/" + id)).json());
+        assert.ok(turn?.image);
+        assert.equal(peer.delivered.size, 0);
+        peer.receiptsOffline = false;
+        await recover();
+        await recover();
+        assert.equal(peer.delivered.size, 1);
+        assert.equal((await call(user, "/chats", { id, revision: 0, mode: "image", text: "draw" })).status, 409);
+        assert.equal(peer.used(first), 1);
+    },
+);
+
+scenario(
+    "Given a transient failure writing the receipt, When history recovers concurrently with a retry, Then exactly one original result is visible and confirmed",
+    async (t) => {
+        const { call, admin, create, peer, storage, recover } = setup(t);
+        const user = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const data = { id, revision: 0, text: "draw", mode: "image" };
+        storage.failReceipt();
+        assert.match(await (await call(user, "/chats", data)).text(), /interrupted/);
+        assert.equal((await call(user, "/chats/" + id)).status, 404);
+        assert.equal(peer.delivered.size, 0);
+        storage.restore();
+        peer.ready = true;
+        const [resubmit] = await Promise.all([call(user, "/chats", data), recover(), call(user, "/chats")]);
+        assert.equal(resubmit.status, 409);
+        const turns = history.parse(await (await call(user, "/chats/" + id)).json());
+        assert.equal(turns.length, 1);
+        assert.ok(turns[0]?.image);
+        assert.equal(peer.delivered.size, 1);
+        assert.equal(peer.used(first), 1);
     },
 );

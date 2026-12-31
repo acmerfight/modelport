@@ -14,10 +14,22 @@ PRAGMA busy_timeout=2500;
       measured INTEGER, charged INTEGER, state TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS debit_period ON debits(period,state);
 
-CREATE TABLE IF NOT EXISTS drawing_results (
-    attempt TEXT PRIMARY KEY NOT NULL,
-    request TEXT UNIQUE NOT NULL REFERENCES debits(request),
-    expires INTEGER NOT NULL,
-    payload TEXT NOT NULL CHECK(json_valid(payload))
-);
-CREATE INDEX IF NOT EXISTS drawing_expiry ON drawing_results(expires);
+-- An operation remains unique after its private output is erased.
+CREATE TABLE IF NOT EXISTS generation_deliveries (
+    request TEXT PRIMARY KEY NOT NULL REFERENCES debits(request),
+    attempt TEXT NOT NULL UNIQUE,
+    payload TEXT CHECK(payload IS NULL OR json_valid(payload)),
+    confirmed_at INTEGER,
+    CHECK(confirmed_at IS NULL OR payload IS NULL)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS outstanding_results ON generation_deliveries(request) WHERE payload IS NOT NULL;
+
+CREATE TRIGGER IF NOT EXISTS require_delivery
+BEFORE UPDATE OF state ON debits
+WHEN NEW.state='settled' AND EXISTS (
+    SELECT 1 FROM generation_deliveries WHERE request=NEW.request AND confirmed_at IS NULL
+)
+BEGIN
+    SELECT RAISE(ABORT,'unconfirmed_delivery');
+END;

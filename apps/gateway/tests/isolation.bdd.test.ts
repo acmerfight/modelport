@@ -10,7 +10,7 @@ import { openMonthly } from "../src/service/monthly.ts";
 import { replies } from "../tools/support/responses.ts";
 
 import type { TestContext } from "./support/scenario.ts";
-import { lastText, scenario } from "./support/scenario.ts";
+import { deliverTurn, lastText, scenario } from "./support/scenario.ts";
 
 const model = "gpt-6.3-astra";
 async function setup(
@@ -80,12 +80,14 @@ async function setup(
         db.close();
     });
     const call = (u: typeof a, input: string, args = {}, signal?: AbortSignal) =>
-        fetch(gw.url + "/responses", {
-            method: "POST",
-            headers: { connection: "close", authorization: "Bearer " + u.key },
-            body: JSON.stringify({ model, input, ...args }),
-            signal: signal ?? null,
-        });
+        u.key.startsWith("sk-web-")
+            ? deliverTurn(gw.url, u.key, { model, input, ...args }, signal ?? t.signal)
+            : fetch(gw.url + "/responses", {
+                  method: "POST",
+                  headers: { connection: "close", authorization: "Bearer " + u.key },
+                  body: JSON.stringify({ model, input, ...args }),
+                  signal: signal ?? null,
+              });
     const status = async () =>
         replies.status.parse(
             await (

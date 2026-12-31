@@ -89,7 +89,16 @@ async function server(t: TestContext) {
             }
             yield { type: "response.output_item.done", item: img };
             const status = lastText(q.body) === "truncated" ? "incomplete" : "completed";
-            yield { type: `response.${status}`, response: { status, output: [img], usage, tool_usage } };
+            yield {
+                type: `response.${status}`,
+                response: {
+                    status,
+                    output: [img],
+                    usage,
+                    tool_usage,
+                    ...(status === "incomplete" && { incomplete_details: { reason: "max_output_tokens" } }),
+                },
+            };
         },
     });
     const link = await startLink({ base: gw.url });
@@ -212,19 +221,19 @@ scenario(
     },
 );
 scenario(
-    "Given a Web drawing, When the owner retrieves the result twice, Then the same result is recoverable without Web or a new charge",
+    "Given a saved result, When acknowledgements race or never arrive, Then only confirmed delivery charges once",
     async (t, clock) => {
         const { db, gw, a, b } = await server(t);
         const web = "sk-web-" + "6".repeat(64);
         db.manage({ action: "link", email: "amber@example.test", web, api: true });
         const draw = (attempt: string, input = "demo") =>
-            fetch(gw.url + "/responses", {
+            fetch(gw.url + "/internal/delivery", {
                 method: "POST",
                 headers: {
                     authorization: "Bearer " + web,
                     "content-type": "application/json",
                     "idempotency-key": attempt,
-                    "x-modelport-image-attempt": attempt,
+                    "x-modelport-attempt": attempt,
                 },
                 body: JSON.stringify({
                     model,
@@ -236,8 +245,8 @@ scenario(
         const other = "sk-web-" + "7".repeat(64);
         db.manage({ action: "link", email: "blue@example.test", web: other, api: true });
         const recover = (key: string, attempt: string) =>
-            fetch(gw.url + "/internal/drawing", {
-                headers: { authorization: "Bearer " + key, "x-modelport-image-attempt": attempt },
+            fetch(gw.url + "/internal/delivery", {
+                headers: { authorization: "Bearer " + key, "x-modelport-attempt": attempt },
                 signal: t.signal,
             });
         const invalid = crypto.randomUUID();
@@ -247,7 +256,16 @@ scenario(
         const id = crypto.randomUUID();
         assert.equal((await draw(id)).status, 200);
         assert.equal((await draw(id)).status, 409);
-        assert.equal(db.info(a.id).used_points, 4.5984);
+        assert.equal(db.info(a.id).used_points, 0);
+        assert.ok(db.info(a.id).reserved_points > 0);
+        const acknowledge = (attempt: string, credential = web) =>
+            fetch(gw.url + "/internal/delivery", {
+                method: "PUT",
+                headers: { authorization: "Bearer " + credential, "x-modelport-attempt": attempt },
+                signal: t.signal,
+            });
+        assert.equal((await acknowledge(id, other)).status, 404);
+        assert.equal((await acknowledge(id, a.key)).status, 403);
         for (const key of [a.key, b.key]) {
             assert.equal((await recover(key, id)).status, 403);
         }
@@ -258,9 +276,18 @@ scenario(
             assert.match(await res.text(), /image_generation_call/);
         }
         assert.equal((await recover(web, crypto.randomUUID())).status, 404);
+        const receipts = await Promise.all([acknowledge(id), acknowledge(id)]);
+        assert.deepEqual(
+            receipts.map((r) => r.status),
+            [204, 204],
+        );
+        assert.equal(db.info(a.id).used_points, 4.5984);
+        assert.equal(db.info(a.id).image_generation.count, 1);
+        assert.equal(db.info(a.id).reserved_points, 0);
+        assert.equal((await recover(web, id)).status, 404);
         const drawing = crypto.randomUUID();
-        const headers = { authorization: "Bearer " + web, "x-modelport-image-attempt": drawing };
-        const stream = await fetch(gw.url + "/responses", {
+        const headers = { authorization: "Bearer " + web, "x-modelport-attempt": drawing };
+        const stream = await fetch(gw.url + "/internal/delivery", {
             method: "POST",
             headers: { ...headers, "content-type": "application/json", "idempotency-key": drawing },
             body: JSON.stringify({
@@ -272,7 +299,7 @@ scenario(
             }),
         });
         assert.equal(stream.status, 200);
-        const cancel = gw.url + "/internal/drawing";
+        const cancel = gw.url + "/internal/delivery";
         assert.equal(
             (await fetch(cancel, { method: "DELETE", headers: { ...headers, authorization: "Bearer " + a.key } }))
                 .status,
@@ -284,10 +311,19 @@ scenario(
         assert.equal(db.info(a.id).pending_review, 0);
         assert.equal(db.info(a.id).used_points, 4.5984);
         assert.equal((await recover(web, drawing)).status, 404);
+        const missing = crypto.randomUUID();
+        assert.equal((await draw(missing, "truncated")).status, 200);
+        assert.equal((await recover(web, missing)).status, 200);
+        assert.equal(db.info(a.id).used_points, 4.5984);
         db.manage({ action: "disable", id: a.id, web, version: 1 });
+        assert.equal((await acknowledge(missing)).status, 401);
         assert.equal((await recover(web, id)).status, 401);
         db.manage({ action: "enable", id: a.id, web, version: 2 });
-        await clock.tickAsync(15 * 60_000);
+        await clock.tickAsync(16 * 60_000);
+        assert.equal((await acknowledge(missing)).status, 410);
+        assert.equal((await acknowledge(id)).status, 204);
+        assert.equal(db.info(a.id).pending, 0);
+        assert.equal(db.info(a.id).reserved_points, 0);
         assert.equal((await recover(web, id)).status, 404);
         assert.equal(db.info(a.id).used_points, 4.5984);
     },

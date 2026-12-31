@@ -12,16 +12,10 @@ export function settlement(
 ) {
     const { transaction } = ledger;
     const retries = new Map<string, NodeJS.Timeout>();
-    function postDebit(
-        request: string,
-        period: number,
-        usage: Usage | null | undefined,
-        measured: number,
-        state: "settled" | "rejected" | "waived",
-    ) {
+    function postDebit(request: string, period: number, measured: number, state: "settled" | "rejected" | "waived") {
         const p = ledger.balance(period);
         const charged = Math.min(funds(p, held(period, request)).available, measured);
-        ledger.settle(request, period, usage, measured, charged, state);
+        ledger.settle(request, period, charged, state);
         return charged / unit;
     }
 
@@ -31,16 +25,75 @@ export function settlement(
             if (d?.state !== "pending") {
                 return;
             }
+            const delivery = ledger.awaitingDelivery(request);
+            if (delivery === "ready") {
+                return;
+            }
+            if (delivery === "running") {
+                ledger.waiveDelivery(request);
+                return 0;
+            }
             const measured = rejected ? 0 : microPoints(d.model, usage);
             if (measured === null) {
                 ledger.release(request);
                 return;
             }
-            return postDebit(request, d.period, usage, measured, rejected ? "rejected" : "settled");
+            ledger.meter(request, usage, measured);
+            return postDebit(request, d.period, measured, rejected ? "rejected" : "settled");
         });
     }
     return {
         settle,
+        stageDelivery(request: string, payload: string, usage: Usage | null | undefined, lifetime: number) {
+            return transaction(() => {
+                const debit = ledger.debit(request);
+                const at = now();
+                if (debit?.state !== "pending" || !ledger.stage(request, payload, at, at + lifetime)) {
+                    return false;
+                }
+                const measured = microPoints(debit.model, usage);
+                ledger.meter(request, measured === null ? null : usage, measured);
+                return true;
+            });
+        },
+        acknowledge(member: number, attempt: string) {
+            return transaction(() => {
+                const delivery = ledger.delivery(member, attempt);
+                if (!delivery) {
+                    return "missing";
+                }
+                if (delivery.confirmed) {
+                    return "confirmed";
+                }
+                const at = now();
+                if (!delivery.pending || delivery.until <= at) {
+                    return "expired";
+                }
+                if (!delivery.payload) {
+                    return "running";
+                }
+                const { request, period, measured } = delivery;
+                ledger.confirmDelivery(request, at);
+                if (measured === null) {
+                    ledger.release(request);
+                } else {
+                    postDebit(request, period, measured, "settled");
+                }
+                return "confirmed";
+            });
+        },
+        cancelDelivery(member: number, attempt: string) {
+            return transaction(() => {
+                const item = ledger.delivery(member, attempt);
+                if (item?.confirmed) {
+                    return false;
+                }
+                if (item?.pending) {
+                    ledger.waiveDelivery(item.request);
+                }
+                return true;
+            });
+        },
         reviewCount: () => ledger.reviewCount(now()),
         listPending(name?: string) {
             return ledger.pending(name, now());
@@ -58,7 +111,8 @@ export function settlement(
                 if (measured === null) {
                     throw memberError("invalid_usage");
                 }
-                const charged = postDebit(request, debit.period, usage, measured, decision);
+                ledger.meter(request, usage, measured);
+                const charged = postDebit(request, debit.period, measured, decision);
                 ledger.recordReview(request, decision, at);
                 return {
                     request,

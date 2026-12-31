@@ -5,6 +5,7 @@ import {
     history,
     labels,
     members,
+    mode,
     preferences,
     sources,
     threads,
@@ -36,7 +37,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
     async function saved(a: Actor, attempt: string) {
         return (
             (await stmt(
-                `SELECT 1 FROM turns WHERE owner=? AND attempt=? AND jpeg IS NOT NULL AND ${live}`,
+                `SELECT 1 FROM turns WHERE owner=? AND attempt=? AND ${live}`,
                 a.name,
                 attempt,
                 ...auth(a),
@@ -268,9 +269,9 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             const data = await stmt(
                 `WITH visible AS (
  SELECT chat,seq,question,answer,attachments,started,0 AS drawing FROM turns WHERE owner=?
- UNION ALL SELECT c.chat,c.seq,c.question,'',c.image_files,c.started,1 FROM generation_claims c
+ UNION ALL SELECT c.chat,c.seq,c.question,'',c.files,c.started,1 FROM generation_claims c
  JOIN sessions s ON s.token=c.session AND s.name=c.owner
- WHERE c.owner=? AND c.image_model IS NOT NULL AND c.started>? AND s.expires>? AND s.version=?
+ WHERE c.owner=? AND c.model IS NOT NULL AND c.started>? AND s.expires>? AND s.version=?
 )
  SELECT chat id,substr(max(CASE WHEN seq=0 THEN question END),1,128) title,
  max(CASE WHEN seq=0 THEN json_extract(attachments,'$[0].name') END) file,max(started) updated,max(drawing) drawing FROM visible
@@ -356,7 +357,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     `INSERT INTO generation_claims(owner,chat,seq,attempt,started,question,session,request)
  SELECT ?,?,?,?,?,?,?,? WHERE ${live} AND (SELECT count(*) FROM turns WHERE owner=? AND chat=?)=?
  ON CONFLICT(owner,chat) DO UPDATE SET seq=excluded.seq,attempt=excluded.attempt,started=excluded.started,question=excluded.question,
- session=excluded.session,request=excluded.request,image_model=NULL,image_files=NULL
+ session=excluded.session,request=excluded.request,model=NULL,files=NULL,mode=NULL,recover_at=NULL
  WHERE generation_claims.started<? OR NOT EXISTS(
  SELECT 1 FROM sessions WHERE token=generation_claims.session AND name=generation_claims.owner AND version=? AND expires>?)`,
                     a.name,
@@ -377,41 +378,69 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 ),
             );
         },
-        async drawings(at, owner) {
+        async receipts(at) {
             const data = await stmt(
-                `SELECT c.owner,c.attempt,m.digest,m.cipher
-                 FROM generation_claims c JOIN members m ON m.name=c.owner JOIN sessions s ON s.token=c.session AND s.name=c.owner
-                 WHERE c.image_model IS NOT NULL AND m.access='active' AND m.version=s.version AND s.expires>? AND c.started>?
-                 AND (?='' OR c.owner=?) ORDER BY c.started LIMIT 8`,
+                `UPDATE delivery_receipts SET retry_at=?
+               WHERE attempt IN (SELECT r.attempt FROM delivery_receipts r JOIN members m ON m.name=r.owner
+               WHERE r.retry_at<=? AND m.access='active' ORDER BY r.retry_at LIMIT 12)
+               RETURNING owner,attempt,(SELECT cipher FROM members WHERE name=delivery_receipts.owner) cipher`,
+                at + 30000,
+                at,
+            ).all();
+            return z.array(z.object({ owner: z.string(), attempt: z.uuid(), cipher: z.string() })).parse(data.results);
+        },
+        async acknowledged(attempt) {
+            await stmt("DELETE FROM delivery_receipts WHERE attempt=?", attempt).run();
+        },
+        async deliveries(at, owner) {
+            const data = await stmt(
+                `UPDATE generation_claims SET recover_at=? WHERE attempt IN (
+                 SELECT c.attempt FROM generation_claims c JOIN members m ON m.name=c.owner JOIN sessions s ON s.token=c.session AND s.name=c.owner
+                 WHERE c.mode IS NOT NULL AND m.access='active' AND m.version=s.version AND s.expires>? AND c.started>?
+                 AND ((?='' AND c.recover_at<=?) OR c.owner=?) ORDER BY c.recover_at LIMIT 8)
+                 RETURNING owner,attempt,mode,(SELECT digest FROM members WHERE name=generation_claims.owner) digest,
+                 (SELECT cipher FROM members WHERE name=generation_claims.owner) cipher`,
+                at + 30000,
                 at,
                 at - claimMs,
                 owner ?? "",
+                at,
                 owner ?? "",
             ).all();
             return z
-                .array(z.object({ owner: z.string(), attempt: z.uuid(), digest: z.string(), cipher: z.string() }))
+                .array(z.object({ owner: z.string(), attempt: z.uuid(), mode, digest: z.string(), cipher: z.string() }))
                 .parse(data.results);
         },
-        async saveImage(owner, binding, attempt, answer, result) {
-            if (!result.jpeg) {
+        async saveResult(owner, binding, attempt, answer, result) {
+            if (!result.jpeg && !answer.trim()) {
                 return false;
             }
             const now = Date.now();
             const [written] = await db.batch([
                 stmt(
                     `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,sources,jpeg)
- SELECT c.owner,c.chat,c.seq,c.attempt,c.started,c.question,?,c.image_model,c.image_files,?,?
+ SELECT c.owner,c.chat,c.seq,c.attempt,c.started,c.question,?,c.model,c.files,?,NULLIF(?,'')
  FROM generation_claims c JOIN members m ON m.name=c.owner JOIN sessions s ON s.token=c.session AND s.name=c.owner
  WHERE c.owner=? AND c.attempt=? AND m.digest=? AND m.access='active' AND m.version=s.version
- AND s.expires>? AND c.started>? AND c.image_model IS NOT NULL`,
+ AND s.expires>? AND c.started>? AND c.model IS NOT NULL`,
                     answer,
                     JSON.stringify(result.sources),
-                    result.jpeg,
+                    result.jpeg ?? "",
                     owner,
                     attempt,
                     binding,
                     now,
                     now - claimMs,
+                ),
+                // 同一事务内记录交付凭据。删除对话不会撤回已完成的交付。
+                stmt(
+                    `INSERT INTO delivery_receipts(owner,attempt,created,retry_at)
+                    SELECT t.owner,t.attempt,?,? FROM turns t JOIN generation_claims c ON c.attempt=t.attempt AND c.owner=t.owner
+                    WHERE t.owner=? AND t.attempt=?`,
+                    now,
+                    now,
+                    owner,
+                    attempt,
                 ),
                 stmt(
                     "DELETE FROM generation_claims WHERE owner=? AND attempt=? AND EXISTS(SELECT 1 FROM turns WHERE attempt=?)",
@@ -426,22 +455,24 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             // 并发恢复与正常流提交可能同时完成。
             return (
                 (await stmt(
-                    `SELECT 1 FROM turns t JOIN members m ON t.owner=m.name WHERE t.owner=? AND t.attempt=? AND t.jpeg=? AND m.digest=? AND m.access='active'`,
+                    `SELECT 1 FROM turns t JOIN members m ON t.owner=m.name WHERE t.owner=? AND t.attempt=? AND coalesce(t.jpeg,'')=? AND m.digest=? AND m.access='active'`,
                     owner,
                     attempt,
-                    result.jpeg,
+                    result.jpeg ?? "",
                     binding,
                 ).first()) !== null
             );
         },
-        async pending(a, t, drawing) {
-            if (drawing) {
+        async pending(a, t, delivery) {
+            if (delivery) {
                 return changed(
                     stmt(
-                        `UPDATE generation_claims SET image_model=?,image_files=?
+                        `UPDATE generation_claims SET model=?,files=?,mode=?,recover_at=?
                     WHERE owner=? AND attempt=? AND session=? AND ${live}`,
-                        drawing.model,
-                        fileLabels(drawing.files),
+                        delivery.model,
+                        fileLabels(delivery.files),
+                        delivery.mode,
+                        Date.now(),
                         a.name,
                         t.unique,
                         a.token,
@@ -468,38 +499,10 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             ).first();
             return z.object({ jpeg: z.string() }).nullable().parse(row)?.jpeg ?? null;
         },
-        async commit(a, t, answer, model, files, result) {
-            if (result.jpeg && (await saved(a, t.unique))) {
-                return true;
-            }
-            const [written] = await db.batch([
-                stmt(
-                    `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,sources,jpeg)
-                SELECT owner,chat,seq,attempt,started,question,?,?,?,?,NULLIF(?,'') FROM generation_claims
-                WHERE owner=? AND attempt=? AND session=? AND ${live}`,
-                    answer,
-                    model,
-                    fileLabels(files),
-                    JSON.stringify(result.sources),
-                    result.jpeg ?? "",
-                    a.name,
-                    t.unique,
-                    a.token,
-                    ...auth(a),
-                ),
-                stmt(
-                    "DELETE FROM generation_claims WHERE owner=? AND attempt=? AND session=?",
-                    a.name,
-                    t.unique,
-                    a.token,
-                ),
-            ]);
-            return written?.meta.changes === 1 || (!!result.jpeg && (await saved(a, t.unique)));
-        },
         async cancel(a, id, revision, requestId) {
             const deleted = await stmt(
                 `DELETE FROM generation_claims WHERE owner=? AND chat=? AND seq=? AND session=? AND request=? AND ${live}
-                RETURNING CASE WHEN image_model IS NOT NULL THEN attempt END AS drawing`,
+                RETURNING CASE WHEN model IS NOT NULL THEN attempt END AS drawing`,
                 a.name,
                 id,
                 revision,
@@ -524,6 +527,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             await stmt("DELETE FROM generation_claims WHERE attempt=?", t.unique).run();
         },
         async clean() {
+            await stmt("DELETE FROM delivery_receipts WHERE created<?", Date.now() - 86400000).run();
             await stmt("DELETE FROM sessions WHERE expires<=?", Date.now()).run();
             await stmt("DELETE FROM attempts WHERE until_ms<=?", Date.now()).run();
             await stmt("DELETE FROM generation_claims WHERE started<?", Date.now() - claimMs).run();

@@ -4,10 +4,11 @@ import type { Actor, Provider, Settings, Store } from "../contracts/ports.ts";
 import { requireModel } from "../domain/catalog.ts";
 import { Fault, fault } from "../domain/error.ts";
 import { access, parse, role } from "./access.ts";
-import { recoverDrawings } from "./drawings.ts";
+import { confirm, recoverDeliveries } from "./delivery.ts";
 import { history } from "./history.ts";
 import { members } from "./members.ts";
 import { models } from "./models.ts";
+import { digest } from "./secrets.ts";
 import { sessions } from "./sessions.ts";
 export function chatService(store: Store, port: Provider, config: Settings, waitUntil: (task: Promise<void>) => void) {
     const permissions = access(store, config);
@@ -19,12 +20,12 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
         ...preferences,
         ...history(
             store,
-            (owner, signal) => recoverDrawings(store, port, config.secret, owner, signal),
+            (owner, signal) => recoverDeliveries(store, port, config.secret, owner, signal),
             (actor, attempt) => {
-                // 占用已删除，迟到的图片无法入账。通知网关尽快释放上游连接。
+                // 占用已删除，迟到的结果无法入账。通知网关尽快释放上游连接。
                 waitUntil(
                     secret(actor, actor.name)
-                        .then((key) => port.stopDrawing(key, attempt, AbortSignal.timeout(3000)))
+                        .then((key) => port.cancelDelivery(key, attempt, AbortSignal.timeout(3000)))
                         .catch(() => undefined),
                 );
             },
@@ -53,7 +54,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 controller.abort(new Fault(504, "timeout"));
                 waitUntil(release());
             }, generationMs);
-            let drawing = false;
+            let phase: "preparing" | "streaming" | "drawing" | "committing" | "committed" = "preparing";
             let cleanup: Promise<void> | undefined;
             function finish() {
                 clearTimeout(deadline);
@@ -63,7 +64,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 finish();
                 controller.abort();
                 // 页面断开后由 Worker 拉取图片。显式停止仍由取消接口撤销占用。
-                if (detach && drawing) {
+                if (phase === "committing" || phase === "committed" || (detach && phase === "drawing")) {
                     return Promise.resolve();
                 }
                 cleanup ??= claim.then((claimed) => (claimed ? store.release(input) : undefined));
@@ -99,11 +100,17 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 if (unavailable) {
                     throw new Fault(400, "tool_unavailable");
                 }
-                if (!(await store.pending(a, input, image ? { model, files: input.files } : undefined))) {
+                if (
+                    !(await store.pending(a, input, {
+                        model,
+                        files: input.files,
+                        mode: input.mode === "auto" && !search && !image ? "chat" : input.mode,
+                    }))
+                ) {
                     throw new Fault(403, "forbidden");
                 }
                 signal.throwIfAborted();
-                drawing = image && input.mode === "image";
+                phase = image && input.mode === "image" ? "drawing" : "streaming";
                 const send = (image: boolean) =>
                     port.send(key, model, input.files, turns, input.text, signal, {
                         effort: input.reasoning_effort,
@@ -133,10 +140,9 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                     return send(false);
                 });
                 let answer = "";
-                let sealed = false;
                 let checkAt = 0;
                 const close = async (detach = false) => {
-                    if (!sealed) {
+                    if (phase !== "committed") {
                         await release(detach);
                     }
                     await source.return({ sources: [] });
@@ -148,7 +154,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                             signal.throwIfAborted();
                             if (!item.done) {
                                 if (item.value.type === "status" && item.value.value === "drawing") {
-                                    drawing = true;
+                                    phase = "drawing";
                                 }
                                 // 首段和长回答途中复核会话，避免每个分片都访问 D1。
                                 if (Date.now() >= checkAt) {
@@ -170,11 +176,16 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                             if (!answer.trim() && !item.value.jpeg) {
                                 throw new Fault(502, "interrupted");
                             }
-                            if (!(await store.commit(a, input, answer, model, input.files, item.value))) {
+                            // 落库结果不确定时保留原操作，定时任务只拉取已生成的结果。
+                            phase = "committing";
+                            if (!(await store.saveResult(a.name, await digest(key), unique, answer, item.value))) {
                                 throw new Fault(409, "changed");
                             }
-                            sealed = true;
+                            phase = "committed";
                             finish();
+                            await confirm(store, port, key, unique, AbortSignal.timeout(3000)).catch(() =>
+                                console.warn("delivery_confirmation_pending"),
+                            );
                             return {
                                 type: "done",
                                 sources: item.value.sources.length ? item.value.sources : undefined,
@@ -187,7 +198,10 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                                   ? error
                                   : new Fault(502, "interrupted", error);
                             await close(
-                                stop.aborted || controller.signal.aborted || (drawing && error instanceof TypeError),
+                                stop.aborted ||
+                                    controller.signal.aborted ||
+                                    (phase === "drawing" &&
+                                        (error instanceof TypeError || failure.code === "interrupted")),
                             );
                             return {
                                 type: "error",
@@ -198,7 +212,9 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                     cancel: () => close(true),
                 };
             } catch (error) {
-                await release(stop.aborted);
+                await release(
+                    stop.aborted || (phase === "drawing" && error instanceof Fault && error.code === "upstream"),
+                );
                 throw error;
             }
         },

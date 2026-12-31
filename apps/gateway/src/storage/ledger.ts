@@ -187,33 +187,96 @@ export async function openLedger(path: string | URL) {
         attach: (id: number, keyHash: string) =>
             run("INSERT INTO web_access(member,key_hash) VALUES(?,?)", id, keyHash),
         hasBinding: (id: number) => !!get("SELECT 1 FROM web_access WHERE member=?", id),
-        pruneDrawings: (now: number) => run("DELETE FROM drawing_results WHERE expires<=?", now),
-        saveDrawing(request: string, memberId: number, attempt: string, payload: string, expires: number) {
+        expireDeliveries(now: number) {
+            transaction(() => {
+                run(
+                    `UPDATE debits SET state='waived',charged=0,reserved=0,lease_until=0
+                    WHERE state='pending' AND lease_until<=? AND EXISTS (
+                    SELECT 1 FROM generation_deliveries g WHERE g.request=debits.request AND g.confirmed_at IS NULL)`,
+                    now,
+                );
+                run(`UPDATE generation_deliveries SET payload=NULL WHERE payload IS NOT NULL
+                    AND EXISTS(SELECT 1 FROM debits d WHERE d.request=generation_deliveries.request AND d.state='waived')`);
+                // Remove the previous release's temporary cache only after the last entry expires.
+                if (
+                    get("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='drawing_results'") &&
+                    !get("SELECT 1 FROM drawing_results WHERE expires>? LIMIT 1", now)
+                ) {
+                    db.exec("DROP TABLE drawing_results");
+                }
+            });
+        },
+        registerDelivery(request: string, attempt: string) {
             return (
                 run(
-                    `INSERT INTO drawing_results(attempt,request,expires,payload)
-                SELECT ?,d.request,?,? FROM debits d JOIN periods p ON p.id=d.period
-                JOIN members m ON m.id=p.member WHERE d.request=? AND d.state='pending' AND m.id=? AND m.revoked=0
-                ON CONFLICT DO NOTHING`,
-                    attempt,
-                    expires,
-                    payload,
+                    "INSERT INTO generation_deliveries(request,attempt) VALUES(?,?) ON CONFLICT DO NOTHING",
                     request,
-                    memberId,
+                    attempt,
                 ).changes === 1
             );
         },
-        drawing(memberId: number, attempt: string, now: number) {
+        awaitingDelivery(request: string) {
             const row = get(
-                `SELECT r.payload FROM drawing_results r JOIN debits d ON r.request=d.request
+                "SELECT payload IS NOT NULL AS ready FROM generation_deliveries WHERE request=? AND confirmed_at IS NULL",
+                request,
+            );
+            return row ? (row["ready"] ? "ready" : "running") : undefined;
+        },
+        stage(request: string, payload: string, now: number, until: number) {
+            if (
+                !run(
+                    `UPDATE generation_deliveries SET payload=? WHERE request=? AND confirmed_at IS NULL AND payload IS NULL
+                AND EXISTS(SELECT 1 FROM debits WHERE request=? AND state='pending' AND lease_until>?)`,
+                    payload,
+                    request,
+                    request,
+                    now,
+                ).changes
+            ) {
+                return false;
+            }
+            run("UPDATE debits SET lease_until=? WHERE request=?", until, request);
+            return true;
+        },
+        delivery(memberId: number, attempt: string) {
+            const row = get(
+                `SELECT g.request,g.payload,g.confirmed_at,d.period,d.lease_until,d.measured,d.state
+                FROM generation_deliveries g JOIN debits d ON d.request=g.request
                 JOIN periods p ON p.id=d.period JOIN members m ON m.id=p.member
-                WHERE r.attempt=? AND r.expires>? AND m.id=? AND m.revoked=0 AND d.state!='rejected'`,
+                WHERE g.attempt=? AND m.id=? AND m.revoked=0`,
                 attempt,
-                now,
                 memberId,
             );
-            const payload = row?.["payload"];
-            return typeof payload === "string" ? payload : undefined;
+            if (!row || typeof row["request"] !== "string") {
+                return;
+            }
+            return {
+                request: row["request"],
+                period: amount(row, "period"),
+                confirmed: row["confirmed_at"] !== null,
+                pending: row["state"] === "pending",
+                until: amount(row, "lease_until"),
+                measured: row["measured"] === null ? null : amount(row, "measured"),
+                payload: typeof row["payload"] === "string" ? row["payload"] : undefined,
+            };
+        },
+        confirmDelivery(request: string, at: number) {
+            if (
+                !run(
+                    "UPDATE generation_deliveries SET payload=NULL,confirmed_at=? WHERE request=? AND confirmed_at IS NULL AND payload IS NOT NULL",
+                    at,
+                    request,
+                ).changes
+            ) {
+                throw new GatewayError("delivery_conflict", "Delivery is not ready");
+            }
+        },
+        waiveDelivery(request: string) {
+            run("UPDATE generation_deliveries SET payload=NULL WHERE request=?", request);
+            run(
+                "UPDATE debits SET state='waived',charged=0,reserved=0,lease_until=0 WHERE request=? AND state='pending'",
+                request,
+            );
         },
         webOwner: (keyHash: string) =>
             member(
@@ -347,7 +410,7 @@ export async function openLedger(path: string | URL) {
                 get(
                     `SELECT d.period,d.model,d.state FROM debits d
                 JOIN periods p ON p.id=d.period JOIN members m ON m.id=p.member
-                WHERE d.request=? AND m.name=? AND d.state='pending' AND d.lease_until<=?`,
+                WHERE d.request=? AND m.name=? AND d.state='pending' AND d.lease_until<=? AND NOT EXISTS(SELECT 1 FROM generation_deliveries g WHERE g.request=d.request AND g.confirmed_at IS NULL)`,
                     request,
                     name,
                     now,
@@ -376,8 +439,13 @@ export async function openLedger(path: string | URL) {
                 )
                 .all(now, name);
         },
-        duplicate: (period: number, key: string) =>
-            get("SELECT 1 FROM debits WHERE period=? AND image_key=?", period, key),
+        repeatedOperation: (member: number, key: string) =>
+            get(
+                `SELECT 1 FROM periods p JOIN debits d ON d.period=p.id
+            WHERE p.member=? AND d.image_key=?`,
+                member,
+                key,
+            ),
         reserve(
             request: string,
             period: number,
@@ -401,7 +469,7 @@ export async function openLedger(path: string | URL) {
         refresh(request: string, until: number, now: number) {
             return (
                 run(
-                    "UPDATE debits SET lease_until=? WHERE request=? AND state='pending' AND reserved>0 AND lease_until>?",
+                    "UPDATE debits SET lease_until=? WHERE request=? AND state='pending' AND reserved>0 AND lease_until>? AND NOT EXISTS(SELECT 1 FROM generation_deliveries g WHERE g.request=debits.request AND g.payload IS NOT NULL)",
                     until,
                     request,
                     now,
@@ -412,16 +480,9 @@ export async function openLedger(path: string | URL) {
         debit: (request: string) => debitRow(get("SELECT * FROM debits WHERE request=?", request)),
         release: (request: string) => run("UPDATE debits SET reserved=0,lease_until=0 WHERE request=?", request),
         balance: (period: number) => balanceRow(get("SELECT allowance,used FROM periods WHERE id=?", period)),
-        settle(
-            request: string,
-            period: number,
-            usage: Usage | null | undefined,
-            measured: number,
-            charged: number,
-            state: "settled" | "rejected" | "waived",
-        ) {
-            const result = run(
-                "UPDATE debits SET reserved=0,lease_until=0,input=?,cached=?,output=?,written=?,write30m=?,write12h=?,reasoning=?,searches=?,images=?,image_tokens=?,image_input=?,image_source=?,measured=?,charged=?,state=? WHERE request=? AND period=? AND state='pending'",
+        meter(request: string, usage: Usage | null | undefined, measured: number | null) {
+            run(
+                "UPDATE debits SET input=?,cached=?,output=?,written=?,write30m=?,write12h=?,reasoning=?,searches=?,images=?,image_tokens=?,image_input=?,image_source=?,measured=? WHERE request=? AND state='pending'",
                 usage?.input ?? null,
                 usage?.cached ?? null,
                 usage?.output ?? null,
@@ -435,6 +496,12 @@ export async function openLedger(path: string | URL) {
                 usage?.imageInput ?? null,
                 usage?.imageSource ?? null,
                 measured,
+                request,
+            );
+        },
+        settle(request: string, period: number, charged: number, state: "settled" | "rejected" | "waived") {
+            const result = run(
+                "UPDATE debits SET reserved=0,lease_until=0,charged=?,state=? WHERE request=? AND period=? AND state='pending'",
                 charged,
                 state,
                 request,

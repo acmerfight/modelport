@@ -4,7 +4,7 @@ import { setupRelease } from "./http/setup.ts";
 import { modelPort } from "./provider/modelport.ts";
 import { githubRelease } from "./provider/release.ts";
 import { chatService } from "./service/chat.ts";
-import { recoverDrawings } from "./service/drawings.ts";
+import { recoverDeliveries } from "./service/delivery.ts";
 import { retrySuspensions } from "./service/suspensions.ts";
 import { repository } from "./storage/repository.ts";
 
@@ -59,7 +59,7 @@ export default {
         const port = modelPort(env.MODELPORT_URL, (r) => fetch(r, { signal: r.signal }), env.MODELPORT_MANAGEMENT_KEY);
         const [confirmed] = await Promise.all([
             retrySuspensions(store, port, env.API_KEY_ENCRYPTION_KEY, event.scheduledTime),
-            recoverDrawings(store, port, env.API_KEY_ENCRYPTION_KEY),
+            recoverDeliveries(store, port, env.API_KEY_ENCRYPTION_KEY),
         ]);
         if (!confirmed) {
             throw new Fault(503, "access_pending");

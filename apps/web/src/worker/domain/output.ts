@@ -5,7 +5,8 @@ import { sourceIdentity } from "../../shared/source.ts";
 import { Fault } from "./error.ts";
 
 const completion = z.object({
-    status: z.literal("completed"),
+    status: z.enum(["completed", "incomplete"]),
+    incomplete_details: z.object({ reason: z.string() }).nullish(),
     output: z
         .array(
             z.object({
@@ -31,8 +32,15 @@ const part = z.object({
     refusal: z.string().optional(),
     annotations: z.array(z.unknown()).optional(),
 });
-export function finalOutput(raw: unknown, mode: Mode, search: boolean, image: boolean) {
+export function finalOutput(raw: unknown, mode: Mode, search: boolean, image: boolean, partial = false) {
     const response = completion.parse(raw);
+    if (
+        partial
+            ? response.status !== "incomplete" || response.incomplete_details?.reason !== "max_output_tokens"
+            : response.status !== "completed"
+    ) {
+        throw new Fault(502, "incomplete");
+    }
     const sources: Source[] = [];
     let jpeg: string | undefined;
     let text = "";
@@ -88,6 +96,9 @@ export function finalOutput(raw: unknown, mode: Mode, search: boolean, image: bo
                 }
             }
         }
+    }
+    if (partial && !jpeg) {
+        throw new Fault(502, "incomplete");
     }
     if (mode === "search" && !sources.length) {
         throw new Fault(502, "no_sources");
