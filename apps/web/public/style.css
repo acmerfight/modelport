@@ -26,13 +26,24 @@
     --error-hover: #792216;
     --green: #2d674b;
     --mint: #e5f2e9;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
     --display: PortSerif, "Songti SC", "Noto Serif CJK SC", SimSun, serif;
-    font:
-        15px / 1.6 -apple-system,
-        BlinkMacSystemFont,
-        "PingFang SC",
-        "Microsoft YaHei",
-        sans-serif;
+    --wordmark: Georgia, "Times New Roman", serif;
+    --type-page: 600 1.5rem / calc(32 / 24) var(--sans);
+    --type-title: 600 1.25rem / 1.4 var(--sans);
+    --type-section: 600 1rem / 1.5 var(--sans);
+    --type-reading: 0.875rem / calc(24 / 14) var(--sans);
+    --type-table: 0.8125rem / calc(22 / 13) var(--sans);
+    --type-body: 0.875rem / calc(22 / 14) var(--sans);
+    --type-ui: 0.875rem / calc(20 / 14) var(--sans);
+    --type-label: 500 var(--type-ui);
+    --type-caption: 0.8125rem / calc(20 / 13) var(--sans);
+    --type-field: 1rem / 1.5 var(--sans);
+    --type-entry: var(--type-reading);
+    --type-code: 0.8125rem / calc(20 / 13) var(--mono);
+    --type-brand: bold 1.5rem / 1 var(--wordmark);
+    --type-brand-compact: bold 1.25rem / 1 var(--wordmark);
     background: var(--paper);
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
@@ -40,7 +51,23 @@
 @media (any-pointer: coarse), (width < 768px) {
     :root {
         --control-size: 44px;
+        --type-entry: var(--type-field);
     }
+}
+@media (width < 768px) {
+    :root {
+        --type-brand: var(--type-brand-compact);
+        --type-reading: 0.9375rem / calc(26 / 15) var(--sans);
+        --type-table: var(--type-body);
+    }
+}
+@media (max-height: 560px) {
+    :root {
+        --type-page: var(--type-title);
+    }
+}
+body {
+    font: var(--type-body);
 }
 * {
     box-sizing: border-box;
@@ -52,22 +79,17 @@ p {
     margin: 0;
 }
 h1 {
-    font-size: 28px;
-    font-weight: 600;
-    line-height: calc(36 / 28);
+    font: var(--type-page);
 }
 h2 {
-    font-size: 18px;
-    line-height: 1.45;
-    font-weight: 600;
+    font: var(--type-section);
 }
 p,
 small {
     color: var(--muted);
 }
 small {
-    font-size: 13px;
-    line-height: calc(20 / 13);
+    font: var(--type-caption);
 }
 button,
 input,
@@ -104,8 +126,7 @@ button {
     min-height: var(--control-size);
     padding: 8px 12px;
     border-radius: 8px;
-    font-size: 14px;
-    font-weight: 500;
+    font: var(--type-label);
     transition:
         background-color var(--duration),
         color var(--duration),
@@ -150,7 +171,6 @@ svg {
 .solid {
     color: var(--white);
     background: var(--ink);
-    font-weight: 550;
     min-height: 44px;
     gap: 12px;
 }
@@ -163,23 +183,21 @@ svg {
 }
 .brand {
     color: var(--ink);
-    font:
-        bold 26px / 1 Georgia,
-        "Times New Roman",
-        serif;
-    letter-spacing: -1.25px;
+    font: var(--type-brand);
+    letter-spacing: -0.045em;
     gap: 9px;
     white-space: nowrap;
 }
 .brand img {
     display: block;
     flex: none;
+    width: 1.3em;
+    height: 1.3em;
 }
 label {
     display: block;
     color: var(--secondary);
-    font-size: 14px;
-    font-weight: 500;
+    font: var(--type-label);
 }
 input,
 textarea {
@@ -187,8 +205,7 @@ textarea {
     width: 100%;
 }
 input {
-    font-size: 16px;
-    font-weight: 400;
+    font: var(--type-field);
 }
 input::placeholder,
 textarea::placeholder {
@@ -209,7 +226,6 @@ textarea::placeholder {
 .card input:not([type="checkbox"]),
 .secrets input {
     padding: 10px 13px;
-    line-height: 1.5;
 }
 .control:focus-within,
 .card input:not([type="checkbox"]):focus,
@@ -227,7 +243,7 @@ textarea::placeholder {
     padding-right: 4px;
 }
 .control input {
-    height: 48px;
+    min-height: max(48px, 1lh);
     padding: 0;
     outline: 0;
 }
@@ -255,8 +271,7 @@ textarea::placeholder {
 }
 .stopNotice {
     color: var(--muted);
-    font-size: 14px;
-    line-height: 1.6;
+    font: var(--type-body);
     margin-bottom: 8px;
 }
 .error,
@@ -264,8 +279,7 @@ textarea::placeholder {
     margin: 12px 0;
     padding: 10px 13px;
     border-radius: 8px;
-    font-size: 14px;
-    line-height: 1.6;
+    font: var(--type-body);
     overflow-wrap: anywhere;
 }
 .error {
@@ -334,7 +348,6 @@ textarea::placeholder {
     margin-top: 28px;
     width: 100%;
     min-height: 50px;
-    font-size: 16px;
     border-radius: var(--field-radius);
 }
 :where(.panel .solid) svg {
@@ -353,10 +366,9 @@ aside nav span,
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.profile strong {
+.identity strong {
     overflow-wrap: anywhere;
-    font-weight: 500;
-    font-size: 14px;
+    font: var(--type-label);
 }
 .avatar {
     display: grid;
@@ -365,15 +377,12 @@ aside nav span,
     width: 33px;
     height: 33px;
     border-radius: 50%;
-    font:
-        600 16px Georgia,
-        serif;
+    font: var(--type-label);
     color: var(--secondary);
     background: #e3e0d6;
 }
 .balance {
-    font-size: 14px;
-    line-height: 1.6;
+    font: var(--type-body);
     color: var(--secondary);
     font-variant-numeric: tabular-nums;
 }
@@ -397,7 +406,7 @@ aside nav span,
     display: none;
 }
 .balance strong {
-    font-weight: 550;
+    font-weight: 500;
     overflow-wrap: anywhere;
 }
 .balance svg {
@@ -409,7 +418,6 @@ aside nav span,
     transform: rotate(180deg);
 }
 .breakdown {
-    font-size: 14px;
     display: grid;
     gap: 3px;
     margin: 4px 7px 10px;
@@ -447,8 +455,6 @@ progress::-webkit-progress-value {
     background: #17212750;
 }
 .decision p {
-    font-size: 15px;
-    line-height: 1.75;
     margin: 10px 0 24px;
 }
 .decision form,
@@ -482,14 +488,15 @@ progress::-webkit-progress-value {
     padding: 23px 5%;
     margin: auto;
     gap: 19px;
+    flex-wrap: wrap;
 }
 .admin .profile {
     margin-left: auto;
+    min-width: var(--control-size);
 }
 .sectionName {
     color: var(--muted);
     border-left: 1px solid var(--border);
-    font-size: 14px;
     padding-left: 18px;
 }
 .admin main {
@@ -503,6 +510,10 @@ progress::-webkit-progress-value {
 }
 .pageTitle p {
     margin-top: 9px;
+}
+.pageTitle .row {
+    flex-wrap: wrap;
+    gap: 12px;
 }
 .columns {
     display: grid;
@@ -518,9 +529,6 @@ progress::-webkit-progress-value {
     grid-column: 2;
     grid-row: 1;
 }
-.card p {
-    font-size: 14px;
-}
 .addMember {
     display: none;
 }
@@ -530,8 +538,7 @@ progress::-webkit-progress-value {
 }
 .count {
     color: var(--muted);
-    font-size: 15px;
-    font-weight: 400;
+    font: var(--type-body);
     margin-left: 5px;
 }
 .member {
@@ -544,13 +551,9 @@ progress::-webkit-progress-value {
 .identity {
     min-width: 0;
 }
-.identity strong {
-    overflow-wrap: anywhere;
-    font-weight: 550;
-}
 .badge,
 .inactive {
-    font-size: 13px;
+    font: var(--type-caption);
     flex: none;
     color: var(--green);
 }
@@ -567,7 +570,6 @@ progress::-webkit-progress-value {
 .keyState {
     color: var(--secondary);
     margin-right: auto;
-    font-size: 14px;
 }
 .decision .localOnly {
     color: var(--rust);
@@ -584,7 +586,6 @@ progress::-webkit-progress-value {
 }
 .actions button {
     padding: 7px 9px;
-    font-size: 13px;
     color: var(--secondary);
 }
 .member .actions button[aria-expanded="true"] {
@@ -593,7 +594,6 @@ progress::-webkit-progress-value {
 }
 :where(.secrets) .actions button {
     padding: 9px 18px;
-    font-size: 14px;
     min-height: 44px;
 }
 .actions .danger {
@@ -634,15 +634,10 @@ progress::-webkit-progress-value {
     margin-bottom: 16px;
 }
 .sideTop .brand {
-    font-size: 20px;
+    font: var(--type-brand-compact);
     gap: 8px;
-    letter-spacing: -0.9px;
     white-space: normal;
     overflow-wrap: anywhere;
-}
-:where(.sideTop) .brand img {
-    width: 26px;
-    height: 26px;
 }
 .new,
 .search {
@@ -650,8 +645,6 @@ progress::-webkit-progress-value {
     padding: 0 12px;
     gap: 12px;
     justify-content: flex-start;
-    font-size: 14px;
-    line-height: calc(20 / 14);
     border: 1px solid transparent;
 }
 .search {
@@ -664,9 +657,14 @@ progress::-webkit-progress-value {
 .search input {
     align-self: stretch;
     padding: 0;
-    font-size: 14px;
+    font: var(--type-ui);
     outline: 0;
     color: var(--ink);
+}
+@media (any-pointer: coarse), (width < 1024px) {
+    .search input {
+        font: var(--type-field);
+    }
 }
 aside > small {
     margin: 12px 12px 0;
@@ -682,7 +680,6 @@ aside nav {
 aside nav small {
     display: block;
     padding: 7px 12px;
-    font-size: 14px;
 }
 .chat :where(nav) button {
     width: 100%;
@@ -690,8 +687,7 @@ aside nav small {
     text-align: left;
     padding: 8px 12px;
     color: var(--secondary);
-    font-weight: 400;
-    line-height: calc(20 / 14);
+    font: var(--type-ui);
 }
 aside nav span {
     display: block;
@@ -699,7 +695,7 @@ aside nav span {
 .chat :where(nav) button[aria-current="true"] {
     background: var(--active);
     color: var(--ink);
-    font-weight: 600;
+    font: var(--type-label);
 }
 .chat aside .balance {
     border-top: 1px solid var(--line);
@@ -721,7 +717,6 @@ aside nav span {
 .accountAction {
     min-height: max(40px, var(--control-size));
     padding: 4px 0;
-    font-size: 13px;
     gap: 6px;
     color: var(--secondary);
 }
@@ -740,7 +735,6 @@ aside nav span {
     overflow: hidden;
 }
 .chat header {
-    line-height: 1.4;
     padding: 4px 24px;
     min-height: 56px;
     border-bottom: 1px solid var(--line);
@@ -766,17 +760,12 @@ aside nav span {
     color: var(--secondary);
 }
 .chat header strong {
-    font-size: 15px;
-    font-weight: 500;
+    font: var(--type-label);
     flex: 1;
 }
 .chat header .brand {
-    font-size: 21px;
+    font: var(--type-brand-compact);
     margin: auto;
-}
-.chat :where(header) img {
-    width: 26px;
-    height: 26px;
 }
 .empty:where(:not(.expanded)) header {
     display: none;
@@ -821,7 +810,6 @@ aside nav span {
     box-shadow: 0 2px 12px #33281a10;
     min-height: var(--control-size);
     padding: 5px 13px;
-    font-size: 13px;
     z-index: 1;
 }
 .latest:enabled:hover {
@@ -845,6 +833,7 @@ aside nav span {
 .greeting h1 {
     font-family: var(--display);
     padding-bottom: 8px;
+    text-wrap: balance;
 }
 .greeting::after {
     content: "";
@@ -866,13 +855,12 @@ aside nav span {
     outline-offset: 3px;
 }
 .draft textarea {
-    font-size: 16px;
+    font: var(--type-entry);
     resize: none;
     outline: none;
     field-sizing: content;
     min-height: calc(1lh + 2px);
     max-height: 22dvh;
-    line-height: 1.5;
     padding: 1px 4px;
 }
 .empty .draft textarea {
@@ -886,8 +874,6 @@ aside nav span {
 .attach,
 .choice,
 .retry {
-    font-size: 14px;
-    line-height: calc(20 / 14);
     min-width: var(--control-size);
     color: var(--secondary);
     padding: 0 8px;
@@ -975,15 +961,14 @@ aside nav span {
     padding: 7px 38px 7px 11px;
     border-radius: 8px;
     gap: 9px;
-    font-size: 14px;
-    line-height: 1.5;
+    font: var(--type-ui);
     overflow-wrap: anywhere;
     cursor: pointer;
     user-select: none;
     outline: none;
 }
 .choiceOption[data-selected] {
-    font-weight: 550;
+    font: var(--type-label);
     background: var(--rail);
 }
 .choiceOption[data-highlighted] {
@@ -996,9 +981,6 @@ aside nav span {
 .choiceOption[data-disabled] {
     cursor: default;
     color: var(--muted);
-}
-.choiceOption small {
-    font-weight: 400;
 }
 .choiceOption svg {
     width: 17px;
@@ -1057,7 +1039,6 @@ aside nav span {
 }
 .ideas button {
     padding: 8px 11px;
-    font-size: 15px;
     color: var(--ink);
     gap: 9px;
 }
@@ -1095,8 +1076,7 @@ aside nav span {
     gap: 9px;
     background: transparent;
     color: var(--secondary);
-    font-size: 14px;
-    line-height: 1.6;
+    font: 500 var(--type-body);
     padding: 5px 5px 12px;
     width: 100%;
     border-radius: 0;
@@ -1113,7 +1093,6 @@ aside nav span {
     color: var(--rust);
 }
 .working {
-    font-size: 14px;
     color: var(--secondary);
 }
 .spin {
@@ -1140,8 +1119,7 @@ aside nav span {
 .chip {
     background: var(--paper);
     border: 1px solid var(--line);
-    font-size: 13px;
-    line-height: 1.5;
+    font: var(--type-caption);
     min-width: 0;
     max-width: 100%;
     padding: 6px 9px;
@@ -1163,7 +1141,6 @@ aside nav span {
 }
 .chip small {
     display: block;
-    font-size: 12px;
 }
 .draft .chip {
     flex: none;
@@ -1172,8 +1149,7 @@ aside nav span {
 .content {
     --reading-width: 46em;
     padding-block: 32px 16px;
-    font-size: 14px;
-    line-height: calc(24 / 14);
+    font: var(--type-reading);
 }
 .question {
     margin-left: auto;
@@ -1199,7 +1175,7 @@ aside nav span {
     align-items: center;
     gap: 8px;
     color: var(--muted);
-    font-size: 14px;
+    font: var(--type-ui);
 }
 .live,
 .prose > :where(p, ul, ol, blockquote) {
@@ -1232,13 +1208,11 @@ aside nav span {
     text-wrap: balance;
 }
 .prose h2 {
-    font-size: 16px;
-    line-height: 1.5;
+    font: var(--type-section);
     margin-top: 24px;
 }
 .prose h1 {
-    font-size: 20px;
-    line-height: 1.4;
+    font: var(--type-title);
     margin-top: 32px;
 }
 .answer .prose :is(h1, h2, h3, h4, h5, h6, th) strong {
@@ -1254,11 +1228,7 @@ aside nav span {
     margin-top: 0;
 }
 .answer code {
-    font:
-        0.88em / 1.6 ui-monospace,
-        "SFMono-Regular",
-        Consolas,
-        monospace;
+    font: var(--type-code);
     background: var(--rail);
     padding: 2px 5px;
     border-radius: 5px;
@@ -1274,7 +1244,7 @@ aside nav span {
 .codeBlock pre {
     padding: 8px 12px;
     overflow: auto;
-    line-height: 1.5;
+    font: var(--type-code);
 }
 .tableScroll {
     display: grid;
@@ -1289,9 +1259,8 @@ aside nav span {
 .tableScroll table {
     grid-area: 1 / 1;
     border-collapse: collapse;
-    font-size: 13px;
+    font: var(--type-table);
     font-variant-numeric: tabular-nums;
-    line-height: calc(22 / 13);
 }
 .tableScroll :is(th, td) {
     padding: 6px 10px;
@@ -1318,7 +1287,6 @@ aside nav span {
 }
 .copyAction {
     color: var(--secondary);
-    font-size: 13px;
     gap: 5px;
     padding: 7px 9px;
 }
@@ -1398,11 +1366,6 @@ aside nav span {
     }
     .login > .brand {
         margin: 0 0 20px;
-        font-size: 23px;
-    }
-    :where(.login) > .brand img {
-        width: 29px;
-        height: 29px;
     }
     .print {
         aspect-ratio: 1.45;
@@ -1414,7 +1377,6 @@ aside nav span {
         padding: clamp(22px, 4svh, 40px) 0 0;
     }
     .panel p {
-        font-size: 14px;
         margin: 7px 0 24px;
     }
     .control {
@@ -1428,13 +1390,6 @@ aside nav span {
     .admin header {
         gap: 12px;
         padding: 16px 5%;
-    }
-    .admin .brand {
-        font-size: 22px;
-    }
-    :where(.admin) .brand img {
-        width: 28px;
-        height: 28px;
     }
     .admin .profile .identity,
     .member .avatar {
@@ -1452,7 +1407,6 @@ aside nav span {
     }
     .sectionName {
         padding-left: 12px;
-        font-size: 13px;
     }
     .admin main {
         margin-top: 20px;
@@ -1460,9 +1414,6 @@ aside nav span {
     }
     .pageTitle {
         padding-bottom: 19px;
-    }
-    .pageTitle p {
-        font-size: 14px;
     }
     .columns {
         grid-template-columns: minmax(0, 1fr);
@@ -1508,9 +1459,6 @@ aside nav span {
     .backdrop:enabled:active {
         transform: none;
     }
-    .search input {
-        font-size: 16px;
-    }
     .chat.expanded main {
         overflow: hidden;
     }
@@ -1526,17 +1474,9 @@ aside nav span {
     }
     .chat header strong {
         text-align: center;
-        font-size: 14px;
     }
     .chat .matches strong {
         text-align: left;
-    }
-    .chat header .brand {
-        font-size: 20px;
-    }
-    :where(.chat header) .brand img {
-        width: 24px;
-        height: 24px;
     }
     .mobile,
     .sideToggle {
@@ -1555,15 +1495,9 @@ aside nav span {
     }
     .content {
         padding-block: 24px 12px;
-        font-size: 15px;
-        line-height: calc(26 / 15);
     }
     .question {
         max-width: 88%;
-    }
-    .tableScroll table {
-        font-size: 14px;
-        line-height: calc(22 / 14);
     }
     .tableScroll :is(th, td) {
         padding-inline: 6px;
@@ -1601,7 +1535,6 @@ aside nav span {
     }
     .ideas button {
         padding: 6px 8px;
-        font-size: 14px;
     }
     .ideas img {
         width: 24px;
@@ -1615,7 +1548,6 @@ aside nav span {
     .draft .intent {
         padding: 3px 2px 10px;
         gap: 7px;
-        font-size: 13px;
         text-wrap: pretty;
     }
     .greeting {
@@ -1630,8 +1562,8 @@ aside nav span {
     }
     .ideas {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        max-width: 286px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+        max-width: 18rem;
         margin-inline: auto;
     }
     .ideas button {
@@ -1672,7 +1604,7 @@ aside nav span {
         margin: 6px 0 12px;
     }
     .control input {
-        height: 44px;
+        min-height: max(44px, 1lh);
     }
     .panel .solid {
         margin-top: 18px;
@@ -1696,16 +1628,12 @@ aside nav span {
     }
     .login > .brand {
         margin-block: 0;
-        font-size: 21px;
+        font: var(--type-brand-compact);
     }
     .panel {
         padding: 12px 0 0;
     }
-    .panel h1 {
-        font-size: 25px;
-    }
     .panel p {
-        font-size: 14px;
         margin: 3px 0 12px;
     }
     .chat aside {
@@ -1772,7 +1700,6 @@ aside nav span {
     }
     .empty .greeting h1 {
         padding: 0 0 0 4px;
-        font-size: 23px;
     }
     .empty .ideas {
         margin: 8px auto;
@@ -1836,14 +1763,13 @@ input[hidden] {
     margin-bottom: 10px;
 }
 .secrets :where(form label) small {
-    font-weight: 400;
     margin-left: 4px;
 }
 .decision.secrets input {
     margin-top: 6px;
 }
 .secrets input[readonly] {
-    font-family: monospace;
+    font-family: var(--mono);
     user-select: all;
 }
 .deliveryField {
@@ -1934,7 +1860,7 @@ input[hidden] {
     min-height: var(--control-size);
     min-width: var(--control-size);
     gap: 5px;
-    font-size: 13px;
+    font: var(--type-label);
     padding: 6px 10px;
     margin-top: 6px;
     background: var(--rail);
@@ -1961,8 +1887,7 @@ input[hidden] {
     flex: 1 1 145px;
     min-width: 0;
     color: var(--muted);
-    font-size: 13px;
-    line-height: 1.5;
+    font: var(--type-caption);
 }
 .sources summary {
     display: flex;
@@ -2010,7 +1935,7 @@ input[hidden] {
 .citations a span:nth-child(2) {
     flex: 1;
     text-wrap: balance;
-    font-size: 14px;
+    font: var(--type-body);
     color: var(--ink);
 }
 .citations small {
@@ -2061,7 +1986,7 @@ input[hidden] {
         padding-inline: 8px;
     }
 }
-@container (max-width: 37em) {
+@container (max-width: 36rem) {
     .attach span {
         display: none;
     }
@@ -2073,7 +1998,7 @@ input[hidden] {
         gap: 3px;
     }
 }
-@container (max-width: 29em) {
+@container (max-width: 28rem) {
     .fullLabel {
         display: none;
     }
@@ -2084,15 +2009,14 @@ input[hidden] {
         display: none;
     }
 }
-@container (max-width: 24em) {
+@container (max-width: 24rem) {
     .choice > :where(span) > svg {
         display: none;
     }
     .choice {
         padding-inline: 2px;
         gap: 2px;
-        font-size: 13px;
-        line-height: calc(20 / 13);
+        font: 500 var(--type-caption);
     }
     .choice:where([data-kind="effort"]) > span {
         gap: 3px;
@@ -2101,7 +2025,7 @@ input[hidden] {
         width: 12px;
     }
 }
-@container (max-width: 20.5em) {
+@container (max-width: 19rem) {
     .choice[data-kind="effort"] span > span:first-of-type {
         display: none;
     }
@@ -2109,7 +2033,10 @@ input[hidden] {
         white-space: normal;
     }
 }
-@container (width < 17em) {
+@container (width < 16rem) {
+    .chat header .brand img {
+        display: none;
+    }
     .toolbar {
         flex-wrap: wrap;
     }
@@ -2148,18 +2075,20 @@ input[hidden] {
     border: 0;
     margin: 20px 0 24px;
     display: flex;
+    flex-wrap: wrap;
     background: var(--rail);
     padding: 4px;
     border-radius: 11px;
 }
 .setupPlatforms button {
-    flex: 1;
+    flex: 1 0 auto;
     padding: 8px;
+    font: var(--type-ui);
 }
 .setupPlatforms [aria-pressed="true"] {
     background: white;
     box-shadow: 0 1px 4px #192e3c21;
-    font-weight: 650;
+    font: var(--type-label);
 }
 .setup ol {
     padding: 0;
@@ -2169,15 +2098,17 @@ input[hidden] {
 }
 .setup ol > li {
     position: relative;
-    padding: 0 0 22px 40px;
+    padding: 0 0 22px max(40px, 1lh + 12px);
     counter-increment: step;
 }
 .setup li::before {
     content: counter(step);
     background: var(--tint);
     color: var(--rust);
-    width: 27px;
-    line-height: 27px;
+    width: max(27px, 1lh);
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
     border-radius: 50%;
     text-align: center;
     font-weight: 600;
@@ -2193,9 +2124,8 @@ input[hidden] {
     margin: 14px 0 8px;
     background-color: var(--ink);
     color: white;
-    font-size: 15px;
     min-height: 44px;
-    padding-inline: 20px;
+    padding-inline: 12px;
     gap: 9px;
 }
 .setup .copyAction:enabled:hover {
@@ -2211,8 +2141,7 @@ input[hidden] {
 .setup a {
     min-height: var(--control-size);
     color: var(--secondary);
-    font-size: 14px;
-    line-height: 2;
+    font: var(--type-ui);
     text-underline-offset: 4px;
 }
 .setupLink {
@@ -2223,7 +2152,7 @@ input[hidden] {
     padding: 14px;
     max-height: 230px;
     overflow: auto;
-    font: 13px / 1.6 monospace;
+    font: var(--type-code);
     border-radius: 8px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
