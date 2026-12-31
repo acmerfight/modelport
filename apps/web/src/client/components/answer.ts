@@ -1,15 +1,53 @@
-import { createElement, type ReactNode, useRef } from "react";
+import remarkMath from "@ziloen/remark-math";
+import { createElement, memo, type ReactNode, useDeferredValue, useRef } from "react";
 import Markdown from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkGfm from "remark-gfm";
+import type {} from "remark-parse";
+import remend, { isWithinCodeBlock } from "remend";
+import { parseMarkdownIntoBlocks } from "streamdown/core";
+import type { Plugin } from "unified";
 import type { Citation, Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import { sourceIdentity } from "../../shared/source.ts";
 import { citationLinks } from "./citation-links.ts";
+import { CodeBlock, InlineCode } from "./code-block.ts";
 import { CopyAction } from "./copy.ts";
 
+// 中文标点和量词不总有前导空格。价格的美元符号按普通文本解析，保留原始引用偏移。
+const prices: Plugin<[string]> = function (source) {
+    const price = /\$\d+(?:[.,]\d+)*(?=[。，、；！？：\p{Script=Han}])/uy;
+    const extensions = this.data("micromarkExtensions") ?? [];
+    extensions.push({
+        text: {
+            36: {
+                tokenize(effects, ok, nok) {
+                    const offset = this.now().offset;
+                    return (code) => {
+                        price.lastIndex = offset;
+                        if (!price.test(source)) {
+                            return nok(code);
+                        }
+                        effects.enter("data");
+                        effects.consume(code);
+                        effects.exit("data");
+                        return ok;
+                    };
+                },
+            },
+        },
+    });
+    this.data("micromarkExtensions", extensions);
+};
+
 function cellText(cell: HTMLTableCellElement) {
-    const text = cell.textContent.replace(/[\t\r\n]+/g, " ").trim();
+    const copy = cell.cloneNode(true);
+    if (copy instanceof HTMLElement) {
+        for (const formula of copy.querySelectorAll<HTMLElement>(".formula")) {
+            formula.replaceWith(formula.dataset["source"] ?? "");
+        }
+    }
+    const text = (copy.textContent ?? "").replace(/[\t\r\n]+/g, " ").trim();
     // 表格按纯文本粘贴，避免把模型返回的单元格当成公式执行。
     if (/^[=+@-]/.test(text.normalize("NFKC")) && !/^[+-]?\d+(?:\.\d+)?$/.test(text)) {
         return "'" + text;
@@ -30,16 +68,6 @@ function Table({ children }: { readonly children?: ReactNode }) {
     );
 }
 
-function Code({ children }: { readonly children?: ReactNode }) {
-    const ref = useRef<HTMLPreElement>(null);
-    return createElement(
-        "div",
-        { className: "codeBlock" },
-        createElement("pre", { ref }, children),
-        createElement(CopyAction, { label: zh.copyCode, read: () => ref.current?.textContent ?? "", compact: true }),
-    );
-}
-
 export function copyAnswer(turn: Turn) {
     const lines = [turn.answer];
     for (const [label, links] of [
@@ -56,21 +84,25 @@ export function copyAnswer(turn: Turn) {
     }
     return lines.join("\n");
 }
+
 export function renderAnswer(
     answer: string,
     sources: readonly Source[] = [],
     citations: readonly Citation[] = [],
     references: readonly Source[] = [],
+    unfinished = false,
 ) {
     return createElement(
         Markdown,
         {
             skipHtml: true,
-            remarkPlugins: [remarkGfm, remarkCjkFriendly],
+            remarkPlugins: [remarkGfm, remarkCjkFriendly, remarkMath, [prices, answer]],
             unwrapDisallowed: true,
             rehypePlugins: citations.length ? [citationLinks(answer, sources, citations)] : [],
             components: {
-                pre: Code,
+                pre: ({ node, children }) => createElement(CodeBlock, { node, unfinished }, children),
+                code: InlineCode,
+                input: ({ checked }) => createElement("input", { type: "checkbox", disabled: true, checked }),
                 table: Table,
                 a: ({ href, children, node }) => {
                     const index = href ? sources.findIndex((s) => sourceIdentity(s.url) === sourceIdentity(href)) : -1;
@@ -112,6 +144,7 @@ export function renderAnswer(
                 "em",
                 "ol",
                 "li",
+                "input",
                 "ul",
                 "pre",
                 "code",
@@ -135,4 +168,31 @@ export function renderAnswer(
         },
         answer,
     );
+}
+
+const Block = memo(function Block({ text, unfinished }: { readonly text: string; readonly unfinished: boolean }) {
+    const openFence = unfinished && isWithinCodeBlock(text, text.length);
+    const value =
+        unfinished && !openFence && text.length <= 16384
+            ? remend(text, { linkMode: "text-only", htmlTags: false, cjkAutolinkBoundary: true })
+            : text;
+    return renderAnswer(value, [], [], [], openFence);
+});
+
+// 分块只用于预览。最终引用位置相对于完整原文，不能用分块后的偏移量。
+const Preview = memo(function Preview({ text }: { readonly text: string }) {
+    const blocks = parseMarkdownIntoBlocks(text);
+    let offset = 0;
+    const preview: ReactNode[] = [];
+    for (const [index, block] of blocks.entries()) {
+        const start = offset;
+        offset += block.length;
+        const unfinished = index === blocks.length - 1;
+        preview.push(createElement(Block, { key: start, text: block, unfinished }));
+    }
+    return preview;
+});
+
+export function StreamingAnswer({ text }: { readonly text: string }) {
+    return createElement(Preview, { text: useDeferredValue(text) });
 }
