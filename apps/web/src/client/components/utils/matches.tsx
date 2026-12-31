@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { type RefObject, useLayoutEffect, useState } from "react";
 import { zh } from "../../../shared/locale/zh.ts";
 
@@ -77,6 +77,7 @@ export function Matches({
     }, [log, selection]);
     return (
         <div className="matches">
+            <Search aria-hidden="true" />
             <strong>{term}</strong>
             <small role="status">{total ? index + 1 + " / " + total : zh.hiddenHit}</small>
             {total > 1 && (
