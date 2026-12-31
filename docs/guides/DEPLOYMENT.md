@@ -13,11 +13,11 @@ metadata:
 1. 为 `main` 启用 PR 和必需检查 `gateway`，要求分支与主干同步。开启仓库的 Allow auto-merge 和 Squash merging。下表两个 GitHub Environment 仅允许 `main` 分支，关闭管理员绕过。自动发布模式不设置额外的发布审批人，合并前完成审查。
 2. 在 Fly.io 准备单台网关和持久卷，确认已有 OAuth 登录及账本可用。空卷在私下完成授权并重启之前，`/healthz` 会返回 503。不要将 OAuth 文件或用户 Key 复制到 GitHub。
 3. 在 Cloudflare 预留 `modelport-chat` Worker 和同名 D1。使用独立的账号 API Token，限定到该 Worker 的 Editor、目标域的 Workers Routes Write 和 Zone Read。D1 迁移需要账号级 D1 Write，多个产品共用账号时要考虑此权限范围。
-4. 通过 GitHub 的环境设置填写变量与密钥。两个环境的 `WEB_HOST`、`MODELPORT_URL` 和 `MODELPORT_MANAGEMENT_KEY` 必须一致。前两者分别使用裸域名和以 `/v1` 结尾的 HTTPS 地址。
+4. 通过 GitHub 的环境设置填写变量与密钥。两个环境共用同一个 `MODELPORT_URL` 和 `MODELPORT_MANAGEMENT_KEY`。模型地址使用以 `/v1` 结尾的 HTTPS 地址。仅 Web 发布需要 `WEB_HOST` 裸域名。
 
 | GitHub Environment | Variables | Secrets |
 | --- | --- | --- |
-| `gateway-production` | `FLY_APP`、`WEB_HOST`、`MODELPORT_URL` | 仅限目标应用的 `FLY_API_TOKEN`、`MODELPORT_MANAGEMENT_KEY` |
+| `gateway-production` | `FLY_APP`、`MODELPORT_URL` | 仅限目标应用的 `FLY_API_TOKEN`、`MODELPORT_MANAGEMENT_KEY` |
 | `web-production` | `WEB_HOST`、`MODELPORT_URL` | `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`D1_DATABASE_ID`、`ADMIN_PASSWORD`、`API_KEY_ENCRYPTION_KEY`、`MODELPORT_MANAGEMENT_KEY` |
 
 部署令牌应设到期日，提前轮换。管理凭证采用 `mp-admin-` 加 32 个随机字节的十六进制编码。管理员密码和加密密钥分别独立生成，保存在受控的凭证库中。已有部署必须沿用原加密密钥，直接替换会使已存 Key 无法解密。
@@ -47,13 +47,22 @@ gh pr merge <PR编号> --auto --squash --match-head-commit <已核对的提交SH
 - Web 构建会下载并校验语音资源。预演成功后先执行 D1 迁移，再发布 Worker 和静态资源。比对线上登录页引用的入口脚本及其内容，确认无会话的 `/api/me` 返回 401。
 - 首次发布后，使用独立测试账号检查登录、流式回答、用量和停用。不要用真实用户账号做冒烟测试。
 
+### 将推理授权切换到网关
+
+网关使用原 SQLite 中的成员、Key 摘要、有效期、模型策略和账期。无需重新发 Key 或修改客户端。Worker 使用独立的服务凭据管理成员，使用会员的网页凭据访问模型。个人 Key 的推理请求、WebSocket 和 MCP 均由网关独立授权。用户安装 Codex 请直接访问[配置页](https://chat.strayhum.com/setup)。
+
+1. 切换前避开进行中的生成和管理操作。确保停用重试已完成。启用状态不明时，由管理员先完成停用，再按实际授权决定是否启用。
+2. 首次切换必须走受保护的主干推送。Web 任务只读 D1，输出绑定的整体摘要和停用绑定的校验值。网关任务检查 SQLite 完整性和外键，核对 D1 中每个成员的编号、网页凭据摘要和启停状态。网关的所有启用绑定都必须在 D1 中有对应记录。仅留在网关的已停用记录须保留并参与发布前后的凭据比对。遇到过渡状态或摘要不一致，先停止切换并核对两端记录。比对通过后再申请持久卷快照。
+3. 发布网关后再次比较凭据、有效期、策略、账期和授权状态。随后发布 Worker。网关会将网页生成的图片结果按请求保存到 `drawing_results`，有效期 15 分钟。Worker 从网关取回结果，按原会话和尝试标识写入 D1。没有反向回调。
+4. 升级中断时保留当前账本，优先修复失败的步骤。必须退回回调架构时，先恢复提供回调的旧 Worker，再恢复对应网关，复核期间发生的停用、轮换和结算。不要用旧快照覆盖新账目。
+
 ### 托管工具上线验收
 
 网关发布成功且健康检查通过后，可在 **ModelPort quality** 对受保护的 `main` 手动运行 `verify-tools`。该任务会产生真实推理费用，常规 PR 和推送不会触发它。该任务不发布服务。确认部署版本包含验收脚本，生产环境的 Fly 凭据能以 `node` 用户在目标应用执行命令。
 
-验收脚本在网关主机上创建仅限一个模型、并发 1、有效期 1 天、额度 60 点的临时试用 Key。它通过公开 API 验证来源链接、JPEG 生成和基于原图的编辑，核对用量、待结算数和预留点数，最后撤销 Key 并验证 `GET /v1/usage` 返回 401。图片仅在内存中处理。保留已撤销的记录和结算凭据。
+验收脚本在网关主机上创建仅限一个模型、并发 1、有效期 1 天、额度 60 点的临时试用 Key。它在网关绑定一个 D1 中不存在的独立测试身份，验证两种凭据均可读取用量，再通过公开 API 验证来源链接、JPEG 生成和基于原图的编辑，核对用量、待结算数和预留点数。最后撤销个人 Key 并停用临时成员，两种凭据请求 `GET /v1/usage` 均应返回 401。图片仅在内存中处理。保留已撤销的记录和结算凭据。
 
-如果任务被中断，先检查日志中的试用名称和撤销结果。未确认撤销时，在网关主机的 `/app/apps/gateway` 目录以 `node` 用户执行 `node src/cli/monthly.ts status <试用名称>`，必要时用 `node src/cli/monthly.ts revoke <试用名称>` 停用该试用。按[套餐指南](MONTHLY.md)核对待结算项，避免直接重跑产生重复费用。
+如果任务被中断，先检查运行时间内创建的专用试用记录和撤销结果。未确认撤销时，在网关主机的 `/app/apps/gateway` 目录以 `node` 用户执行 `node src/cli/monthly.ts status <试用名称>`，必要时用 `node src/cli/monthly.ts revoke <试用名称>` 停用该试用。按[套餐指南](MONTHLY.md)核对待结算项，避免直接重跑产生重复费用。
 
 ### 成员状态迁移 0009
 
