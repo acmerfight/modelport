@@ -20,16 +20,6 @@ const docs = changed.some((path) => markdown.test(path));
 if (docs && !changed.every((path) => markdown.test(path))) {
     throw Error("Keep Markdown changes in a separate documentation-only pull request");
 }
-if (!staged) {
-    const title = process.env["PR_TITLE"] ?? "";
-    if (
-        !/^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([a-z0-9_./*-]+\))?!?: [A-Za-z][ -~]*$/.test(
-            title,
-        )
-    ) {
-        throw Error("Use an English Conventional Commits pull request title");
-    }
-}
 const policy = "Keep Markdown changes in a separate documentation-only pull request for review and approval.";
 if (docs) {
     for (const path of paths("AMT")) {

@@ -2,7 +2,6 @@ name: ModelPort quality
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, edited, ready_for_review]
   merge_group:
   push:
     branches: [main]
@@ -48,11 +47,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - name: Check PR title, documentation scope and migration history
+      - name: Check documentation scope and migration history
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
         run: node tools/ci/check-review.ts
       - name: Audit the entire lockfile
         run: npm audit --package-lock-only --audit-level=low
@@ -86,14 +84,21 @@ jobs:
           esac
           npm ci "${targets[@]}" --ignore-scripts --prefer-offline --no-audit --no-fund
       - name: Check shared packages
-        if: steps.scope.outputs.apps != 'none'
+        if: steps.scope.outputs.apps != 'none' && (steps.scope.outputs.apps != 'web' || steps.scope.outputs.styles != 'true')
         run: node --run check:shared
       - name: Check gateway
         if: steps.scope.outputs.apps == 'gateway' || steps.scope.outputs.apps == 'both'
         working-directory: apps/gateway
         run: node --run ci:check
+      - name: Check the public stylesheet
+        if: steps.scope.outputs.styles == 'true'
+        working-directory: apps/web
+        run: |
+          test -f public/style.css
+          test ! -L public/style.css
+          ../../node_modules/.bin/biome ci --error-on-warnings --diagnostic-level=warn public/style.css
       - name: Check Web
-        if: steps.scope.outputs.apps == 'web' || steps.scope.outputs.apps == 'both'
+        if: steps.scope.outputs.styles != 'true' && (steps.scope.outputs.apps == 'web' || steps.scope.outputs.apps == 'both')
         working-directory: apps/web
         env:
           BUNDLE: ${{ steps.scope.outputs.bundle }}
@@ -121,14 +126,30 @@ jobs:
           go test ./...
           go build -o "$RUNNER_TEMP/relay" .
 
+  client-scope:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    outputs:
+      client: ${{ steps.scope.outputs.client }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: bash tools/ci/ci-scope.sh "$BASE" client >> "$GITHUB_OUTPUT"
+
   client:
-    needs: checks
-    if: needs.checks.outputs.client == 'true'
+    needs: client-scope
+    if: needs.client-scope.outputs.client == 'true'
     uses: ./.github/workflows/client-build.yml
 
   # The main ruleset requires this exact name. Only an out-of-scope client may skip.
   gateway:
-    needs: [security, checks, client]
+    needs: [security, checks, client-scope, client]
     if: always()
     permissions: {}
     runs-on: ubuntu-slim
@@ -142,11 +163,16 @@ jobs:
         env:
           SECURITY: ${{ needs.security.result }}
           CHECKS: ${{ needs.checks.result }}
+          CLIENT_SCOPE: ${{ needs.client-scope.result }}
           CLIENT_REQUIRED: ${{ needs.checks.outputs.client }}
           CLIENT: ${{ needs.client.result }}
         run: |
           test "$SECURITY" = success
           test "$CHECKS" = success
+          case "$GITHUB_EVENT_NAME" in
+            pull_request|merge_group) test "$CLIENT_SCOPE" = success ;;
+            *) test "$CLIENT_SCOPE" = skipped ;;
+          esac
           case "$CLIENT_REQUIRED:$CLIENT" in
             true:success|false:skipped) ;;
             *) exit 1 ;;

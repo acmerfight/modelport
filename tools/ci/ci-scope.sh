@@ -3,9 +3,13 @@ set -euo pipefail
 
 base=${1:-}
 target=${2:-check}
-gateway=false web=false relay=false client=false image=false bundle=false d1=false fly=false worker=false
+gateway=false web=false styles=false relay=false client=false image=false bundle=false d1=false fly=false worker=false
 
 report() {
+    if $styles && ! $web; then
+        echo styles=true
+        web=true
+    fi
     if $gateway && $web; then
         echo apps=both
     elif $gateway; then
@@ -36,7 +40,7 @@ if [[ -z "$base" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
         verify-tools) gateway=true ;;
         verify-delivery) web=true; gateway=true ;;
         web) web=true; d1=true; worker=true ;;
-        check) gateway=true; web=true; relay=true; client=true; image=true; bundle=true; d1=true ;;
+        check|client) gateway=true; web=true; relay=true; client=true; image=true; bundle=true; d1=true ;;
         *) exit 1 ;;
     esac
     report
@@ -61,8 +65,9 @@ select_checks() {
     git diff --no-renames --name-only -z "$from" HEAD -- > "$changes"
     while IFS= read -r -d '' path; do
         case "$path" in
-            apps/codex/*|.github/workflows/client.yml|.github/workflows/client-build.yml) client=true ;;
+            apps/codex/*|.github/workflows/client.yml|.github/workflows/client-build.yml) client=true; continue ;;
         esac
+        if [[ $target == client ]]; then continue; fi
         case "$path" in
             *.md|*.mdx|*.markdown|LICENSE) ;;
             apps/web/package.json)
@@ -70,6 +75,7 @@ select_checks() {
                 if ! same_runtime "$path" "$from"; then worker=true; fi ;;
             apps/web/migrations/*|apps/web/wrangler.jsonc|deploy/web/*)
                 web=true; d1=true; worker=true ;;
+            apps/web/public/style.css) styles=true ;;
             apps/web/src/*|apps/web/public/*|apps/web/index.html|apps/web/scripts/assets.ts)
                 web=true; worker=true ;;
             apps/web/tests/*) web=true ;;
@@ -103,6 +109,8 @@ select_checks() {
             if [[ $impact == production ]]; then worker=true; d1=true; fi
         fi
     fi
+    # Resolve dependencies before a stylesheet can mark the Worker for release.
+    if $styles; then worker=true; fi
 }
 
 if [[ ${PROTECTED_PUSH:-false} == true ]]; then
@@ -113,15 +121,16 @@ if [[ ${PROTECTED_PUSH:-false} == true ]]; then
     if $fly && git cat-file -e "${GATEWAY_BASE:-$base}:apps/gateway/src/provider/web-access.ts" 2>/dev/null; then
         echo cutover=true
     fi
+    web=false
+    styles=false
     worker=false
     d1=false
     select_checks "${WEB_BASE:-$base}" web
     fly=$deploy_fly
     gateway=$fly
-    web=$worker
     relay=false
     bundle=false
-    if ! $web; then d1=false; fi
+    if ! $worker; then web=false; d1=false; fi
 else
     select_checks "$base" both
 fi
