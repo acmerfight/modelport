@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useState } from "react";
 export interface Drawing {
     readonly blob: Blob;
     readonly width: number;
+    readonly height: number;
 }
 
 async function draw(text: string, width: number, signal: AbortSignal) {
@@ -15,10 +16,15 @@ async function draw(text: string, width: number, signal: AbortSignal) {
     try {
         worker.onerror = fail;
         worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-            if (!Array.isArray(data) || typeof data[0] !== "string" || typeof data[1] !== "number") {
+            if (
+                !Array.isArray(data) ||
+                typeof data[0] !== "string" ||
+                typeof data[1] !== "number" ||
+                typeof data[2] !== "number"
+            ) {
                 return fail();
             }
-            result.resolve({ blob: new Blob([data[0]], { type: "image/svg+xml" }), width: data[1] });
+            result.resolve({ blob: new Blob([data[0]], { type: "image/svg+xml" }), width: data[1], height: data[2] });
         };
         worker.postMessage([text, width]);
         return await result.promise;
