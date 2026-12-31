@@ -33,6 +33,8 @@ try {
         null,
     );
     assert.equal(db.prepare("SELECT sequence FROM model_selection WHERE owner='m-1'").get()?.["sequence"], 0);
+    apply("0012_delivery.sql");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM delivery_receipts").get()?.["n"], 0);
     db.exec("COMMIT");
     assert.equal(
         db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],

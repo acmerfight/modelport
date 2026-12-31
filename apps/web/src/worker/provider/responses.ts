@@ -60,15 +60,15 @@ export async function* responses(
                             yield { type: "text", value: e.delta };
                         }
                         break;
+                    case "response.incomplete":
                     case "response.completed": {
-                        const { text, result } = finalOutput(e.response, mode, search, image);
+                        const partial = e.type === "response.incomplete";
+                        const { text, result } = finalOutput(e.response, mode, search, image, partial);
                         if (!sent && text) {
                             yield { type: "text", value: text };
                         }
                         return result;
                     }
-                    case "response.incomplete":
-                        throw new Fault(502, "incomplete");
                     case "error":
                     case "response.failed":
                     case "response.cancelled":

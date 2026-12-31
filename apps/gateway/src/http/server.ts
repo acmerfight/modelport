@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
-import { drawingPath, imageAttemptHeader, managementPath } from "@modelport/contracts";
+import { attemptHeader, deliveryPath, managementPath } from "@modelport/contracts";
 import { GatewayError } from "../contracts/error.ts";
 import { portOf } from "../contracts/network.ts";
 import { type Draft, isRecord } from "../contracts/wire.ts";
@@ -56,7 +56,7 @@ export async function serveGateway({
     const histories = responseState();
     const streams = streamWindows();
     const stopped = Symbol("stopped");
-    const drawings = new Map<string, AbortController>();
+    const operations = new Map<string, AbortController>();
     const exhausted = new Map<number, number>();
     function markExhausted(res: http.ServerResponse, until: number | undefined) {
         if (until !== undefined && Number.isFinite(until)) {
@@ -219,10 +219,11 @@ export async function serveGateway({
             }
             return;
         }
-        const attempt = req.headers[imageAttemptHeader];
-        const drawingId = stateOwner + "/" + attempt;
-        if (attempt !== undefined || route === drawingPath) {
+        const attempt = req.headers[attemptHeader];
+        const operationId = stateOwner + "/" + attempt;
+        if (attempt !== undefined || route === deliveryPath) {
             if (
+                route !== deliveryPath ||
                 !member ||
                 !header?.startsWith("Bearer sk-web-") ||
                 typeof attempt !== "string" ||
@@ -230,17 +231,34 @@ export async function serveGateway({
             ) {
                 return reject(403, "access_denied");
             }
-            if (route === drawingPath) {
-                if (req.method === "DELETE") {
-                    drawings.get(drawingId)?.abort(stopped);
-                    res.writeHead(204).end();
-                    return;
-                }
-                if (req.method !== "GET") {
-                    return reject(405, "method_not_allowed");
-                }
+            if (req.method !== "POST") {
                 try {
-                    const result = monthly.drawing(identity, attempt);
+                    if (req.method === "DELETE") {
+                        if (!monthly.cancelDelivery(identity, attempt)) {
+                            return reject(409, "already_delivered");
+                        }
+                        operations.get(operationId)?.abort(stopped);
+                        res.writeHead(204).end();
+                        return;
+                    }
+                    if (req.method === "PUT") {
+                        const outcome = monthly.acknowledge(identity, attempt);
+                        if (outcome === "missing") {
+                            return reject(404, "file_not_found");
+                        }
+                        if (outcome === "running") {
+                            return reject(409, "delivery_not_ready");
+                        }
+                        if (outcome === "expired") {
+                            return reject(410, "delivery_expired");
+                        }
+                        res.writeHead(204).end();
+                        return;
+                    }
+                    if (req.method !== "GET") {
+                        return reject(405, "method_not_allowed");
+                    }
+                    const result = monthly.result(identity, attempt);
                     if (!result) {
                         return reject(404, "file_not_found");
                     }
@@ -251,9 +269,13 @@ export async function serveGateway({
                     return reject(503, "ledger_unavailable");
                 }
             }
-            if (route !== "/v1/responses" || req.method !== "POST" || !req.headers["idempotency-key"]) {
+            if (!req.headers["idempotency-key"]) {
                 return reject(403, "access_denied");
             }
+        }
+        // A Web credential can only submit a metered turn through the receipt protocol.
+        if (member && header?.replace(/^Bearer +/i, "").startsWith("sk-web-") && req.method === "POST" && !attempt) {
+            return reject(400, "missing_delivery_attempt");
         }
         const persist =
             member && typeof attempt === "string"
@@ -261,7 +283,7 @@ export async function serveGateway({
                       if (identify(header)?.identity !== identity || abort.signal.aborted) {
                           return false;
                       }
-                      return monthly.saveDrawing(id, identity, attempt, output);
+                      return monthly.saveResult(id, output, record.usage);
                   }
                 : undefined;
         const streamRoute = /^\/v1\/streams\/([a-f0-9]{40})$/.exec(route);
@@ -285,7 +307,13 @@ export async function serveGateway({
             route === "/v1/usage" ||
             route === "/v1/capabilities"
                 ? "GET"
-                : upload || imageAPI || chat || messages || compact || route === "/v1/responses"
+                : upload ||
+                    imageAPI ||
+                    chat ||
+                    messages ||
+                    compact ||
+                    route === "/v1/responses" ||
+                    route === deliveryPath
                   ? "POST"
                   : null;
         if (!method) {
@@ -481,6 +509,7 @@ export async function serveGateway({
                         ...request.body.input.flatMap((i) => (i.type === "additional_tools" ? (i.tools ?? []) : [])),
                     ].filter((t) => t.type === "image_generation");
                     const hold = monthly.begin(identity, id, request.body.model, {
+                        attempt: typeof attempt === "string" ? attempt : undefined,
                         image: images.length > 0,
                         budget: budgetFor(request.body, images, estimate.budget),
                         idempotencyKey: req.headers["idempotency-key"]?.toString(),
@@ -517,7 +546,7 @@ export async function serveGateway({
                     ? tool_choice?.type === "image_generation"
                     : tool_choice === "required" && tools?.length === 1 && tools[0]?.type === "image_generation";
             if (persist) {
-                drawings.set(drawingId, abort);
+                operations.set(operationId, abort);
             }
             if (persist && drawing) {
                 delivery.drawing = true;
@@ -582,7 +611,7 @@ export async function serveGateway({
                 clock,
                 progress,
                 delivery,
-                saveImage: persist,
+                saveResult: persist,
                 write,
                 finish,
             });
@@ -700,8 +729,8 @@ export async function serveGateway({
                 record.httpStatus = res.statusCode;
             }
             inFlight.delete(record.id);
-            if (persist && drawings.get(drawingId) === abort) {
-                drawings.delete(drawingId);
+            if (persist && operations.get(operationId) === abort) {
+                operations.delete(operationId);
             }
             const unbilled = free || abort.signal.reason === stopped;
             if (ledgerOpen && monthly) {

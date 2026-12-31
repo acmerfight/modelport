@@ -1,4 +1,4 @@
-import { drawingPath, drawingResponseLimit, imageAttemptHeader, managementPath } from "@modelport/contracts";
+import { attemptHeader, deliveryPath, deliveryResponseLimit, managementPath } from "@modelport/contracts";
 import { z } from "zod";
 import { effort, grant, hostedTool, modelDetails, models, usage } from "../../shared/contracts/api.ts";
 import type { Provider } from "../contracts/ports.ts";
@@ -17,11 +17,11 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
     ) {
         throw new Fault(503, "configuration");
     }
-    function drawingRequest(key: string, attempt: string, method: "GET" | "DELETE", signal: AbortSignal) {
+    function deliveryRequest(key: string, attempt: string, method: "GET" | "DELETE" | "PUT", signal: AbortSignal) {
         return request(
-            new Request(url.origin + drawingPath, {
+            new Request(url.origin + deliveryPath, {
                 method,
-                headers: { Authorization: "Bearer " + key, [imageAttemptHeader]: attempt },
+                headers: { Authorization: "Bearer " + key, [attemptHeader]: attempt },
                 signal,
                 redirect: "manual",
                 cache: "no-store",
@@ -40,13 +40,13 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
         let response: Response;
         try {
             response = await request(
-                new Request(url.origin + "/v1/" + (body ? "responses" : resource), {
+                new Request(url.origin + (body ? deliveryPath : "/v1/" + resource), {
                     method: body ? "POST" : "GET",
                     headers: {
                         Authorization: "Bearer " + key,
                         "Content-Type": "application/json",
                         ...(requestId ? { "Idempotency-Key": requestId } : {}),
-                        ...(attempt ? { [imageAttemptHeader]: attempt } : {}),
+                        ...(attempt ? { [attemptHeader]: attempt } : {}),
                         Accept: body ? "text/event-stream" : "application/json",
                     },
                     body: body ? JSON.stringify(body) : null,
@@ -229,8 +229,15 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 return [];
             }
         },
-        async drawing(key, attempt, signal) {
-            const response = await drawingRequest(key, attempt, "GET", signal);
+        async acknowledge(key, attempt, signal) {
+            const res = await deliveryRequest(key, attempt, "PUT", signal);
+            await res.body?.cancel();
+            if (res.status !== 204 && res.status !== 410) {
+                throw new Fault(502, "upstream");
+            }
+        },
+        async result(mode, key, attempt, signal) {
+            const response = await deliveryRequest(key, attempt, "GET", signal);
             if (response.status === 404) {
                 await response.body?.cancel();
                 return null;
@@ -251,7 +258,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                         break;
                     }
                     size += value.byteLength;
-                    if (size > drawingResponseLimit) {
+                    if (size > deliveryResponseLimit) {
                         throw new Fault(502, "invalid_image");
                     }
                     raw += decoder.decode(value, { stream: true });
@@ -259,14 +266,19 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
             } finally {
                 await reader.cancel().catch(() => undefined);
             }
-            const saved = finalOutput(JSON.parse(raw + decoder.decode()), "image", true, true);
+            const saved = finalOutput(
+                JSON.parse(raw + decoder.decode()),
+                mode,
+                mode === "auto" || mode === "search",
+                mode === "auto" || mode === "image",
+            );
             if (saved.text.length > 200000) {
                 throw new Fault(502, "incomplete");
             }
             return saved;
         },
-        async stopDrawing(key, attempt, signal) {
-            const res = await drawingRequest(key, attempt, "DELETE", signal);
+        async cancelDelivery(key, attempt, signal) {
+            const res = await deliveryRequest(key, attempt, "DELETE", signal);
             await res.body?.cancel();
         },
         async send(key, model, files, turns, question, signal, options) {
@@ -311,7 +323,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 },
                 "responses",
                 requestId,
-                image ? options.attempt : undefined,
+                options.attempt,
             );
             if (!res.headers.get("content-type")?.includes("text/event-stream")) {
                 await res.body?.cancel();

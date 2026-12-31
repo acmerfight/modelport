@@ -29,14 +29,14 @@ type Context = {
     readonly clock: ReturnType<typeof idleClock>;
     readonly progress: ReturnType<typeof idleClock>;
     readonly delivery: Draft<Delivery>;
-    readonly saveImage: ((output: readonly unknown[]) => boolean) | undefined;
+    readonly saveResult: ((output: readonly unknown[]) => boolean) | undefined;
     readonly write: (data: string) => Promise<void>;
     readonly finish: (data: string) => void;
 };
 export async function deliver(
     events: AsyncIterable<ProviderEvent>,
     prepared: Awaited<ReturnType<typeof prepare>>,
-    { res, record, histories, stateOwner, clock, progress, delivery, saveImage, write, finish }: Context,
+    { res, record, histories, stateOwner, clock, progress, delivery, saveResult, write, finish }: Context,
 ) {
     const { signal } = progress;
     const { started } = record;
@@ -79,7 +79,7 @@ export async function deliver(
             record.firstTextMs ??= Date.now() - started;
         }
         if (
-            saveImage &&
+            saveResult &&
             (e.type === "response.image_generation_call.generating" ||
                 e.type === "response.image_generation_call.partial_image" ||
                 e.item?.type === "image_generation_call")
@@ -109,20 +109,21 @@ export async function deliver(
             // A completed image can precede a truncated text response.
             // Intermediate snapshots are not settled costs, even when all counts are present.
             record.usage = meterTools(r, readUsage(r.usage ?? e.usage));
-            const images = saveImage ? generated(r.output) : [];
-            if (saveImage && images.length) {
-                delivery.drawing = true;
+            const images = saveResult ? generated(r.output) : [];
+            if (saveResult) {
+                if (images.length) {
+                    delivery.drawing = true;
+                }
                 const output = r.output.filter((item) =>
                     ["image_generation_call", "message", "web_search_call"].includes(item.type),
                 );
                 if (
-                    images.length !== 1 ||
-                    images[0]?.status !== "completed" ||
-                    !drawingJpeg(images[0].result) ||
-                    (incomplete && r.incomplete_details?.reason !== "max_output_tokens") ||
-                    !saveImage(output)
+                    (images.length > 0 &&
+                        (images.length !== 1 || images[0]?.status !== "completed" || !drawingJpeg(images[0].result))) ||
+                    (incomplete && (!images.length || r.incomplete_details?.reason !== "max_output_tokens")) ||
+                    !saveResult(output)
                 ) {
-                    throw failure("image_not_saved", 502);
+                    throw failure("result_not_saved", 502);
                 }
             }
             if (record.usage?.images && !res.headersSent) {

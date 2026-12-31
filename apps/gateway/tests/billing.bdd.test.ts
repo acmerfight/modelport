@@ -10,7 +10,7 @@ import { openMonthly } from "../src/service/monthly.ts";
 import { replies } from "../tools/support/responses.ts";
 
 import type { TestContext } from "./support/scenario.ts";
-import { lastText, required, scenario } from "./support/scenario.ts";
+import { deliverTurn, lastText, required, scenario } from "./support/scenario.ts";
 
 const model = "gpt-6.3-astra";
 const usage = {
@@ -67,11 +67,13 @@ async function fixture(t: TestContext, options: { noQueue?: boolean } = {}) {
         db.close();
     });
     const call = (key: string, path: string, body?: object) =>
-        fetch(gw.url + path, {
-            headers: { authorization: "Bearer " + key, "content-type": "application/json" },
-            method: body ? "POST" : "GET",
-            body: body ? JSON.stringify({ model, ...body }) : null,
-        });
+        key.startsWith("sk-web-") && body && path === "/responses"
+            ? deliverTurn(gw.url, key, { model, ...body }, t.signal)
+            : fetch(gw.url + path, {
+                  headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+                  method: body ? "POST" : "GET",
+                  body: body ? JSON.stringify({ model, ...body }) : null,
+              });
     const manage = (body: object, secret = managementKey) =>
         fetch(gw.url + "/management/members", {
             method: "POST",
@@ -570,5 +572,44 @@ scenario(
         assert.throws(() => db.renew("trial"), { code: "key_expired" });
         assert.equal(sent.length, 4);
         assert.equal((await call("/models", undefined, regular.key)).status, 200);
+    },
+);
+
+scenario(
+    "Given a Web account, When a sender omits the durable delivery protocol, Then the gateway refuses to spend points",
+    async (t) => {
+        const { a, gw, manage, db } = await fixture(t);
+        const web = "sk-web-" + "1".repeat(64);
+        assert.equal((await manage({ action: "link", web, email: "alice@example.test" })).status, 200);
+        const response = await fetch(gw.url + "/responses", {
+            method: "POST",
+            headers: { authorization: "Bearer " + web, "content-type": "application/json" },
+            body: JSON.stringify({ model, input: "hi" }),
+            signal: t.signal,
+        });
+        assert.equal(response.status, 400);
+        assert.equal(db.info(a.id).used_points, 0);
+    },
+);
+scenario(
+    "Given a delivered operation, When its original key is retried after monthly renewal, Then the new period cannot be charged for the same request",
+    async (t, clock) => {
+        const { a, gw, db } = await fixture(t);
+        const send = () =>
+            fetch(gw.url + "/responses", {
+                method: "POST",
+                headers: {
+                    authorization: "Bearer " + a.key,
+                    "content-type": "application/json",
+                    "idempotency-key": "stable-operation",
+                },
+                body: JSON.stringify({ model, input: "hi" }),
+                signal: t.signal,
+            });
+        assert.equal((await send()).status, 200);
+        clock.setSystemTime(Date.parse(db.info(a.id).expires_at));
+        db.renew("alice");
+        assert.equal((await send()).status, 409);
+        assert.equal(db.info(a.id).used_points, 0);
     },
 );

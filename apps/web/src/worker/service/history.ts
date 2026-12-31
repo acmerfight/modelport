@@ -7,7 +7,7 @@ import { parse, role } from "./access.ts";
 export function history(
     store: Store,
     recover: (owner: string, signal: AbortSignal) => Promise<boolean>,
-    stopDrawing: (actor: Actor, attempt: string) => void,
+    cancelDelivery: (actor: Actor, attempt: string) => void,
 ) {
     return {
         async threads(a: Actor, signal: AbortSignal) {
@@ -66,7 +66,7 @@ export function history(
             const { id, revision, request_id } = parse(cancellation, body);
             const result = await store.cancel(a, id, revision, request_id);
             if (typeof result === "object") {
-                stopDrawing(a, result.attempt);
+                cancelDelivery(a, result.attempt);
             }
             if (result === "committed") {
                 throw new Fault(409, "changed");

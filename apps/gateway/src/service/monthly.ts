@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { MemberGrant } from "@modelport/contracts";
-import { drawingLifetimeMs, drawingResponseLimit } from "@modelport/contracts";
+import { deliveryLifetimeMs, deliveryResponseLimit } from "@modelport/contracts";
 import { memberError } from "../contracts/member-error.ts";
 import { isRecord } from "../contracts/wire.ts";
 import { defaultPerUser } from "../domain/concurrency.ts";
 import { issuePolicy, type KeyOptions, readPolicy } from "../domain/key-policy.ts";
 import { address, checkedAllowance, type Limits } from "../domain/membership.ts";
-import { imageMicroPoints, meteredModel, nextMonth, plan, unit } from "../domain/pricing.ts";
+import { imageMicroPoints, meteredModel, nextMonth, plan, type Usage, unit } from "../domain/pricing.ts";
 import { funds, planStatus, quote } from "../domain/reservation.ts";
 import { failure } from "../domain/streaming.ts";
 import { openLedger } from "../storage/ledger.ts";
@@ -21,12 +21,12 @@ const directory = new URL("../../.local/", import.meta.url);
 export async function openMonthly(path: URL | string = new URL("monthly.sqlite", directory), now = Date.now) {
     const ledger = await openLedger(path);
     const { transaction, latest } = ledger;
-    ledger.pruneDrawings(now());
+    ledger.expireDeliveries(now());
     const cleanup = setInterval(() => {
         try {
-            ledger.pruneDrawings(now());
+            ledger.expireDeliveries(now());
         } catch {
-            console.warn("drawing_cleanup_failed");
+            console.warn("delivery_cleanup_failed");
         }
     }, 60_000);
     cleanup.unref();
@@ -88,7 +88,7 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         return p;
     }
     const held = (period: number, except = "") => ledger.held(period, now(), except);
-    const { stopRetries, ...billing } = settlement(ledger, now, held);
+    const { stopRetries, stageDelivery, ...billing } = settlement(ledger, now, held);
     function info(id: number, fallback = defaultPerUser) {
         const p = latest(id);
         if (!p) {
@@ -301,14 +301,17 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
         revoke(name: string) {
             transaction(() => revoke(member(name)));
         },
-        saveDrawing(request: string, memberId: number, attempt: string, output: readonly unknown[]) {
+        saveResult(request: string, output: readonly unknown[], usage: Usage | null | undefined) {
             const payload = JSON.stringify({ status: "completed", output });
-            if (Buffer.byteLength(payload) > drawingResponseLimit) {
-                return false;
-            }
-            return ledger.saveDrawing(request, memberId, attempt, payload, now() + drawingLifetimeMs);
+            return (
+                Buffer.byteLength(payload) <= deliveryResponseLimit &&
+                stageDelivery(request, payload, usage, deliveryLifetimeMs)
+            );
         },
-        drawing: (memberId: number, attempt: string) => ledger.drawing(memberId, attempt, now()),
+        result(member: number, attempt: string) {
+            const item = ledger.delivery(member, attempt);
+            return item?.pending && item.until > now() ? item.payload : undefined;
+        },
         resolveKey,
         imageGrant(key: string) {
             // The short-lived download grant retains only the digest. A key
@@ -338,11 +341,13 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
             model: string,
             {
                 image = false,
+                attempt,
                 idempotencyKey,
                 budget,
                 reserve = 10000,
             }: {
                 readonly image?: boolean;
+                readonly attempt?: string | undefined;
                 readonly idempotencyKey?: string | undefined;
                 readonly budget?: Parameters<typeof quote>[1];
                 readonly reserve?: number;
@@ -357,9 +362,9 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                 if (allowed && !allowed.includes(model)) {
                     throw failure("model_not_allowed", 403);
                 }
-                // Keep the existing per-period unique index for older image keys too.
+                // The same operation may be retried after a renewal. Admission holds the write lock.
                 const imageKey = idempotencyKey ? hash(idempotencyKey) : null;
-                if (imageKey && ledger.duplicate(p.id, imageKey)) {
+                if (imageKey && ledger.repeatedOperation(id, imageKey)) {
                     throw failure(image ? "duplicate_image_request" : "duplicate_request", 409);
                 }
 
@@ -369,6 +374,9 @@ export async function openMonthly(path: URL | string = new URL("monthly.sqlite",
                 }
                 const at = now();
                 ledger.reserve(request, p.id, model, at, imageKey, result.reserve, at + leaseMs);
+                if (attempt && !ledger.registerDelivery(request, attempt)) {
+                    throw failure("duplicate_request", 409);
+                }
                 return { limit: result.limit, reserve: result.reserve };
             });
         },

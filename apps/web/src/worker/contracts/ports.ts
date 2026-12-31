@@ -69,7 +69,11 @@ export type Store = {
     readonly turns: (actor: Actor, id: string) => Promise<readonly Turn[]>;
     readonly remove: (actor: Actor, id: string, revision?: number) => Promise<"deleted" | "changed" | "missing">;
     readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
-    readonly drawings: (
+    readonly receipts: (
+        at: number,
+    ) => Promise<readonly { readonly attempt: string; readonly owner: string; readonly cipher: string }[]>;
+    readonly acknowledged: (attempt: string) => Promise<void>;
+    readonly deliveries: (
         at: number,
         owner?: string,
     ) => Promise<
@@ -77,10 +81,11 @@ export type Store = {
             readonly owner: string;
             readonly cipher: string;
             readonly digest: string;
+            readonly mode: Mode;
             readonly attempt: string;
         }[]
     >;
-    readonly saveImage: (
+    readonly saveResult: (
         owner: string,
         digest: string,
         attempt: string,
@@ -90,17 +95,9 @@ export type Store = {
     readonly pending: (
         actor: Actor,
         input: Attempt,
-        drawing?: { readonly model: string; readonly files: readonly Attachment[] },
+        delivery?: { readonly mode: Mode; readonly model: string; readonly files: readonly Attachment[] },
     ) => Promise<boolean>;
     readonly image: (actor: Actor, id: string) => Promise<string | null>;
-    readonly commit: (
-        actor: Actor,
-        input: Attempt,
-        answer: string,
-        model: string,
-        files: readonly Attachment[],
-        result: Result,
-    ) => Promise<boolean>;
     readonly release: (input: Attempt) => Promise<void>;
     readonly cancel: (
         actor: Actor,
@@ -116,12 +113,14 @@ export type Provider = {
     readonly usage: (key: string, signal: AbortSignal) => Promise<Usage>;
     readonly models: (key: string, signal: AbortSignal) => Promise<readonly string[]>;
     readonly capabilities: (key: string, signal: AbortSignal) => Promise<readonly ModelDetails[]>;
-    readonly drawing: (
+    readonly acknowledge: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
+    readonly result: (
+        mode: Mode,
         key: string,
         attempt: string,
         signal: AbortSignal,
     ) => Promise<{ readonly text: string; readonly result: Result } | null>;
-    readonly stopDrawing: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
+    readonly cancelDelivery: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
     readonly send: (
         key: string,
         model: string,
