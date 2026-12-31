@@ -1177,7 +1177,6 @@ aside nav span {
     color: var(--muted);
     font: var(--type-ui);
 }
-.live,
 .prose > :where(p, ul, ol, blockquote) {
     max-width: var(--reading-width);
 }
@@ -1241,10 +1240,80 @@ aside nav span {
     border-radius: 12px;
     background: var(--rail);
 }
+.diagram pre,
 .codeBlock pre {
     padding: 8px 12px;
     overflow: auto;
     font: var(--type-code);
+}
+.codeBlock :is(.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-tag) {
+    color: var(--rust);
+}
+.codeBlock :is(.hljs-title, .hljs-string, .hljs-attribute, .hljs-number) {
+    color: var(--green);
+}
+.codeBlock .hljs-comment {
+    color: var(--muted);
+}
+.diagram {
+    border: 1px solid var(--line);
+    background: var(--white);
+    border-radius: 12px;
+    overflow: clip;
+}
+.diagramHead {
+    display: flex;
+    align-items: center;
+    padding: 4px 4px 4px 16px;
+    background: var(--rail);
+    color: var(--secondary);
+    font: var(--type-caption);
+}
+.diagramHead span {
+    margin-right: auto;
+}
+.diagramHead button {
+    flex: none;
+    font: inherit;
+}
+.diagramCanvas {
+    overflow: auto;
+    padding: 16px;
+}
+.diagramCanvas button {
+    margin-inline: auto;
+    background: none;
+    padding: 0;
+    cursor: zoom-in;
+}
+.diagramCanvas button[aria-pressed="true"] {
+    width: max-content;
+    cursor: zoom-out;
+}
+.diagramCanvas button[aria-pressed="false"] {
+    max-width: 100%;
+}
+.diagramCanvas :where(button[aria-pressed="false"]) img {
+    max-width: 100%;
+}
+.equation {
+    overflow-x: auto;
+}
+.equation .katex-display {
+    margin: 0;
+    padding: 4px 0;
+}
+.prose .task-list-item {
+    list-style: none;
+}
+.task-list-item input[type="checkbox"] {
+    display: inline-block;
+    margin: 0 0.5em 0 -1.5em;
+    height: 1em;
+    width: 1em;
+    vertical-align: -0.1em;
+    accent-color: var(--green);
+    font: inherit;
 }
 .tableScroll {
     display: grid;
@@ -1327,10 +1396,9 @@ aside nav span {
     height: 16px;
 }
 .live {
-    white-space: pre-wrap;
     margin-bottom: 16px;
 }
-.live::after {
+.live > :is(p, h1, h2, h3, h4, h5, h6):last-child::after {
     content: "";
     display: inline-block;
     width: 7px;
@@ -1729,7 +1797,7 @@ input[hidden] {
         transform: none;
     }
     .spin,
-    .live::after {
+    .live > :is(p, h1, h2, h3, h4, h5, h6):last-child::after {
         animation: none;
     }
 }

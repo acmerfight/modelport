@@ -15,7 +15,7 @@ function locate(log: HTMLElement, term: string, index: number) {
     for (const part of log.querySelectorAll(".question, .prose, .chip b")) {
         const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
         for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-            if (node.parentElement?.closest("button")) {
+            if (node.parentElement?.closest("button, .diagramHead, .katex-mathml")) {
                 continue;
             }
             const text = fold(node.textContent ?? "");

@@ -15,7 +15,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { Attachment, Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ImageChoice } from "../view-models/draft.ts";
-import { copyAnswer, renderAnswer } from "./answer.ts";
+import { copyAnswer, renderAnswer, StreamingAnswer } from "./answer.ts";
 import { modelLabel, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
 
@@ -222,14 +222,18 @@ export const Messages = memo(function Messages({
             <div className="question">{turn.question}</div>
             <section className="reply" aria-label={zh.assistant}>
                 <div className="answer">
-                    {streaming ? (
-                        <div className={waiting ? "thinking" : "live"}>
-                            {waiting && <img width="24" height="24" src="/gull.webp" alt="" />}
-                            {turn.answer || activity || zh.typing}
+                    {waiting ? (
+                        <div className="thinking">
+                            <img width="24" height="24" src="/gull.webp" alt="" />
+                            {activity || zh.typing}
                         </div>
                     ) : (
-                        <div className="prose">
-                            {renderAnswer(turn.answer, turn.sources, turn.citations, turn.references)}
+                        <div className={streaming ? "prose live" : "prose"} aria-busy={streaming}>
+                            {streaming ? (
+                                <StreamingAnswer text={turn.answer} />
+                            ) : (
+                                renderAnswer(turn.answer, turn.sources, turn.citations, turn.references)
+                            )}
                         </div>
                     )}
                     {streaming && activity && turn.answer && <small role="status">{activity}</small>}

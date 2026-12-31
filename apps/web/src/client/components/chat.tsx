@@ -11,6 +11,7 @@ import { Composer } from "./composer.tsx";
 import { Messages } from "./messages.tsx";
 import { warnBeforeLeaving } from "./navigation.ts";
 import { ThreadList } from "./thread-list.tsx";
+import { DiagramScope } from "./utils/diagram-renderer.tsx";
 import { Matches } from "./utils/matches.tsx";
 import { useTranscript } from "./utils/use-transcript.ts";
 
@@ -215,16 +216,20 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                 <div className="scroll" ref={log} onScroll={position}>
                     {!empty && (
                         <div className="content" role="log" ref={content}>
-                            {rows.map((turn) => (
-                                <Messages
-                                    image={actions.image}
-                                    key={id + "-" + turn.seq}
-                                    turn={turn}
-                                    onUse={turn.image && !locked ? add : undefined}
-                                    canEdit={Boolean(turn.image && tools.image)}
-                                />
-                            ))}
-                            {pending && <Messages image={actions.image} activity={activity} turn={pending} streaming />}
+                            <DiagramScope key={id}>
+                                {rows.map((turn) => (
+                                    <Messages
+                                        image={actions.image}
+                                        key={id + "-" + turn.seq}
+                                        turn={turn}
+                                        onUse={turn.image && !locked ? add : undefined}
+                                        canEdit={Boolean(turn.image && tools.image)}
+                                    />
+                                ))}
+                                {pending && (
+                                    <Messages image={actions.image} activity={activity} turn={pending} streaming />
+                                )}
+                            </DiagramScope>
                         </div>
                     )}
                 </div>

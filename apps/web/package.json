@@ -27,8 +27,12 @@
         "@base-ui/react": "1.10.0",
         "@huggingface/transformers": "4.4.0",
         "@modelport/contracts": "0.0.0-private",
+        "@ziloen/remark-math": "0.1.2",
         "fflate": "0.8.4",
+        "katex": "0.19.6",
+        "lowlight": "3.3.0",
         "lucide-react": "1.96.0",
+        "mermaid": "13.0.0",
         "onnxruntime-web": "1.31.1",
         "pdfjs-dist": "6.5.438",
         "react": "19.3.1",
@@ -36,6 +40,8 @@
         "react-markdown": "10.1.0",
         "remark-cjk-friendly": "2.3.6",
         "remark-gfm": "4.0.1",
+        "remend": "1.5.3",
+        "streamdown": "2.8.4",
         "zod": "4.6.7",
         "zustand": "5.1.1"
     },
@@ -48,7 +54,9 @@
         "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
         "knip": "6.45.1",
+        "remark-parse": "11.0.0",
         "typescript": "6.0.3",
+        "unified": "11.0.5",
         "vite": "8.4.6",
         "wrangler": "4.177.0"
     }

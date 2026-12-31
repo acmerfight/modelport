@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { scenario } from "@modelport/testing";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { copyAnswer, renderAnswer } from "../src/client/components/answer.ts";
-import { history } from "../src/shared/contracts/api.ts";
+import { copyAnswer, renderAnswer, StreamingAnswer } from "../src/client/components/answer.ts";
+import { event, history } from "../src/shared/contracts/api.ts";
 import { zh } from "../src/shared/locale/zh.ts";
 import { first, second, setup, signIn } from "./support/chat.ts";
 
@@ -263,6 +264,36 @@ const responseMessage = (text: string, annotations: readonly unknown[] = []) => 
     type: "message",
     content: [{ type: "output_text", text, annotations }],
 });
+scenario(
+    "Given an unfinished answer with a table and prices, When reading its preview and reopening the chat, Then formatting appears early and only the original final text is copied",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const prices = zh.used + " $20，" + zh.balance + " $50。";
+        const draft = "## Items\n\n| Price |\n| --- |\n| $20 |\n\n**Next";
+        const final = "## Items\n\n" + prices + zh.points + " \\(x^2\\) + $\\frac{a}{b}$";
+        peer.replyBody = { chunks: [draft], output: [responseMessage(final)] };
+        const response = await call(member, "/chats", { id, revision: 0, text: "estimate" });
+        const frames = (await response.text())
+            .trim()
+            .split("\n\n")
+            .map((frame) => event.parse(JSON.parse(frame.slice(6))));
+        const text = frames
+            .filter((frame) => frame.type === "text")
+            .map((frame) => frame.value)
+            .join("");
+        const preview = renderToStaticMarkup(createElement(StreamingAnswer, { text }));
+        assert.match(preview, /<h2>Items<\/h2>/);
+        assert.match(preview, /<td>\$20<\/td>/);
+        assert.match(preview, /<strong>Next<\/strong>/);
+        const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
+        assert.ok(turn);
+        assert.equal(copyAnswer(turn), final);
+        assert.ok(renderToStaticMarkup(renderAnswer(turn.answer)).includes(prices));
+    },
+);
+
 scenario(
     "Given a search and drawing with internal references, When markers stream one character at a time, Then only the final answer and verified references survive",
     async (t) => {
