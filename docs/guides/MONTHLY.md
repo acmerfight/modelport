@@ -28,6 +28,8 @@ metadata:
 
 ## 点数如何计算
 
+所有 Key 均使用 [Standard 服务速度](API.md#服务速度与推理强度)。请求被网关以 `unsupported_service_tier` 拒绝时，不预留额度也不扣点。推理强度仍由客户端按模型能力选择，实际 Token 用量可能随推理强度变化。
+
 采用 [GitHub Copilot 月度积分](https://docs.github.com/en/copilot/concepts/billing/billing-for-individuals)的思路。参考 [OpenAI 标准档价格](https://developers.openai.com/api/docs/pricing/)及各模型页制定下表，按每百万 Token 折算点数。此表是平台试行规则，月费和额度由平台确定，积分没有提现价值。公开 API 价格与个人订阅的实际成本不能直接等同。
 
 | 模型 | 普通输入 | 缓存命中输入 | 输出 |
