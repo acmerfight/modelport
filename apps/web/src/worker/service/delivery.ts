@@ -31,7 +31,7 @@ export async function recoverDeliveries(
             const key = await reveal(secret, item.owner, item.cipher);
             const saved = await port.result(item.mode, key, item.attempt, signal);
             signal.throwIfAborted();
-            if (!saved || !(await store.saveResult(item.owner, item.digest, item.attempt, saved.text, saved.result))) {
+            if (!saved || !(await store.saveResult(item.owner, item.digest, item.attempt, saved))) {
                 return false;
             }
             await confirm(store, port, key, item.attempt, signal).catch(() =>

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
     account,
+    citations,
     claimMs,
     history,
     labels,
@@ -12,6 +13,7 @@ import {
 } from "../../shared/contracts/api.ts";
 import { conversationTitle } from "../../shared/locale/zh.ts";
 import type { Actor, Store } from "../contracts/ports.ts";
+import { cleanAnswer } from "../domain/citation-text.ts";
 
 type Value = string | number;
 type Statement = {
@@ -296,7 +298,13 @@ export function repository<S extends Statement>(db: Database<S>): Store {
         },
         async turns(a, id) {
             const data = await stmt(
-                `SELECT seq,question,answer,model,attachments,sources,CASE WHEN jpeg IS NOT NULL THEN attempt END image FROM turns WHERE owner=? AND chat=? AND ${live} ORDER BY seq`,
+                `SELECT t.seq,t.question,t.answer,t.model,t.attachments,
+                   CASE WHEN t.jpeg IS NOT NULL THEN t.attempt END image,
+                   (SELECT json_group_array(json_object('url',url,'title',title)) FROM
+                      (SELECT url,title FROM turn_sources WHERE attempt=t.attempt ORDER BY slot)) links,
+                   (SELECT json_group_array(json_object('source',source,'start',start,'end',end)) FROM
+                      (SELECT source,start,end FROM turn_citations WHERE attempt=t.attempt ORDER BY start,end,source)) anchors
+                 FROM turns t WHERE t.owner=? AND t.chat=? AND ${live} ORDER BY t.seq`,
                 a.name,
                 id,
                 ...auth(a),
@@ -304,13 +312,25 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             return history.parse(
                 data.results.map((item) => {
                     const row = z
-                        .object({ attachments: z.string(), sources: z.string(), image: z.string().nullable() })
+                        .object({
+                            answer: z.string(),
+                            attachments: z.string(),
+                            links: z.string(),
+                            anchors: z.string(),
+                            image: z.string().nullable(),
+                        })
                         .passthrough()
                         .parse(item);
+                    const anchors = citations.parse(JSON.parse(row.anchors));
+                    const links = sources.max(32).parse(JSON.parse(row.links));
+                    const cited = new Set(anchors.map((anchor) => anchor.source)).size;
                     return {
                         ...row,
+                        answer: cleanAnswer(row.answer),
                         image: row.image ?? undefined,
-                        sources: row.sources === "[]" ? undefined : sources.parse(JSON.parse(row.sources)),
+                        sources: cited ? links.slice(0, cited) : undefined,
+                        references: links.length > cited ? links.slice(cited) : undefined,
+                        citations: anchors.length ? anchors : undefined,
                         files: labels.parse(JSON.parse(row.attachments)),
                     };
                 }),
@@ -411,26 +431,44 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 .array(z.object({ owner: z.string(), attempt: z.uuid(), mode, digest: z.string(), cipher: z.string() }))
                 .parse(data.results);
         },
-        async saveResult(owner, binding, attempt, answer, result) {
+        async saveResult(owner, binding, attempt, result) {
+            const { answer } = result;
             if (!result.jpeg && !answer.trim()) {
                 return false;
             }
             const now = Date.now();
             const [written] = await db.batch([
                 stmt(
-                    `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,sources,jpeg)
- SELECT c.owner,c.chat,c.seq,c.attempt,c.started,c.question,?,c.model,c.files,?,NULLIF(?,'')
+                    `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,jpeg)
+ SELECT c.owner,c.chat,c.seq,c.attempt,c.started,c.question,?,c.model,c.files,NULLIF(?,'')
  FROM generation_claims c JOIN members m ON m.name=c.owner JOIN sessions s ON s.token=c.session AND s.name=c.owner
  WHERE c.owner=? AND c.attempt=? AND m.digest=? AND m.access='active' AND m.version=s.version
  AND s.expires>? AND c.started>? AND c.model IS NOT NULL`,
                     answer,
-                    JSON.stringify(result.sources),
                     result.jpeg ?? "",
                     owner,
                     attempt,
                     binding,
                     now,
                     now - claimMs,
+                ),
+                stmt(
+                    `INSERT INTO turn_sources(attempt,slot,url,title)
+                     SELECT t.attempt,j.key,json_extract(j.value,'$.url'),json_extract(j.value,'$.title')
+                     FROM turns t JOIN generation_claims c ON c.attempt=t.attempt AND c.owner=t.owner,
+                     json_each(?) j WHERE t.owner=? AND t.attempt=?`,
+                    JSON.stringify([...result.sources, ...result.references]),
+                    owner,
+                    attempt,
+                ),
+                stmt(
+                    `INSERT INTO turn_citations(attempt,source,start,end)
+                     SELECT t.attempt,json_extract(j.value,'$.source'),json_extract(j.value,'$.start'),json_extract(j.value,'$.end')
+                     FROM turns t JOIN generation_claims c ON c.attempt=t.attempt AND c.owner=t.owner,
+                     json_each(?) j WHERE t.owner=? AND t.attempt=?`,
+                    JSON.stringify(result.citations),
+                    owner,
+                    attempt,
                 ),
                 // 同一事务内记录交付凭据。删除对话不会撤回已完成的交付。
                 stmt(
@@ -525,6 +563,41 @@ export function repository<S extends Statement>(db: Database<S>): Store {
         },
         async release(t) {
             await stmt("DELETE FROM generation_claims WHERE attempt=?", t.unique).run();
+        },
+        async cleanCitations() {
+            const rows = await stmt(`SELECT t.attempt,t.answer FROM pending_citation_cleanup p
+                JOIN turns t ON t.attempt=p.attempt LIMIT 8`).all();
+            const batch = z.array(z.object({ attempt: z.string(), answer: z.string() })).parse(rows.results);
+            if (!batch.length) {
+                return;
+            }
+            // 旧记录只有正文需要修复，保留同一问答、图片和交付凭据。成功后才移出队列。
+            const updates = batch.flatMap((row) => {
+                const answer = cleanAnswer(row.answer);
+                return [
+                    ...(answer === row.answer
+                        ? []
+                        : [
+                              stmt(
+                                  `UPDATE turns SET answer=? WHERE attempt=? AND answer=?
+                     AND EXISTS(SELECT 1 FROM pending_citation_cleanup WHERE attempt=?)`,
+                                  answer,
+                                  row.attempt,
+                                  row.answer,
+                                  row.attempt,
+                              ),
+                          ]),
+                    stmt(
+                        `DELETE FROM pending_citation_cleanup WHERE attempt=?
+                        AND EXISTS(SELECT 1 FROM turns WHERE attempt=? AND answer=?)`,
+                        row.attempt,
+                        row.attempt,
+                        answer,
+                    ),
+                ];
+            });
+            await db.batch(updates);
+            console.info("citation_cleanup_batch", batch.length);
         },
         async clean() {
             await stmt("DELETE FROM delivery_receipts WHERE created<?", Date.now() - 86400000).run();

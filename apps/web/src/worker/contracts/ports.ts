@@ -2,6 +2,7 @@ import type { MemberCommand, MemberGrant } from "@modelport/contracts";
 import type {
     Account,
     Attachment,
+    Citation,
     Effort,
     EventData,
     Member,
@@ -29,7 +30,13 @@ type Attempt = {
     readonly unique: string;
     readonly requestId: string;
 };
-export type Result = { readonly sources: readonly Source[]; readonly jpeg?: string };
+export type Result = {
+    readonly answer: string;
+    readonly sources: readonly Source[];
+    readonly references: readonly Source[];
+    readonly citations: readonly Citation[];
+    readonly jpeg?: string;
+};
 export type Progress = Extract<EventData, { readonly type: "text" | "status" }>;
 export type Store = {
     readonly limit: (scope: string, max: number) => Promise<boolean>;
@@ -85,13 +92,7 @@ export type Store = {
             readonly attempt: string;
         }[]
     >;
-    readonly saveResult: (
-        owner: string,
-        digest: string,
-        attempt: string,
-        answer: string,
-        result: Result,
-    ) => Promise<boolean>;
+    readonly saveResult: (owner: string, digest: string, attempt: string, result: Result) => Promise<boolean>;
     readonly pending: (
         actor: Actor,
         input: Attempt,
@@ -105,6 +106,7 @@ export type Store = {
         revision: number,
         requestId: string,
     ) => Promise<"committed" | "cancelled" | "absent" | { readonly attempt: string }>;
+    readonly cleanCitations: () => Promise<void>;
     readonly clean: () => Promise<void>;
 };
 export type Provider = {
@@ -114,12 +116,7 @@ export type Provider = {
     readonly models: (key: string, signal: AbortSignal) => Promise<readonly string[]>;
     readonly capabilities: (key: string, signal: AbortSignal) => Promise<readonly ModelDetails[]>;
     readonly acknowledge: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
-    readonly result: (
-        mode: Mode,
-        key: string,
-        attempt: string,
-        signal: AbortSignal,
-    ) => Promise<{ readonly text: string; readonly result: Result } | null>;
+    readonly result: (mode: Mode, key: string, attempt: string, signal: AbortSignal) => Promise<Result | null>;
     readonly cancelDelivery: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
     readonly send: (
         key: string,

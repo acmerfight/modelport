@@ -229,14 +229,26 @@ export const citation = z.object({
 });
 export const sources = z.array(citation).max(16);
 export type Source = Value<z.infer<typeof citation>>;
-const output = z.object({ sources: sources.optional(), image: z.uuid().optional() });
+const anchor = z.strictObject({
+    start: z.int().nonnegative(),
+    end: z.int().nonnegative(),
+    source: z.int().min(0).max(15),
+});
+export type Citation = Value<z.infer<typeof anchor>>;
+export const citations = z.array(anchor).max(256);
+const output = z.object({
+    answer: z.string().max(200000),
+    sources: sources.optional(),
+    references: sources.optional(),
+    citations: citations.optional(),
+    image: z.uuid().optional(),
+});
 export const history = z.array(
     output.extend({
         seq: z.int(),
         model: modelId.nullish(),
         files: labels.optional(),
         question: z.string(),
-        answer: z.string(),
     }),
 );
 export const event = z.discriminatedUnion("type", [

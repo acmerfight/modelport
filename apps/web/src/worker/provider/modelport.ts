@@ -3,8 +3,8 @@ import { z } from "zod";
 import { effort, grant, hostedTool, modelDetails, models, usage } from "../../shared/contracts/api.ts";
 import type { Provider } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
-import { finalOutput } from "../domain/output.ts";
-import { responses } from "./responses.ts";
+
+import { decodeOutput, responses } from "./responses.ts";
 export function modelPort(base: string, request: (r: Request) => Promise<Response>, managementKey?: string): Provider {
     const url = new URL(base);
     if (
@@ -266,16 +266,12 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
             } finally {
                 await reader.cancel().catch(() => undefined);
             }
-            const saved = finalOutput(
+            return decodeOutput(
                 JSON.parse(raw + decoder.decode()),
                 mode,
                 mode === "auto" || mode === "search",
                 mode === "auto" || mode === "image",
             );
-            if (saved.text.length > 200000) {
-                throw new Fault(502, "incomplete");
-            }
-            return saved;
         },
         async cancelDelivery(key, attempt, signal) {
             const res = await deliveryRequest(key, attempt, "DELETE", signal);

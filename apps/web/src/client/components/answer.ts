@@ -2,9 +2,10 @@ import { createElement, type ReactNode, useRef } from "react";
 import Markdown from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkGfm from "remark-gfm";
-import type { Source } from "../../shared/contracts/api.ts";
+import type { Citation, Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import { sourceIdentity } from "../../shared/source.ts";
+import { citationLinks } from "./citation-links.ts";
 import { CopyAction } from "./copy.ts";
 
 function cellText(cell: HTMLTableCellElement) {
@@ -39,19 +40,43 @@ function Code({ children }: { readonly children?: ReactNode }) {
     );
 }
 
-export function renderAnswer(answer: string, sources: readonly Source[] = []) {
+export function copyAnswer(turn: Turn) {
+    const lines = [turn.answer];
+    for (const [label, links] of [
+        [zh.sources, turn.sources],
+        [zh.references, turn.references],
+    ] as const) {
+        if (links?.length) {
+            lines.push(
+                "",
+                label,
+                ...links.map((s, index) => (label === zh.sources ? `[${index + 1}] ${s.url}` : `- ${s.url}`)),
+            );
+        }
+    }
+    return lines.join("\n");
+}
+export function renderAnswer(
+    answer: string,
+    sources: readonly Source[] = [],
+    citations: readonly Citation[] = [],
+    references: readonly Source[] = [],
+) {
     return createElement(
         Markdown,
         {
             skipHtml: true,
             remarkPlugins: [remarkGfm, remarkCjkFriendly],
             unwrapDisallowed: true,
+            rehypePlugins: citations.length ? [citationLinks(answer, sources, citations)] : [],
             components: {
                 pre: Code,
                 table: Table,
                 a: ({ href, children, node }) => {
                     const index = href ? sources.findIndex((s) => sourceIdentity(s.url) === sourceIdentity(href)) : -1;
-                    const source = sources[index];
+                    const source =
+                        sources[index] ??
+                        references.find((s) => href && sourceIdentity(s.url) === sourceIdentity(href));
                     if (!source) {
                         return children;
                     }
@@ -59,6 +84,7 @@ export function renderAnswer(answer: string, sources: readonly Source[] = []) {
                     // 保留正文里的地名等语义，域名式脚注按实际来源编号，避免把链接文字误当成目标地址。
                     let label = children;
                     if (
+                        index >= 0 &&
                         typeof children === "string" &&
                         /^(?:https?:\/\/|[\w-]+\.[\w.-]+(?:\/|$))/i.test(children.trim())
                     ) {

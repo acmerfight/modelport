@@ -15,7 +15,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { Attachment, Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ImageChoice } from "../view-models/draft.ts";
-import { renderAnswer } from "./answer.ts";
+import { copyAnswer, renderAnswer } from "./answer.ts";
 import { modelLabel, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
 
@@ -167,21 +167,27 @@ function GeneratedImage({
         </figure>
     );
 }
-function Sources({ sources }: { readonly sources: readonly Source[] }) {
+function Sources({
+    sources,
+    reference = false,
+}: {
+    readonly sources: readonly Source[];
+    readonly reference?: boolean;
+}) {
     return (
         <details className="sources">
             <summary>
                 <BookOpen />
-                {zh.sourceCount(sources.length)}
+                {reference ? zh.referenceCount(sources.length) : zh.sourceCount(sources.length)}
                 <ChevronDown />
             </summary>
-            <nav className="citations" aria-label={zh.sources}>
+            <nav className="citations" aria-label={reference ? zh.references : zh.sources}>
                 {sources.map((s, index) => {
                     const host = new URL(s.url).hostname;
                     const title = s.title && s.title !== host ? s.title : "";
                     return (
                         <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">
-                            <span>[{index + 1}]</span>
+                            <span>{reference ? "·" : `[${index + 1}]`}</span>
                             <span>{title || host}</span>
                             {title && <small>{host}</small>}
                             <ArrowUpRight />
@@ -221,7 +227,9 @@ export const Messages = memo(function Messages({
                     {streaming ? (
                         <div className={waiting ? "thinking" : "live"}>{turn.answer || activity || zh.typing}</div>
                     ) : (
-                        <div className="prose">{renderAnswer(turn.answer, turn.sources)}</div>
+                        <div className="prose">
+                            {renderAnswer(turn.answer, turn.sources, turn.citations, turn.references)}
+                        </div>
                     )}
                     {streaming && activity && turn.answer && <small role="status">{activity}</small>}
                     {turn.image && (
@@ -234,10 +242,11 @@ export const Messages = memo(function Messages({
                             canEdit={canEdit}
                         />
                     )}
-                    {!streaming && (turn.answer || turn.sources?.length) ? (
+                    {!streaming && (turn.answer || turn.sources?.length || turn.references?.length) ? (
                         <div className="answerActions">
-                            {turn.answer && <CopyAction label={zh.copy} read={() => turn.answer} compact />}
+                            {turn.answer && <CopyAction label={zh.copy} read={() => copyAnswer(turn)} compact />}
                             {turn.sources?.length ? <Sources sources={turn.sources} /> : null}
+                            {turn.references?.length ? <Sources sources={turn.references} reference /> : null}
                         </div>
                     ) : null}
                 </div>

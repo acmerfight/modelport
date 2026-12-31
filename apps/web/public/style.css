@@ -1957,12 +1957,13 @@ input[hidden] {
 }
 .answerActions {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     margin-left: -7px;
     gap: 4px;
 }
 .sources {
-    flex: 1;
+    flex: 1 1 145px;
     min-width: 0;
     color: var(--muted);
     font-size: 13px;

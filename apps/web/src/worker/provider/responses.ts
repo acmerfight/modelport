@@ -1,9 +1,17 @@
 import { z } from "zod";
 import type { Mode } from "../../shared/contracts/api.ts";
 import type { Progress, Result } from "../contracts/ports.ts";
+import { citationText } from "../domain/citation-text.ts";
 import { Fault } from "../domain/error.ts";
-
 import { finalOutput } from "../domain/output.ts";
+
+export function decodeOutput(...args: Parameters<typeof finalOutput>): Result {
+    const { result, invalid, unresolved } = finalOutput(...args);
+    if (invalid || unresolved) {
+        console.warn("citation_diagnostics", { invalid, unresolved });
+    }
+    return result;
+}
 
 const frame = z.object({ type: z.string(), delta: z.string().optional(), response: z.unknown().optional() });
 export async function* responses(
@@ -22,8 +30,9 @@ export async function* responses(
         void reader.cancel().catch(() => undefined);
     };
     signal.addEventListener("abort", cancel, { once: true });
-    let pending = "",
-        sent = false;
+    let pending = "";
+    let length = 0;
+    const preview = citationText();
     try {
         for (;;) {
             signal.throwIfAborted();
@@ -56,18 +65,20 @@ export async function* responses(
                     case "response.output_text.delta":
                     case "response.refusal.delta":
                         if (e.delta) {
-                            sent = true;
-                            yield { type: "text", value: e.delta };
+                            length += e.delta.length;
+                            if (length > 200000) {
+                                throw new Fault(502, "incomplete");
+                            }
+                            const visible = preview.write(e.delta);
+                            if (visible) {
+                                yield { type: "text", value: visible };
+                            }
                         }
                         break;
                     case "response.incomplete":
                     case "response.completed": {
                         const partial = e.type === "response.incomplete";
-                        const { text, result } = finalOutput(e.response, mode, search, image, partial);
-                        if (!sent && text) {
-                            yield { type: "text", value: text };
-                        }
-                        return result;
+                        return decodeOutput(e.response, mode, search, image, partial);
                     }
                     case "error":
                     case "response.failed":
