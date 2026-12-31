@@ -418,3 +418,47 @@ scenario(
         assert.equal((await call(user, "/chats/" + id)).status, 404);
     },
 );
+
+scenario(
+    "Given a search with two full link groups, When history is reopened and continued, Then all cited sources and references retain their own limits",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        for (const [revision, count] of [1, 16, 17].entries()) {
+            const sources = Array.from({ length: 16 }, (_, i) => ({ url: "https://example.org/ref/" + i }));
+            const annotations = Array.from({ length: count }, (_, i) => ({
+                type: "url_citation",
+                title: "Study",
+                start_index: 0,
+                end_index: 5,
+                url: "https://example.org/cited/" + i,
+            }));
+            peer.replyBody = {
+                chunks: ["Study"],
+                output: [{ ...action, action: { sources } }, responseMessage("Study", annotations)],
+            };
+            const stream = await call(member, "/chats", { id, revision, text: "lookup", mode: "search" });
+            assert.match(await stream.text(), /"type":"done"/);
+            const result = await call(member, "/chats/" + id);
+            assert.equal(result.status, 200);
+            const rows = history.parse(await result.json());
+            assert.equal(rows.length, revision + 1);
+            const turn = rows.at(-1);
+            assert.ok(turn);
+            assert.deepEqual(
+                turn.sources?.map((s) => s.url),
+                annotations.slice(0, 16).map((s) => s.url),
+            );
+            assert.deepEqual(
+                turn.references?.map((s) => s.url),
+                sources.map((s) => s.url),
+            );
+            assert.deepEqual(
+                turn.citations?.map((c) => c.source),
+                annotations.slice(0, 16).map((_, i) => i),
+            );
+            assert.ok(copyAnswer(turn).includes("https://example.org/ref/15"));
+        }
+    },
+);
