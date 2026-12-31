@@ -14,7 +14,7 @@ import { ThreadList } from "./thread-list.tsx";
 import { Matches } from "./utils/matches.tsx";
 import { useTranscript } from "./utils/use-transcript.ts";
 
-const compact = matchMedia("(max-width: 760px)");
+const compact = matchMedia("(width < 1024px)");
 type Props = {
     readonly data: ChatView;
     readonly threads: ListState;
