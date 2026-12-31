@@ -32,6 +32,7 @@ jobs:
       contents: read
       deployments: read
     outputs:
+      client: ${{ steps.scope.outputs.client }}
       fly: ${{ steps.scope.outputs.fly }}
       worker: ${{ steps.scope.outputs.worker }}
     runs-on: ubuntu-latest
@@ -119,9 +120,14 @@ jobs:
           go test ./...
           go build -o "$RUNNER_TEMP/relay" .
 
-  # The main ruleset requires this exact name. A skipped prerequisite must fail the gate.
+  client:
+    needs: checks
+    if: needs.checks.outputs.client == 'true'
+    uses: ./.github/workflows/client-build.yml
+
+  # The main ruleset requires this exact name. Only an out-of-scope client may skip.
   gateway:
-    needs: [security, checks]
+    needs: [security, checks, client]
     if: always()
     permissions: {}
     runs-on: ubuntu-slim
@@ -130,11 +136,19 @@ jobs:
       fly: ${{ needs.checks.outputs.fly }}
       worker: ${{ needs.checks.outputs.worker }}
     steps:
-      - name: Require both checks to succeed
+      - name: Require all applicable checks to succeed
         env:
           SECURITY: ${{ needs.security.result }}
           CHECKS: ${{ needs.checks.result }}
-        run: test "$SECURITY" = success && test "$CHECKS" = success
+          CLIENT_REQUIRED: ${{ needs.checks.outputs.client }}
+          CLIENT: ${{ needs.client.result }}
+        run: |
+          test "$SECURITY" = success
+          test "$CHECKS" = success
+          case "$CLIENT_REQUIRED:$CLIENT" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
 
   deploy-gateway:
     needs: gateway

@@ -3,7 +3,7 @@ set -euo pipefail
 
 base=${1:-}
 target=${2:-check}
-gateway=false web=false relay=false image=false bundle=false d1=false fly=false worker=false
+gateway=false web=false relay=false client=false image=false bundle=false d1=false fly=false worker=false
 
 report() {
     if $gateway && $web; then
@@ -17,6 +17,10 @@ report() {
     fi
     if $fly; then image=true; fi
     if $worker; then bundle=true; fi
+    case "${GITHUB_EVENT_NAME:-}" in
+        pull_request|merge_group) echo "client=$client" ;;
+        *) echo "client=false" ;;
+    esac
     echo "relay=$relay"
     echo "image=$image"
     echo "bundle=$bundle"
@@ -31,7 +35,7 @@ if [[ -z "$base" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
         gateway) gateway=true; fly=true ;;
         verify-tools) gateway=true ;;
         web) web=true; d1=true; worker=true ;;
-        check) gateway=true; web=true; relay=true; image=true; bundle=true; d1=true ;;
+        check) gateway=true; web=true; relay=true; client=true; image=true; bundle=true; d1=true ;;
         *) exit 1 ;;
     esac
     report
@@ -55,6 +59,9 @@ select_checks() {
     local from=$1 scope=$2 path lock=false impact
     git diff --no-renames --name-only -z "$from" HEAD -- > "$changes"
     while IFS= read -r -d '' path; do
+        case "$path" in
+            apps/codex/*|.github/workflows/client.yml|.github/workflows/client-build.yml) client=true ;;
+        esac
         case "$path" in
             *.md|*.mdx|*.markdown|LICENSE) ;;
             apps/web/package.json)
