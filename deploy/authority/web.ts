@@ -36,5 +36,6 @@ for (const row of rows) {
     }
     digest.update([row.name, row.digest, Number(row.access === "disabled")].join(":") + "\n");
 }
-console.log("Confirmed Web memberships:", rows.length);
+const active = rows.filter((row) => row.access === "active").length;
+console.log("Web bindings:", active, "active,", rows.length - active, "disabled");
 appendFileSync(env.GITHUB_OUTPUT, "bindings=" + digest.digest("hex") + "\n");

@@ -6,9 +6,19 @@ if (db.prepare("PRAGMA quick_check").get().quick_check !== "ok" || db.prepare("P
     throw new Error("Ledger integrity check failed");
 }
 const bindings = createHash("sha256");
+let active = 0;
+let disabled = 0;
 for (const row of db
     .prepare("SELECT member,w.key_hash,revoked FROM web_access w JOIN members ON members.id=w.member ORDER BY member")
     .iterate()) {
+    if (!/^[a-f0-9]{64}$/.test(row.key_hash) || ![0, 1].includes(row.revoked)) {
+        throw new Error("Invalid ledger binding");
+    }
+    if (row.revoked) {
+        disabled++;
+    } else {
+        active++;
+    }
     bindings.update(
         ["m-" + row.member, Buffer.from(row.key_hash, "hex").toString("base64"), row.revoked].join(":") + "\n",
     );
@@ -25,4 +35,5 @@ for (const query of [
     }
 }
 db.close();
+console.error("Gateway bindings:", active, "active,", disabled, "disabled");
 console.log("AUTHORITY", bindings.digest("hex"), credentials.digest("hex"));

@@ -2,11 +2,14 @@
 set -euo pipefail
 : "${FLY_APP:?}" "${EXPECTED_BINDINGS:?}" "${RUNNER_TEMP:?}"
 # Send only the read-only audit program. Credentials and individual rows stay on the machine.
-program=$(tr '\n' ' ' < deploy/authority/ledger.ts)
-[[ $program != *"'"* ]]
-audit=$(flyctl ssh console --quiet -a "$FLY_APP" --user node --command "/usr/local/bin/node --input-type=module -e '$program'")
-read -r marker bindings credentials <<< "$(grep '^AUTHORITY ' <<< "$audit")"
-[[ $marker == AUTHORITY && $credentials =~ ^[a-f0-9]{64}$ && $bindings == "$EXPECTED_BINDINGS" ]] || {
+audit=$(flyctl ssh console --quiet -a "$FLY_APP" --user node \
+    --command '/usr/local/bin/node --input-type=module -' < deploy/authority/ledger.ts)
+read -r marker bindings credentials extra <<< "$(tr -d '\r' <<< "$audit" | grep '^AUTHORITY ')"
+[[ $marker == AUTHORITY && $bindings =~ ^[a-f0-9]{64}$ && $credentials =~ ^[a-f0-9]{64}$ && -z $extra ]] || {
+    echo "Invalid ledger audit response"
+    exit 1
+}
+[[ $bindings == "$EXPECTED_BINDINGS" ]] || {
     echo "Membership state differs between the ledger and D1. Stop and reconcile."
     exit 1
 }
