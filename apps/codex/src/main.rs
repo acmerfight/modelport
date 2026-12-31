@@ -135,3 +135,5 @@ fn main() -> ExitCode {
         }
     }
 }
+
+// Exercise the client source check on all native hosts in a disposable PR.

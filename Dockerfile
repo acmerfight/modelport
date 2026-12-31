@@ -21,3 +21,5 @@ RUN caddy validate --config deploy/fly/Caddyfile && MODE=bootstrap caddy validat
 WORKDIR /app/apps/gateway
 RUN sh -n /app/deploy/fly/start.sh && node --input-type=module -e 'import "./src/main.ts"'
 ENTRYPOINT ["/sbin/tini", "-s", "-g", "--", "/bin/sh", "/app/deploy/fly/start.sh"]
+
+# Exercise the unprivileged gateway image check in the same disposable PR.
