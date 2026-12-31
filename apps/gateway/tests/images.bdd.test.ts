@@ -5,12 +5,17 @@ import type { Report } from "../src/http/types.ts";
 import { newToken, startGateway } from "../src/main.ts";
 import { openMonthly } from "../src/service/monthly.ts";
 import { replies } from "../tools/support/responses.ts";
-import { accessPeer } from "./support/access.ts";
+
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, scenario } from "./support/scenario.ts";
 
 const model = "gpt-6.3-astra";
-const img = { type: "image_generation_call", id: "ig", status: "completed", result: "YQ==" };
+const img = {
+    type: "image_generation_call",
+    id: "ig",
+    status: "completed",
+    result: "/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==",
+};
 const tool_usage = { image_gen: { input_tokens: 117, output_tokens: 515, total_tokens: 632 } };
 const usage = {
     input_tokens: 2406,
@@ -18,14 +23,13 @@ const usage = {
     output_tokens: 130,
     total_tokens: 2536,
 };
-async function server(t: TestContext, options: { webOrigin?: string; managementKey?: string } = {}) {
+async function server(t: TestContext) {
     const db = await openMonthly(":memory:");
     const a = db.issue("Amber", "Amber@example.test"),
         b = db.issue("Blue", "Blue@example.test");
     const rows: Report[] = [];
     let calls = 0;
     const gw = await startGateway({
-        ...options,
         token: newToken(),
         monthly: db,
         models: [{ id: model, lite: true, effort: "low", input: ["text", "image"] }],
@@ -75,6 +79,13 @@ async function server(t: TestContext, options: { webOrigin?: string; managementK
                     );
                 }
                 signal.throwIfAborted();
+            }
+            if (lastText(q.body) === "invalid") {
+                yield {
+                    type: "response.completed",
+                    response: { status: "completed", output: [{ ...img, result: "YQ==" }], usage, tool_usage },
+                };
+                return;
             }
             yield { type: "response.output_item.done", item: img };
             const status = lastText(q.body) === "truncated" ? "incomplete" : "completed";
@@ -201,13 +212,12 @@ scenario(
     },
 );
 scenario(
-    "Given a Web drawing, When storage rejects the receipt or a request repeats, Then only the saved drawing is charged once",
-    async (t) => {
-        const { options, state } = await accessPeer(t);
-        const { db, gw, a } = await server(t, options);
+    "Given a Web drawing, When the owner retrieves the result twice, Then the same result is recoverable without Web or a new charge",
+    async (t, clock) => {
+        const { db, gw, a, b } = await server(t);
         const web = "sk-web-" + "6".repeat(64);
         db.manage({ action: "link", email: "amber@example.test", web, api: true });
-        const draw = (attempt: string) =>
+        const draw = (attempt: string, input = "demo") =>
             fetch(gw.url + "/responses", {
                 method: "POST",
                 headers: {
@@ -218,21 +228,36 @@ scenario(
                 },
                 body: JSON.stringify({
                     model,
-                    input: "demo",
+                    input,
                     tools: [{ type: "image_generation" }],
                     tool_choice: "required",
                 }),
             });
-        const blocked = crypto.randomUUID();
-        state.save = false;
-        assert.equal((await draw(blocked)).ok, false);
+        const other = "sk-web-" + "7".repeat(64);
+        db.manage({ action: "link", email: "blue@example.test", web: other, api: true });
+        const recover = (key: string, attempt: string) =>
+            fetch(gw.url + "/internal/drawing", {
+                headers: { authorization: "Bearer " + key, "x-modelport-image-attempt": attempt },
+                signal: t.signal,
+            });
+        const invalid = crypto.randomUUID();
+        assert.equal((await draw(invalid, "invalid")).status, 502);
+        assert.equal((await recover(web, invalid)).status, 404);
         assert.equal(db.info(a.id).used_points, 0);
-        state.save = true;
         const id = crypto.randomUUID();
         assert.equal((await draw(id)).status, 200);
         assert.equal((await draw(id)).status, 409);
         assert.equal(db.info(a.id).used_points, 4.5984);
-        assert.equal(state.images.get(id), img.result);
+        for (const key of [a.key, b.key]) {
+            assert.equal((await recover(key, id)).status, 403);
+        }
+        assert.equal((await recover(other, id)).status, 404);
+        for (let i = 0; i < 2; i++) {
+            const res = await recover(web, id);
+            assert.equal(res.status, 200);
+            assert.match(await res.text(), /image_generation_call/);
+        }
+        assert.equal((await recover(web, crypto.randomUUID())).status, 404);
         const drawing = crypto.randomUUID();
         const headers = { authorization: "Bearer " + web, "x-modelport-image-attempt": drawing };
         const stream = await fetch(gw.url + "/responses", {
@@ -257,6 +282,13 @@ scenario(
         await stream.text();
         assert.equal(db.info(a.id).reserved_points, 0);
         assert.equal(db.info(a.id).pending_review, 0);
+        assert.equal(db.info(a.id).used_points, 4.5984);
+        assert.equal((await recover(web, drawing)).status, 404);
+        db.manage({ action: "disable", id: a.id, web, version: 1 });
+        assert.equal((await recover(web, id)).status, 401);
+        db.manage({ action: "enable", id: a.id, web, version: 2 });
+        await clock.tickAsync(15 * 60_000);
+        assert.equal((await recover(web, id)).status, 404);
         assert.equal(db.info(a.id).used_points, 4.5984);
     },
 );

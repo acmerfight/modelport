@@ -1,4 +1,5 @@
 import type http from "node:http";
+import { drawingJpeg } from "@modelport/contracts";
 import type { Draft, ProviderEvent } from "../contracts/wire.ts";
 import { providerFailure } from "../domain/api-errors.ts";
 import { generated, meterTools } from "../domain/image-usage.ts";
@@ -28,7 +29,7 @@ type Context = {
     readonly clock: ReturnType<typeof idleClock>;
     readonly progress: ReturnType<typeof idleClock>;
     readonly delivery: Draft<Delivery>;
-    readonly saveImage: ((output: readonly unknown[]) => Promise<boolean>) | undefined;
+    readonly saveImage: ((output: readonly unknown[]) => boolean) | undefined;
     readonly write: (data: string) => Promise<void>;
     readonly finish: (data: string) => void;
 };
@@ -108,12 +109,19 @@ export async function deliver(
             // A completed image can precede a truncated text response.
             // Intermediate snapshots are not settled costs, even when all counts are present.
             record.usage = meterTools(r, readUsage(r.usage ?? e.usage));
-            if (saveImage && generated(r.output).length) {
+            const images = saveImage ? generated(r.output) : [];
+            if (saveImage && images.length) {
                 delivery.drawing = true;
                 const output = r.output.filter((item) =>
                     ["image_generation_call", "message", "web_search_call"].includes(item.type),
                 );
-                if (!(await saveImage(output))) {
+                if (
+                    images.length !== 1 ||
+                    images[0]?.status !== "completed" ||
+                    !drawingJpeg(images[0].result) ||
+                    (incomplete && r.incomplete_details?.reason !== "max_output_tokens") ||
+                    !saveImage(output)
+                ) {
                     throw failure("image_not_saved", 502);
                 }
             }

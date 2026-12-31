@@ -186,31 +186,43 @@ export async function openLedger(path: string | URL) {
         hasEmail: (id: number) => !!get("SELECT 1 FROM member_emails WHERE member=?", id),
         attach: (id: number, keyHash: string) =>
             run("INSERT INTO web_access(member,key_hash) VALUES(?,?)", id, keyHash),
-        webBinding(id: number) {
-            const row = get("SELECT key_hash FROM web_access WHERE member=?", id);
-            if (!row) {
-                return undefined;
-            }
-            const hash = row["key_hash"];
-            if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) {
-                throw new GatewayError("invalid_binding", "Invalid web binding");
-            }
-            return Buffer.from(hash, "hex").toString("base64");
+        hasBinding: (id: number) => !!get("SELECT 1 FROM web_access WHERE member=?", id),
+        pruneDrawings: (now: number) => run("DELETE FROM drawing_results WHERE expires<=?", now),
+        saveDrawing(request: string, memberId: number, attempt: string, payload: string, expires: number) {
+            return (
+                run(
+                    `INSERT INTO drawing_results(attempt,request,expires,payload)
+                SELECT ?,d.request,?,? FROM debits d JOIN periods p ON p.id=d.period
+                JOIN members m ON m.id=p.member WHERE d.request=? AND d.state='pending' AND m.id=? AND m.revoked=0
+                ON CONFLICT DO NOTHING`,
+                    attempt,
+                    expires,
+                    payload,
+                    request,
+                    memberId,
+                ).changes === 1
+            );
+        },
+        drawing(memberId: number, attempt: string, now: number) {
+            const row = get(
+                `SELECT r.payload FROM drawing_results r JOIN debits d ON r.request=d.request
+                JOIN periods p ON p.id=d.period JOIN members m ON m.id=p.member
+                WHERE r.attempt=? AND r.expires>? AND m.id=? AND m.revoked=0 AND d.state!='rejected'`,
+                attempt,
+                now,
+                memberId,
+            );
+            const payload = row?.["payload"];
+            return typeof payload === "string" ? payload : undefined;
         },
         webOwner: (keyHash: string) =>
             member(
                 get("SELECT id,revoked FROM members JOIN web_access ON member=id WHERE web_access.key_hash=?", keyHash),
             ),
         disable(id: number, disabled: boolean, version: number) {
-            // Unversioned commands are accepted only before the first versioned update.
             if (
-                !run(
-                    "UPDATE web_access SET access_version=? WHERE member=? AND (access_version<? OR (access_version=0 AND ?=0))",
-                    version,
-                    id,
-                    version,
-                    version,
-                ).changes
+                !run("UPDATE web_access SET access_version=? WHERE member=? AND access_version<?", version, id, version)
+                    .changes
             ) {
                 // A lost acknowledgement can be retried only for the same, still-effective suspension.
                 return (

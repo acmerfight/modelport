@@ -108,6 +108,10 @@ if [[ ${PROTECTED_PUSH:-false} == true ]]; then
     # Each service may be several commits behind after a skipped or failed rollout.
     select_checks "${GATEWAY_BASE:-$base}" gateway
     deploy_fly=$fly
+    # Compare both authorities once, when replacing the callback-based gateway.
+    if $fly && git cat-file -e "${GATEWAY_BASE:-$base}:apps/gateway/src/provider/web-access.ts" 2>/dev/null; then
+        echo cutover=true
+    fi
     worker=false
     d1=false
     select_checks "${WEB_BASE:-$base}" web

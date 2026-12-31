@@ -16,19 +16,6 @@ export async function webKey(secret: string, email: string) {
     const bytes = await crypto.subtle.sign("HMAC", key, utf.encode("modelport:web:v1\n" + email));
     return "sk-web-" + Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, "0")).join("");
 }
-export async function verifyProof(key: string | undefined, header: string | null, scope: string) {
-    if (!key || !/^mp-admin-[a-f0-9]{64}$/.test(key)) {
-        throw new Fault(503, "configuration");
-    }
-    const proof = header?.match(/^Bearer ([A-Za-z0-9+/]{43}=)$/)?.[1];
-    if (!proof) {
-        return false;
-    }
-    const verifier = await crypto.subtle.importKey("raw", utf.encode(key), { name: "HMAC", hash: "SHA-256" }, false, [
-        "verify",
-    ]);
-    return crypto.subtle.verify("HMAC", verifier, decode(proof), utf.encode(scope));
-}
 async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
     const source = await crypto.subtle.importKey("raw", utf.encode(password), "PBKDF2", false, ["deriveBits"]);
     return new Uint8Array(

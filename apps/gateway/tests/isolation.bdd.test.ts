@@ -8,7 +8,7 @@ import type { GatewayOptions, Report } from "../src/http/types.ts";
 import { newToken, startGateway } from "../src/main.ts";
 import { openMonthly } from "../src/service/monthly.ts";
 import { replies } from "../tools/support/responses.ts";
-import { accessPeer } from "./support/access.ts";
+
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, scenario } from "./support/scenario.ts";
 
@@ -17,7 +17,7 @@ async function setup(
     t: TestContext,
     opts: {
         managementKey?: string;
-        webOrigin?: string;
+
         scheduling?: GatewayOptions["scheduling"];
         send?: Send;
     } = {},
@@ -110,7 +110,7 @@ async function setup(
 scenario(
     "Given Web and API share both slots, When the owner revokes it during the queue, Then other users finish and queued access is denied",
     async (t) => {
-        const { call, a, b, db, started, unblock, second } = await setup(t, (await accessPeer(t)).options);
+        const { call, a, b, db, started, unblock, second } = await setup(t);
         const web = { id: a.id, key: "sk-web-" + "2".repeat(64) };
         db.manage({ action: "link", email: "a@example.test", web: web.key });
         const batch = [call(a, "hold1"), call(web, "hold2")];
@@ -127,11 +127,9 @@ scenario(
     },
 );
 scenario(
-    "Given a queued API request, When Web locks the account before the gateway learns of the suspension, Then the queued request never reaches inference",
+    "Given a queued API request, When the gateway commits a suspension before dispatch, Then the queued request never reaches inference",
     async (t) => {
-        const { state, options } = await accessPeer(t);
         const { call, a, db, started, unblock, first, status } = await setup(t, {
-            ...options,
             scheduling: { perUser: 1, maxPerUser: 1 },
         });
         db.manage({ action: "link", email: "a@example.test", web: "sk-web-" + "3".repeat(64) });
@@ -140,7 +138,7 @@ scenario(
         const waiting = [call(a, "queued"), call(a, "overflow")];
         assert.equal((await Promise.race(waiting)).status, 429);
         assert.equal((await status()).scheduling.waiting, 1);
-        state.suspended.add(a.id);
+        db.manage({ action: "disable", id: a.id, web: "sk-web-" + "3".repeat(64), version: 1 });
         unblock();
         assert.equal((await running).status, 200);
         assert.deepEqual((await Promise.all(waiting)).map((r) => r.status).sort(), [401, 429]);

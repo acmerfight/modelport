@@ -20,11 +20,6 @@ export function attachSocket(
         readonly connections: number;
         readonly policy: ReturnType<typeof readPolicy> | undefined;
     } | null,
-    checkMember: (
-        key: string | undefined,
-        identity: string | number,
-        signal: AbortSignal,
-    ) => Promise<401 | 503 | undefined>,
     rejected?: (
         id: string,
         stage: "upgrade" | "frame",
@@ -50,7 +45,7 @@ export function attachSocket(
     }
     const checkSessions = setInterval(liveSockets, 30000);
     checkSessions.unref();
-    server.on("upgrade", async (request, socket, head) => {
+    server.on("upgrade", (request, socket, head) => {
         socket.on("error", () => socket.destroy());
         const host = "127.0.0.1:" + portOf(server);
         const principal = authorize(request.headers.authorization);
@@ -64,19 +59,6 @@ export function attachSocket(
             return deny(401, "Unauthorized", "websocket_unauthorized");
         }
         const { identity, connections } = principal;
-        const abort = new AbortController();
-        socket.once("close", () => abort.abort());
-        const check = (signal: AbortSignal) => checkMember(request.headers.authorization, identity, signal);
-        const denied = await check(abort.signal);
-        if (socket.destroyed) {
-            return;
-        }
-        if (denied === 503) {
-            return deny(503, "Service Unavailable", "access_unavailable");
-        }
-        if (denied || authorize(request.headers.authorization)?.identity !== identity) {
-            return deny(401, "Unauthorized", "websocket_unauthorized");
-        }
         const live = liveSockets();
         if (live.filter((current) => current === identity).length >= connections) {
             return deny(429, "Too Many Requests", "websocket_key_limit");
@@ -181,16 +163,6 @@ export function attachSocket(
                     }
                     if (Buffer.byteLength(JSON.stringify(b.input)) > limit) {
                         return fail("request_too_large", 413);
-                    }
-                    controller = new AbortController();
-                    const { signal } = controller;
-                    const blocked = await check(signal);
-                    controller = undefined;
-                    if (signal.aborted) {
-                        return;
-                    }
-                    if (blocked) {
-                        return fail(blocked === 401 ? "invalid_api_key" : "access_unavailable", blocked);
                     }
                     // A local prewarm must never issue a billable generation.
                     const id = "resp_local_" + randomUUID();

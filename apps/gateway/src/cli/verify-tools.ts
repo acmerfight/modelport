@@ -1,4 +1,4 @@
-import { createPublicKey, publicEncrypt, randomUUID } from "node:crypto";
+import { createPublicKey, publicEncrypt, randomBytes, randomUUID } from "node:crypto";
 import { GatewayError } from "../contracts/error.ts";
 import { newToken, startGateway } from "../main.ts";
 import { productionBase, toolClient } from "../provider/tool-client.ts";
@@ -64,7 +64,15 @@ function clientTrial(db: Ledger, action: string) {
 
 async function verify(db: Ledger, base: string) {
     const { id, key } = trial(db, name, 60, 1);
-    const revoke = () => db.revoke(name);
+    // This binding has no corresponding Web account. It exercises the public API in isolation.
+    const web = "sk-web-" + randomBytes(32).toString("hex");
+    let linked = false;
+    const revoke = () => {
+        db.revoke(name);
+        if (linked) {
+            db.manage({ action: "disable", id, web, version: 1 });
+        }
+    };
     const stop = () => {
         revoke();
         process.exit(1);
@@ -72,7 +80,20 @@ async function verify(db: Ledger, base: string) {
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
     try {
-        console.log("Temporary trial created", name);
+        db.manage({ action: "link", web, email: name + "@example.test" });
+        linked = true;
+        for (const credential of [key, web]) {
+            const result = await fetch(base + "/usage", {
+                headers: { authorization: "Bearer " + credential },
+                redirect: "error",
+                signal,
+            });
+            await result.body?.cancel();
+            if (result.status !== 200) {
+                throw new GatewayError("access_failed", "Expected access without a Worker account");
+            }
+        }
+        console.log("Verified linked credentials without a Web account");
         const request = toolClient(base, key, model);
         const answer = await request(
             {
@@ -133,6 +154,9 @@ async function verify(db: Ledger, base: string) {
         process.off("SIGTERM", stop);
         process.off("SIGINT", stop);
         await confirmRevoked(base, key);
+        if (linked) {
+            await confirmRevoked(base, web);
+        }
     }
 }
 async function main() {

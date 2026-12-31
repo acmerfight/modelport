@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, createHmac } from "node:crypto";
+
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "@modelport/testing";
@@ -7,6 +7,7 @@ import { z } from "zod";
 import { handle } from "../../src/worker/http/routes.ts";
 import { modelPort } from "../../src/worker/provider/modelport.ts";
 import { chatService } from "../../src/worker/service/chat.ts";
+import { recoverDrawings } from "../../src/worker/service/drawings.ts";
 import { retrySuspensions } from "../../src/worker/service/suspensions.ts";
 import { type Database, repository } from "../../src/worker/storage/repository.ts";
 
@@ -74,23 +75,8 @@ class Gateway {
     loseKeyReply = false;
     unavailableOnce = false;
     accessOffline = false;
-    private delivery: { id: number; digest: string; attempt: string; output: readonly unknown[] } | undefined;
-    async deliver(tamper = false) {
-        assert.ok(this.delivery);
-        const body = JSON.stringify(this.delivery);
-        const proof = createHmac("sha256", manager)
-            .update("modelport:image:v1\n" + body)
-            .digest("base64");
-        return (
-            await this.check(
-                new Request("https://chat.invalid/api/internal/image", {
-                    method: "POST",
-                    headers: { "content-type": "application/json", authorization: "Bearer " + proof },
-                    body: tamper ? JSON.stringify({ ...this.delivery, id: this.delivery.id + 1 }) : body,
-                }),
-            )
-        ).status;
-    }
+    ready = false;
+    private readonly results = new Map<string, readonly unknown[]>();
     requests = 0;
     interrupt = false;
     denyImages = false;
@@ -101,10 +87,6 @@ class Gateway {
     }
     exhaust(key: string) {
         this.empty.add(key);
-    }
-    private readonly check: (r: Request) => Promise<Response>;
-    constructor(check: (r: Request) => Promise<Response>) {
-        this.check = check;
     }
     private readonly web = new Map<
         string,
@@ -182,24 +164,13 @@ class Gateway {
         if (!user?.active) {
             return new Response(null, { status: 401 });
         }
-        if (token === user.key) {
-            const linked = [...this.web].find(([, entry]) => entry === user);
-            assert.ok(linked);
-            const digest = createHash("sha256").update(linked[0]).digest("base64");
-            const proof = createHmac("sha256", manager)
-                .update("modelport:member-access:v1\n" + user.id + "\n" + digest)
-                .digest("base64");
-            const response = await this.check(
-                new Request("https://chat.invalid/api/internal/member-access", {
-                    method: "POST",
-                    headers: { Authorization: "Bearer " + proof, "Content-Type": "application/json" },
-                    body: JSON.stringify({ id: user.id, digest }),
-                }),
-            );
-            assert.match(response.headers.get("cache-control") ?? "", /no-store/);
-            if (response.status !== 204) {
-                return new Response(null, { status: response.status === 403 ? 401 : 503 });
+        if (path === "/v1/internal/drawing" && r.method === "GET") {
+            const attempt = r.headers.get("X-ModelPort-Image-Attempt");
+            const output = this.results.get(token + "/" + attempt);
+            if (!this.ready || !output) {
+                return new Response(null, { status: 404 });
             }
+            return Response.json({ status: "completed", output });
         }
         const key = user.key;
         if (path === "/v1/internal/drawing" && r.method === "DELETE") {
@@ -379,12 +350,7 @@ class Gateway {
         ];
         const attempt = r.headers.get("X-ModelPort-Image-Attempt");
         if (image && attempt) {
-            this.delivery = {
-                id: user.id,
-                digest: createHash("sha256").update(token).digest("base64"),
-                attempt,
-                output,
-            };
+            this.results.set(token + "/" + attempt, output);
         }
         const start = image
             ? 'data: {"type":"response.image_generation_call.generating"}\n\n'
@@ -438,10 +404,10 @@ export async function signIn(call: Call, name: string, pass: string) {
     return { name: z.object({ name: z.string() }).parse(await r.json()).name, cookie: raw.split(";")[0] ?? "" };
 }
 export function setup(t: TestContext, management = manager) {
-    const peer = new Gateway((r) => handle(r, api));
+    const peer = new Gateway();
     const store = repository(database(t));
     const port = modelPort("https://gateway.invalid/v1", (r) => peer.reply(r), management);
-    const settings = { management, admin: password, secret: "z".repeat(40) };
+    const settings = { admin: password, secret: "z".repeat(40) };
     const api = chatService(store, port, settings, (task) => t.after(() => task));
     const call: Call = (s, path, data, extra = {}, method = data ? "POST" : "GET", signal) =>
         handle(
@@ -462,6 +428,7 @@ export function setup(t: TestContext, management = manager) {
     return {
         peer,
         call,
+        recover: () => recoverDrawings(store, port, settings.secret),
         scheduled: (at: number) => retrySuspensions(store, port, settings.secret, at),
         direct: (key: string) =>
             peer.reply(

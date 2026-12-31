@@ -24,7 +24,7 @@ type Context = {
     readonly token: string;
     readonly identity: number | string;
     readonly expectedAccount: string | undefined;
-    readonly allowMedia: () => Promise<void>;
+    readonly allowMedia: () => void;
     readonly signal: AbortSignal;
     readonly protocol: {
         readonly chat: boolean;

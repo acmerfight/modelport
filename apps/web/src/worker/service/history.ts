@@ -4,11 +4,19 @@ import type { Actor, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
 
 import { parse, role } from "./access.ts";
-export function history(store: Store, stopDrawing: (actor: Actor, attempt: string) => void) {
+export function history(
+    store: Store,
+    recover: (owner: string, signal: AbortSignal) => Promise<boolean>,
+    stopDrawing: (actor: Actor, attempt: string) => void,
+) {
     return {
-        threads(a: Actor) {
+        async threads(a: Actor, signal: AbortSignal) {
             role(a, false);
-            return store.threads(a);
+            const rows = await store.threads(a);
+            if (rows.some((row) => row.pending) && (await recover(a.name, signal))) {
+                return store.threads(a);
+            }
+            return rows;
         },
         search(a: Actor, body: unknown) {
             role(a, false);

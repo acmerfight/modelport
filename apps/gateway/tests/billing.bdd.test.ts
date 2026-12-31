@@ -8,7 +8,7 @@ import { failure } from "../src/domain/streaming.ts";
 import { newToken, startGateway } from "../src/main.ts";
 import { openMonthly } from "../src/service/monthly.ts";
 import { replies } from "../tools/support/responses.ts";
-import { accessPeer, testManagementKey } from "./support/access.ts";
+
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, required, scenario } from "./support/scenario.ts";
 
@@ -21,7 +21,7 @@ const usage = {
     output_tokens_details: { reasoning_tokens: 20 },
 };
 
-async function fixture(t: TestContext, options: { noQueue?: boolean; webOrigin?: string } = {}) {
+async function fixture(t: TestContext, options: { noQueue?: boolean } = {}) {
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const db = await openMonthly(":memory:");
@@ -29,10 +29,10 @@ async function fixture(t: TestContext, options: { noQueue?: boolean; webOrigin?:
         a = db.issue("alice", "alice@example.test"),
         b = db.issue("bob", "bob@example.test"),
         sent: Upstream["body"][] = [];
-    const managementKey = testManagementKey;
+    const managementKey = "mp-admin-" + "e".repeat(64);
     const gw = await startGateway({
         managementKey,
-        webOrigin: options.webOrigin,
+
         monthly: db,
         token: owner,
         models: [{ id: model, lite: true, levels: ["low"] }, { id: "unpriced" }],
@@ -200,10 +200,9 @@ scenario(
 );
 
 scenario(
-    "Given a linked subscriber, When suspension delivery fails, Then direct and Web keys stop before any more work is billed",
+    "Given a linked subscriber, When the gateway commits suspension, Then direct and Web keys stop before any more work is billed",
     async (t) => {
-        const { state, options } = await accessPeer(t);
-        const { a, b, db, gw, call, manage, sent } = await fixture(t, options);
+        const { a, b, db, gw, call, manage, sent } = await fixture(t);
         const web = "sk-web-" + "1".repeat(64);
         assert.equal((await manage({ action: "link", email: "alice@example.test", web })).status, 200);
         assert.equal((await call(a.key, "/usage")).status, 200);
@@ -216,11 +215,11 @@ scenario(
             await once(socket, "open");
             return socket;
         };
-        const connected = await open();
-        state.suspended.add(a.id);
+        const live = [await open(), await open()];
+        assert.equal((await manage({ action: "disable", id: a.id, web, version: 1 })).status, 200);
         await assert.rejects(open(), /401/);
-        for (const generate of [false, true]) {
-            connected.send(JSON.stringify({ type: "response.create", model, input: [], generate }));
+        for (const [i, connected] of live.entries()) {
+            connected.send(JSON.stringify({ type: "response.create", model, input: [], generate: i === 0 }));
             const [raw] = await once(connected, "message");
             assert.equal(JSON.parse(raw.toString()).status, 401);
         }
@@ -229,8 +228,6 @@ scenario(
             assert.equal((await call(key, "/usage")).status, 401);
             assert.equal((await call(key, "/responses", { input: "stop" })).status, 401);
         }
-        state.available = false;
-        assert.equal((await call(a.key, "/responses", { input: "offline" })).status, 503);
         assert.equal(sent.length, 0);
         assert.deepEqual(db.info(a.id), before);
         assert.equal((await call(b.key, "/usage")).status, 200);
@@ -238,31 +235,35 @@ scenario(
 );
 
 scenario(
-    "Given an unavailable account service, When a linked request times out, Then it fails closed without charging or blocking independent subscribers",
-    async (t, clock) => {
-        const { state, options } = await accessPeer(t);
-        const { a, b, db, call, manage, sent } = await fixture(t, options);
+    "Given a previously issued key linked to a Web account, When Web is absent, Then both credentials share inference and usage until a committed suspension",
+    async (t) => {
+        const { a, call, manage, db } = await fixture(t);
         const web = "sk-web-" + "c".repeat(64);
         assert.equal((await manage({ action: "link", email: "alice@example.test", web })).status, 200);
-        state.stall = true;
-        const request = call(a.key, "/responses", { input: "blocked" });
-        await state.waiting;
-        assert.equal((await call(b.key, "/usage")).status, 200);
-        clock.tick(3000);
-        const denied = await request;
-        assert.equal(denied.status, 503);
-        assert.equal(replies.failure.parse(await denied.json()).error.code, "access_unavailable");
-        assert.equal(sent.length, 0);
-        assert.equal(db.info(a.id).pending, 0);
-        state.stall = false;
+        for (const key of [a.key, web]) {
+            for (const path of ["/models", "/capabilities", "/usage"]) {
+                assert.equal((await call(key, path)).status, 200);
+            }
+            assert.equal((await call(key, "/responses", { input: "hello" })).status, 200);
+        }
+        assert.equal(db.info(a.id).used_points, 1.24);
+        const cmd = { web, id: a.id, action: "disable", version: 2 };
+        assert.equal((await manage(cmd)).status, 200);
+        assert.equal((await manage(cmd)).status, 200);
+        assert.equal((await manage({ ...cmd, action: "enable", version: 1 })).status, 409);
+        for (const key of [a.key, web]) {
+            assert.equal((await call(key, "/usage")).status, 401);
+        }
+        assert.equal((await manage({ ...cmd, action: "enable", version: 3 })).status, 200);
+        assert.equal((await manage(cmd)).status, 409);
         assert.equal((await call(a.key, "/usage")).status, 200);
+        assert.equal(db.info(a.id).used_points, 1.24);
     },
 );
-
 scenario(
     "Given a monthly subscriber, When a verified email gains Web access and the API key rotates, Then one balance survives independent revocation",
     async (t) => {
-        const { db, call, owner, manage } = await fixture(t, (await accessPeer(t)).options);
+        const { db, call, owner, manage } = await fixture(t);
         assert.throws(() => db.issue("absent", ""));
         const personal = db.issue("customer", "Alice+web@Example.org");
         assert.throws(() => db.issue("duplicate", "alice+web@example.org"));
@@ -293,16 +294,16 @@ scenario(
         assert.equal((await manage(issue)).status, 409);
         assert.equal((await call(fresh.key, "/usage")).status, 200);
         assert.deepEqual(db.info(personal.id), total);
-        assert.equal((await manage({ ...act, action: "disable" })).status, 200);
+        assert.equal((await manage({ ...act, action: "disable", version: 1 })).status, 200);
         for (const key of [web, fresh.key]) {
             assert.equal((await call(key, "/usage")).status, 401);
         }
-        assert.equal((await manage({ ...act, action: "disable" })).status, 200);
+        assert.equal((await manage({ ...act, action: "disable", version: 1 })).status, 200);
         assert.equal((await manage({ ...act, action: "rotate" })).status, 409);
         assert.equal((await manage({ ...act, action: "disable", version: 4 })).status, 200);
         assert.equal((await manage({ ...act, action: "disable", version: 4 })).status, 200);
         assert.equal((await manage({ ...act, action: "enable", version: 4 })).status, 409);
-        assert.equal((await manage({ ...act, action: "enable" })).status, 409);
+        assert.equal((await manage({ ...act, action: "enable" })).status, 400);
         assert.equal((await manage({ ...act, action: "enable", version: 3 })).status, 409);
         assert.equal((await call(web, "/usage")).status, 401);
         assert.equal((await call(fresh.key, "/usage")).status, 401);
@@ -319,7 +320,7 @@ scenario(
 scenario(
     "Given a retried invitation, When two requests open the same email, Then only one API key, subscription and quota are created",
     async (t) => {
-        const { manage, call } = await fixture(t, (await accessPeer(t)).options);
+        const { manage, call } = await fixture(t);
         const command = {
             action: "open",
             email: "invite@example.test",
@@ -476,7 +477,6 @@ scenario(
         const regular = db.issue("regular", "reg@example.test");
         const sent: Upstream["body"][] = [];
         const gw = await startGateway({
-            ...(await accessPeer(t)).options,
             token: newToken(),
             monthly: db,
             sockets: true,

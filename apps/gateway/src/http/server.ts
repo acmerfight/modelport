@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
-import { cancelDrawingPath, imageAttemptHeader, managementPath } from "@modelport/contracts";
+import { drawingPath, imageAttemptHeader, managementPath } from "@modelport/contracts";
 import { GatewayError } from "../contracts/error.ts";
 import { portOf } from "../contracts/network.ts";
 import { type Draft, isRecord } from "../contracts/wire.ts";
@@ -44,15 +44,13 @@ export async function serveGateway({
     authMode = "codex",
     monitor,
     monthly,
-    checkAccess,
-    saveImage,
     managementKey,
 }: ServerOptions) {
     if (!token || token.length < 32) {
         throw new GatewayError("weak_gateway_token", "Expected a strong gateway token");
     }
     const catalog = new Map(models.map((m) => [m.id, m]));
-    const { identify, checkMember, imageAccess } = accessControl({ token, monthly, checkAccess });
+    const identify = accessControl({ token, monthly });
     const media = mediaStore();
     const mcp = remoteMcp(models, toolClient);
     const histories = responseState();
@@ -139,7 +137,7 @@ export async function serveGateway({
         const imageLink = /^\/mcp\/images\/([a-f0-9]{48})\.jpg$/.exec(route);
         if (imageLink && local && (req.method === "GET" || req.method === "HEAD")) {
             try {
-                const data = await mcp.download(imageLink[1] ?? "", abort.signal);
+                const data = mcp.download(imageLink[1] ?? "");
                 if (data) {
                     const disposition = req.url?.endsWith("?download=1") ? "attachment" : "inline";
                     res.writeHead(200, {
@@ -181,12 +179,6 @@ export async function serveGateway({
         }
         const { identity, policy } = principal;
         const member = typeof identity === "number" && monthly != null;
-        if (member) {
-            const denied = await checkMember(header, identity, abort.signal);
-            if (denied) {
-                return reject(denied, denied === 401 ? "invalid_api_key" : "access_unavailable");
-            }
-        }
         // Bind saved material to the original credential, even if a database is replaced.
         const stateOwner = createHmac("sha256", token)
             .update(
@@ -211,7 +203,7 @@ export async function serveGateway({
                     key,
                     policy,
                     stateOwner,
-                    active: imageAccess(identity, monthly.imageGrant(key)),
+                    active: monthly.imageGrant(key),
                     origin: publicOrigin ?? "http://127.0.0.1:" + portOf(server),
                     signal: abort.signal,
                     base: "http://127.0.0.1:" + portOf(server) + "/v1",
@@ -228,34 +220,48 @@ export async function serveGateway({
             return;
         }
         const attempt = req.headers[imageAttemptHeader];
-        const cancellation = route === cancelDrawingPath && req.method === "DELETE";
         const drawingId = stateOwner + "/" + attempt;
-
-        if (
-            attempt !== undefined &&
-            ((!cancellation && route !== "/v1/responses") ||
+        if (attempt !== undefined || route === drawingPath) {
+            if (
                 !member ||
                 !header?.startsWith("Bearer sk-web-") ||
-                !saveImage ||
                 typeof attempt !== "string" ||
-                !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(attempt) ||
-                (!cancellation && !req.headers["idempotency-key"]))
-        ) {
-            return reject(403, "access_denied");
-        }
-        if (cancellation && attempt) {
-            drawings.get(drawingId)?.abort(stopped);
-            res.writeHead(204).end();
-            return;
+                !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(attempt)
+            ) {
+                return reject(403, "access_denied");
+            }
+            if (route === drawingPath) {
+                if (req.method === "DELETE") {
+                    drawings.get(drawingId)?.abort(stopped);
+                    res.writeHead(204).end();
+                    return;
+                }
+                if (req.method !== "GET") {
+                    return reject(405, "method_not_allowed");
+                }
+                try {
+                    const result = monthly.drawing(identity, attempt);
+                    if (!result) {
+                        return reject(404, "file_not_found");
+                    }
+                    res.writeHead(200, { "content-type": "application/json", "cache-control": "private, no-store" });
+                    res.end(result);
+                    return;
+                } catch {
+                    return reject(503, "ledger_unavailable");
+                }
+            }
+            if (route !== "/v1/responses" || req.method !== "POST" || !req.headers["idempotency-key"]) {
+                return reject(403, "access_denied");
+            }
         }
         const persist =
-            attempt && saveImage && member
-                ? async (output: readonly unknown[]) => {
-                      const digest = monthly.webBinding(identity);
-                      if (!digest || identify(header)?.identity !== identity) {
+            member && typeof attempt === "string"
+                ? (output: readonly unknown[]) => {
+                      if (identify(header)?.identity !== identity || abort.signal.aborted) {
                           return false;
                       }
-                      return saveImage(identity, digest, attempt, output, signal);
+                      return monthly.saveDrawing(id, identity, attempt, output);
                   }
                 : undefined;
         const streamRoute = /^\/v1\/streams\/([a-f0-9]{40})$/.exec(route);
@@ -425,20 +431,9 @@ export async function serveGateway({
                 }
             };
             checkSubscription();
-            const confirmAccess = async () => {
-                const denied = await checkMember(header, identity, signal);
-                signal.throwIfAborted();
-                if (denied) {
-                    throw failure(denied === 401 ? "invalid_api_key" : "access_unavailable", denied);
-                }
-            };
-            const allowMedia = async () => {
-                await confirmAccess();
-                checkSubscription();
-            };
             if (upload) {
                 const bytes = await read();
-                await allowMedia();
+                checkSubscription();
                 const data = await media.upload(stateOwner, req, bytes, route.endsWith("transcriptions"), signal);
                 outcome = "processed";
                 reply(res, 200, data);
@@ -458,7 +453,7 @@ export async function serveGateway({
                 token,
                 identity,
                 expectedAccount,
-                allowMedia,
+                allowMedia: checkSubscription,
                 signal,
                 protocol,
             });
@@ -474,7 +469,7 @@ export async function serveGateway({
             if (expectedAccount && Date.now() < authRetryAt) {
                 throw failure("upstream_authentication_failed", 503);
             }
-            await confirmAccess();
+            checkSubscription();
             finishHealth = health.start(scope(identity, request.body.model));
             const estimate = estimateInput(request.body);
             const predicted = estimate.tokens + Math.min(4096, request.body.max_output_tokens ?? 1024);
@@ -485,9 +480,6 @@ export async function serveGateway({
                         ...(request.body.tools ?? []),
                         ...request.body.input.flatMap((i) => (i.type === "additional_tools" ? (i.tools ?? []) : [])),
                     ].filter((t) => t.type === "image_generation");
-                    if (identify(header)?.identity !== identity) {
-                        throw failure("invalid_api_key", 401);
-                    }
                     const hold = monthly.begin(identity, id, request.body.model, {
                         image: images.length > 0,
                         budget: budgetFor(request.body, images, estimate.budget),
@@ -752,7 +744,6 @@ export async function serveGateway({
                       return null;
                   }
               },
-              checkMember,
               monitor?.rejected,
           )
         : null;

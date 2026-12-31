@@ -13,3 +13,11 @@ PRAGMA busy_timeout=2500;
       model TEXT NOT NULL, at_ms INTEGER NOT NULL, input INTEGER, cached INTEGER, output INTEGER,
       measured INTEGER, charged INTEGER, state TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS debit_period ON debits(period,state);
+
+CREATE TABLE IF NOT EXISTS drawing_results (
+    attempt TEXT PRIMARY KEY NOT NULL,
+    request TEXT UNIQUE NOT NULL REFERENCES debits(request),
+    expires INTEGER NOT NULL,
+    payload TEXT NOT NULL CHECK(json_valid(payload))
+);
+CREATE INDEX IF NOT EXISTS drawing_expiry ON drawing_results(expires);

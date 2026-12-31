@@ -764,7 +764,7 @@ scenario(
 );
 
 scenario(
-    "Given a linked API key, When both suspension attempts miss the gateway, Then the key is denied before recovery and other users keep access",
+    "Given a linked API key, When a suspension misses the gateway, Then Web sessions end immediately and the key stops at gateway commit",
     async (t, clock) => {
         const { admin, create, call, direct, peer, scheduled } = setup(t);
         const owner = await admin();
@@ -776,14 +776,14 @@ scenario(
         assert.equal((await call(owner, path, { active: false })).status, 502);
         assert.equal((await call(owner, "/logout", {})).status, 204);
         assert.equal((await call(a, "/me")).status, 401);
-        assert.equal((await direct(first)).status, 401);
+        assert.equal((await direct(first)).status, 200);
         assert.equal((await direct(second)).status, 200);
         clock.tick(60000);
         await scheduled(clock.now);
         peer.accessOffline = false;
         clock.tick(60000);
         await scheduled(clock.now);
-        assert.equal((await direct(first)).status, 401);
+        assert.equal((await direct(first)).status, 200);
         clock.tick(60000);
         await Promise.all([scheduled(clock.now), scheduled(clock.now)]);
         assert.equal((await direct(first)).status, 401);

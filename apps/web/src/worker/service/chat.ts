@@ -1,16 +1,13 @@
-import { imageScope } from "@modelport/contracts";
-import { z } from "zod";
 import { cancellation, type EventData, entry, generationMs } from "../../shared/contracts/api.ts";
 import { toolPolicy } from "../../shared/tools.ts";
 import type { Actor, Provider, Settings, Store } from "../contracts/ports.ts";
 import { requireModel } from "../domain/catalog.ts";
 import { Fault, fault } from "../domain/error.ts";
-import { finalOutput } from "../domain/output.ts";
 import { access, parse, role } from "./access.ts";
+import { recoverDrawings } from "./drawings.ts";
 import { history } from "./history.ts";
 import { members } from "./members.ts";
 import { models } from "./models.ts";
-import { verifyProof } from "./secrets.ts";
 import { sessions } from "./sessions.ts";
 export function chatService(store: Store, port: Provider, config: Settings, waitUntil: (task: Promise<void>) => void) {
     const permissions = access(store, config);
@@ -20,32 +17,18 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
         ...sessions(store, config, permissions),
         ...members(store, port, config, permissions),
         ...preferences,
-        ...history(store, (actor, attempt) => {
-            // 占用已删除，迟到的图片无法入账。通知网关尽快释放上游连接。
-            waitUntil(
-                secret(actor, actor.name)
-                    .then((key) => port.stopDrawing(key, attempt, AbortSignal.timeout(3000)))
-                    .catch(() => undefined),
-            );
-        }),
-        async saveImage(header: string | null, body: unknown) {
-            if (!(await verifyProof(config.management, header, imageScope(JSON.stringify(body))))) {
-                throw new Fault(401, "forbidden");
-            }
-            const { id, digest, attempt, output } = parse(
-                z.strictObject({
-                    id: z.int().positive(),
-                    digest: z.base64().length(44),
-                    attempt: z.uuid(),
-                    output: z.array(z.unknown()),
-                }),
-                body,
-            );
-            const { text, result } = finalOutput({ status: "completed", output }, "image", true, true);
-            if (text.length > 200000 || !(await store.saveImage("m-" + id, digest, attempt, text, result))) {
-                throw new Fault(403, "forbidden");
-            }
-        },
+        ...history(
+            store,
+            (owner, signal) => recoverDrawings(store, port, config.secret, owner, signal),
+            (actor, attempt) => {
+                // 占用已删除，迟到的图片无法入账。通知网关尽快释放上游连接。
+                waitUntil(
+                    secret(actor, actor.name)
+                        .then((key) => port.stopDrawing(key, attempt, AbortSignal.timeout(3000)))
+                        .catch(() => undefined),
+                );
+            },
+        ),
         async send(a: Actor, body: unknown, stop: AbortSignal, requestId: string | null) {
             role(a, false);
             const unique = crypto.randomUUID();
@@ -79,7 +62,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             function release(detach = false) {
                 finish();
                 controller.abort();
-                // 页面断开后由网关交付图片。显式停止仍由取消接口撤销占用。
+                // 页面断开后由 Worker 拉取图片。显式停止仍由取消接口撤销占用。
                 if (detach && drawing) {
                     return Promise.resolve();
                 }
@@ -203,7 +186,9 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                                 : error instanceof Fault
                                   ? error
                                   : new Fault(502, "interrupted", error);
-                            await close(stop.aborted || controller.signal.aborted);
+                            await close(
+                                stop.aborted || controller.signal.aborted || (drawing && error instanceof TypeError),
+                            );
                             return {
                                 type: "error",
                                 code: failure.code,

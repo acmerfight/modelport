@@ -10,7 +10,7 @@ type Entry = {
     readonly source: string;
     readonly expires: number;
     readonly timer: NodeJS.Timeout;
-    readonly download?: { readonly ticket: string; readonly active: (signal: AbortSignal) => Promise<boolean> };
+    readonly download?: { readonly ticket: string; readonly active: () => boolean };
 };
 
 function valid(source: string) {
@@ -64,7 +64,7 @@ export function toolImages() {
         entries.set(id, { owner, source, expires: now + lifetime, timer, ...(download && { download }) });
     }
     return {
-        save(owner: string, data: string, now: number, active: (signal: AbortSignal) => Promise<boolean>) {
+        save(owner: string, data: string, now: number, active: () => boolean) {
             const source = jpeg + data;
             if (!valid(source)) {
                 return;
@@ -105,13 +105,9 @@ export function toolImages() {
             }
             return valid(image) ? image : undefined;
         },
-        async download(ticket: string, signal: AbortSignal) {
+        download(ticket: string) {
             for (const entry of entries.values()) {
-                if (
-                    entry.download?.ticket === ticket &&
-                    (await entry.download.active(signal)) &&
-                    entry.expires > Date.now()
-                ) {
+                if (entry.download?.ticket === ticket && entry.download.active() && entry.expires > Date.now()) {
                     return Buffer.from(entry.source.slice(jpeg.length), "base64");
                 }
             }
