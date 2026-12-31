@@ -3,7 +3,7 @@ import { zh } from "../../shared/locale/zh.ts";
 import { CopyAction } from "./copy.ts";
 import { DiagramRenderer, type Drawing } from "./utils/diagram-renderer.tsx";
 
-type Preview = "loading" | "failed" | { readonly url: string; readonly width: number };
+type Preview = "loading" | "failed" | { readonly url: string; readonly width: number; readonly height: number };
 
 export default function Diagram({ text }: { readonly text: string }) {
     const renderer = useContext(DiagramRenderer);
@@ -32,7 +32,7 @@ export default function Diagram({ text }: { readonly text: string }) {
                     return;
                 }
                 url = URL.createObjectURL(drawing.blob);
-                setPreview({ url, width: drawing.width });
+                setPreview({ url, width: drawing.width, height: drawing.height });
             }
             const cached = renderer.lookup(text, node.clientWidth - 32);
             const observer = new IntersectionObserver(
@@ -90,6 +90,7 @@ export default function Diagram({ text }: { readonly text: string }) {
                                 alt={zh.diagram}
                                 src={preview.url}
                                 width={zoomed ? Math.ceil(preview.width * 1.5) : preview.width}
+                                height={zoomed ? Math.ceil(preview.height * 1.5) : preview.height}
                                 onError={() => setPreview("failed")}
                             />
                         </button>

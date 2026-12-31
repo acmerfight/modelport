@@ -1294,6 +1294,7 @@ aside nav span {
     max-width: 100%;
 }
 .diagramCanvas :where(button[aria-pressed="false"]) img {
+    height: auto;
     max-width: 100%;
 }
 .equation {

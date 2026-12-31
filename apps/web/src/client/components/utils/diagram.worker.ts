@@ -15,7 +15,7 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
             Array.isArray(data) && typeof data[0] === "string" && typeof data[1] === "number"
                 ? await mermaid.render("diagram", data[0], { availableWidth: data[1] })
                 : null;
-        self.postMessage(result ? [result.svg, result.width] : null);
+        self.postMessage(result ? [result.svg, result.width, result.height] : null);
     } catch {
         self.postMessage(null);
     }

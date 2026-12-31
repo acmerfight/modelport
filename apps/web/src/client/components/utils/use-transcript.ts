@@ -7,18 +7,20 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
     const [match, locate] = useState<ReadingMatch>();
     const log = useRef<HTMLDivElement>(null);
     const content = useRef<HTMLDivElement>(null);
-    const follow = useRef(true);
+    // 自动滚动的事件可能晚于下一次排版。位置没变时，新增内容不代表用户向上翻阅。
+    const pinnedTop = useRef<number | null>(0);
     const empty = !rows.length && !pending;
     const position = useCallback(() => {
         const box = log.current;
         if (box) {
-            const nearEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 48;
-            follow.current = nearEnd;
+            const nearEnd =
+                box.scrollTop === pinnedTop.current || box.scrollTop + box.clientHeight >= box.scrollHeight - 48;
+            pinnedTop.current = nearEnd ? box.scrollTop : null;
             setAway(!nearEnd);
         }
     }, []);
     const align = useCallback(() => {
-        if (follow.current && log.current) {
+        if (pinnedTop.current !== null && log.current) {
             log.current.scrollTop = log.current.scrollHeight;
         }
         position();
@@ -47,7 +49,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         // 展开长来源列表时，把开头留在视口内，避免自动跟随把收起入口卷走。
         const reveal = ({ target }: Event) => {
             if (target instanceof HTMLDetailsElement && target.open) {
-                follow.current = false;
+                pinnedTop.current = null;
                 target.scrollIntoView({ block: target.offsetHeight > box.clientHeight ? "start" : "nearest" });
                 position();
             }
@@ -57,7 +59,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
     }, [position]);
     function latest() {
         locate(undefined);
-        follow.current = true;
+        pinnedTop.current = 0;
         setAway(false);
         align();
     }
@@ -65,7 +67,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         const seek = data.length > 0 && Boolean(term);
         locate(seek ? { term, index: 0 } : undefined);
         setAway(false);
-        follow.current = !seek;
+        pinnedTop.current = seek ? null : 0;
         return seek;
     }
     return { away, match, locate, log, content, empty, position, latest, seekTo };
