@@ -801,6 +801,10 @@ aside nav span {
     width: min(768px, 100% - 2 * var(--gutter));
     margin: 0 auto;
 }
+.content,
+:where(.chat:not(.empty)) .compose {
+    max-width: 680px;
+}
 .compose {
     position: relative;
     padding-top: 12px;
@@ -1166,19 +1170,22 @@ aside nav span {
     scroll-snap-align: start;
 }
 .content {
-    --reading-width: 40em;
+    --reading-width: 39em;
     padding-block: 32px 16px;
     font-size: 17px;
     line-height: calc(30 / 17);
 }
 .question {
     margin-left: auto;
-    background: #ebece6;
-    padding: 12px 16px;
+    background: var(--rail);
+    padding: 10px 16px;
+    font-size: 16px;
+    line-height: 1.5;
     width: fit-content;
     max-width: 72%;
     border-radius: 16px;
     white-space: pre-wrap;
+    text-wrap: pretty;
     overflow-wrap: anywhere;
 }
 .exchange + .exchange {
@@ -1188,18 +1195,10 @@ aside nav span {
     margin-top: 24px;
     overflow-wrap: anywhere;
 }
-.byline {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    margin-bottom: 8px;
-}
-.byline img {
-    flex: none;
-    object-fit: contain;
-    mix-blend-mode: multiply;
-}
 .thinking {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     color: var(--muted);
     font-size: 14px;
 }
@@ -1207,68 +1206,106 @@ aside nav span {
 .prose > :where(p, ul, ol, blockquote) {
     max-width: var(--reading-width);
 }
-.answer p,
-.answer blockquote,
-.answer pre,
-.answer ul,
-.answer ol {
-    margin: 0 0 16px;
+.prose :where(p, ul, ol, blockquote, pre) {
+    margin: 0;
     color: inherit;
 }
-.answer :is(h1, h2, h3) {
+.prose > * + * {
+    margin-top: 16px;
+}
+.prose :where(p, li, td) {
+    text-wrap: pretty;
+}
+.prose > p:last-child {
+    text-wrap: balance;
+}
+.answer .prose strong {
+    font-weight: 600;
+}
+.prose :is(h1, h2, h3, h4, h5, h6) {
     font-size: 20px;
     font-weight: 600;
     line-height: 1.4;
-    margin: 24px 0 8px;
+    margin: 24px 0 0;
+    text-wrap: balance;
+}
+.prose h3 {
+    font-size: 18px;
+}
+.prose :is(h4, h5, h6) {
+    font-size: inherit;
+}
+.prose :is(h1, h2, h3, h4, h5, h6) + * {
+    margin-top: 8px;
 }
 .prose > :first-child {
     margin-top: 0;
 }
 .answer code {
-    font-size: 0.9em;
+    font:
+        0.88em / 1.6 ui-monospace,
+        "SFMono-Regular",
+        Consolas,
+        monospace;
     background: var(--rail);
     padding: 2px 5px;
     border-radius: 5px;
 }
-.answer pre {
-    padding: 16px;
+.codeBlock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 4px;
     border-radius: 12px;
-    overflow: auto;
     background: var(--rail);
-    line-height: 1.6;
 }
-.answerBlock {
-    margin-block: 12px;
-}
-.answerBlock pre {
-    margin: 0;
+.codeBlock pre {
+    padding: 8px 12px;
+    overflow: auto;
+    line-height: 1.5;
 }
 .tableScroll {
+    display: grid;
+    grid-template-columns: minmax(min-content, 1fr);
+    margin-top: 8px;
     overflow-x: auto;
-    border: 1px solid var(--line);
-    border-radius: 12px;
+}
+.tableScroll .icon {
+    grid-area: 1 / 1;
+    place-self: start end;
+    outline-offset: -2px;
 }
 .tableScroll table {
+    grid-area: 1 / 1;
     border-collapse: collapse;
     font-size: 0.875em;
     font-variant-numeric: tabular-nums;
     line-height: 1.55;
-    min-width: 100%;
-    width: max-content;
 }
 .tableScroll :is(th, td) {
-    padding: 9px 12px;
+    padding: 8px;
+    min-width: 6em;
     max-width: min(22em, 65vw);
     vertical-align: top;
-    overflow-wrap: anywhere;
+    border-bottom: 1px solid var(--line);
+}
+.tableScroll :is(th, td):first-child {
+    padding-left: 0;
+}
+.tableScroll td:last-child {
+    padding-right: 0;
 }
 .tableScroll th {
     text-align: left;
-    background: var(--rail);
+    height: var(--control-size);
+    vertical-align: middle;
+    color: var(--secondary);
     font-weight: 600;
+    border-color: var(--border);
 }
-.tableScroll td {
-    border-top: 1px solid var(--line);
+.tableScroll th:last-child {
+    padding-right: calc(var(--control-size) + 4px);
+    min-width: max(7em, var(--control-size) + 3em);
 }
 .copyAction {
     color: var(--secondary);
@@ -1276,8 +1313,8 @@ aside nav span {
     gap: 5px;
     padding: 7px 9px;
 }
-.answerBlock .copyAction {
-    margin: 3px 0 0 auto;
+.codeBlock .copyAction {
+    grid-column: 1 / -1;
 }
 .imageActions svg,
 .copyAction svg {
@@ -1291,20 +1328,21 @@ aside nav span {
 .answer blockquote {
     border-left: 3px solid var(--border);
     padding-left: 15px;
-}
-.byline small {
-    font-weight: 550;
     color: var(--secondary);
 }
 .answer :where(ol, ul) {
     padding-left: 1.5em;
 }
-.answer li + li {
+.answer li + li,
+.answer li > :is(ul, ol) {
     margin-top: 4px;
+}
+.prose :is(li, blockquote) > * + * {
+    margin-top: 8px;
 }
 .answer li::marker {
     color: var(--secondary);
-    font-weight: 550;
+    font-weight: 500;
 }
 :where(.answer) .icon svg {
     width: 16px;
@@ -1505,7 +1543,7 @@ aside nav span {
         line-height: 1.75;
     }
     .question {
-        max-width: 88%;
+        max-width: 80%;
         padding: 8px 12px;
     }
     .empty .compose {
@@ -1882,8 +1920,16 @@ input[hidden] {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    margin-left: -7px;
+    margin-top: 8px;
     gap: 4px;
+}
+.answerActions > :is(.icon, .copyAction) {
+    margin-left: -8px;
+}
+.answerActions > small {
+    display: flex;
+    align-items: center;
+    min-height: var(--control-size);
 }
 .sources {
     flex: 1 1 145px;

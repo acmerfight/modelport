@@ -24,9 +24,9 @@ function Table({ children }: { readonly children?: ReactNode }) {
     }
     return createElement(
         "div",
-        { className: "answerBlock" },
-        createElement("div", { className: "tableScroll" }, createElement("table", { ref }, children)),
-        createElement(CopyAction, { label: zh.copyTable, read }),
+        { className: "tableScroll" },
+        createElement("table", { ref }, children),
+        createElement(CopyAction, { label: zh.copyTable, read, compact: true }),
     );
 }
 
@@ -34,9 +34,9 @@ function Code({ children }: { readonly children?: ReactNode }) {
     const ref = useRef<HTMLPreElement>(null);
     return createElement(
         "div",
-        { className: "answerBlock" },
+        { className: "codeBlock" },
         createElement("pre", { ref }, children),
-        createElement(CopyAction, { label: zh.copyCode, read: () => ref.current?.textContent ?? "" }),
+        createElement(CopyAction, { label: zh.copyCode, read: () => ref.current?.textContent ?? "", compact: true }),
     );
 }
 

@@ -220,14 +220,13 @@ export const Messages = memo(function Messages({
                 ))}
             </div>
             <div className="question">{turn.question}</div>
-            <div className="reply">
-                <div className="byline">
-                    <img width="24" height="24" src={waiting ? "/gull.webp" : "/port.svg"} alt={zh.assistant} />
-                    {turn.model && <small title={turn.model}>{modelLabel(turn.model)}</small>}
-                </div>
+            <section className="reply" aria-label={zh.assistant}>
                 <div className="answer">
                     {streaming ? (
-                        <div className={waiting ? "thinking" : "live"}>{turn.answer || activity || zh.typing}</div>
+                        <div className={waiting ? "thinking" : "live"}>
+                            {waiting && <img width="24" height="24" src="/gull.webp" alt="" />}
+                            {turn.answer || activity || zh.typing}
+                        </div>
                     ) : (
                         <div className="prose">
                             {renderAnswer(turn.answer, turn.sources, turn.citations, turn.references)}
@@ -244,15 +243,16 @@ export const Messages = memo(function Messages({
                             canEdit={canEdit}
                         />
                     )}
-                    {!streaming && (turn.answer || turn.sources?.length || turn.references?.length) ? (
+                    {!streaming && (
                         <div className="answerActions">
                             {turn.answer && <CopyAction label={zh.copy} read={() => copyAnswer(turn)} compact />}
+                            {turn.model && <small title={turn.model}>{modelLabel(turn.model)}</small>}
                             {turn.sources?.length ? <Sources sources={turn.sources} /> : null}
                             {turn.references?.length ? <Sources sources={turn.references} reference /> : null}
                         </div>
-                    ) : null}
+                    )}
                 </div>
-            </div>
+            </section>
         </article>
     );
 });
