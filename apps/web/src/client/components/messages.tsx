@@ -221,9 +221,11 @@ export const Messages = memo(function Messages({
             </div>
             <div className="question">{turn.question}</div>
             <div className="reply">
-                <img width="28" height="28" src={waiting ? "/gull.webp" : "/port.svg"} alt={zh.assistant} />
-                <div className="answer">
+                <div className="byline">
+                    <img width="24" height="24" src={waiting ? "/gull.webp" : "/port.svg"} alt={zh.assistant} />
                     {turn.model && <small title={turn.model}>{modelLabel(turn.model)}</small>}
+                </div>
+                <div className="answer">
                     {streaming ? (
                         <div className={waiting ? "thinking" : "live"}>{turn.answer || activity || zh.typing}</div>
                     ) : (
