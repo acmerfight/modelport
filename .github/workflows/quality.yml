@@ -154,7 +154,11 @@ jobs:
 
   verify-memberships:
     needs: gateway
-    if: github.ref == 'refs/heads/main' && github.ref_protected && needs.gateway.outputs.cutover == 'true'
+    # A non-client release has a skipped build ancestor. Evaluate the required gate explicitly.
+    if: >-
+      !cancelled() && needs.gateway.result == 'success' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'push' && needs.gateway.outputs.cutover == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment:
@@ -277,6 +281,7 @@ jobs:
   verify-tools:
     needs: gateway
     if: >-
+      !cancelled() && needs.gateway.result == 'success' &&
       github.event_name == 'workflow_dispatch' && inputs.target == 'verify-tools' &&
       github.ref == 'refs/heads/main' && github.ref_protected
     permissions: {}
