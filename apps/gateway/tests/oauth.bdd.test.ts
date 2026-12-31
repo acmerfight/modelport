@@ -21,6 +21,7 @@ scenario(
         assert.equal(first.headers.get("x-local-omitted-params"), "max_output_tokens");
         assert.match(await first.text(), /response.completed/);
         assert.equal(p.posts.length, 1);
+        assert.equal(required(p.posts[0])["service_tier"], "default");
         assert.equal(required(p.posts[0]).store, false);
         assert.equal(required(p.posts[0]).stream, true);
         assert.equal(required(p.posts[0]).max_output_tokens, undefined);
@@ -157,7 +158,11 @@ scenario(
         await p.login();
         const g = await p.start();
         for (const cached of [0, 1500]) {
-            const r = await g.ask({ instructions: "stable ".repeat(1500), max_output_tokens: 16 });
+            const r = await g.ask({
+                instructions: "stable ".repeat(1500),
+                max_output_tokens: 16,
+                service_tier: cached ? "auto" : "default",
+            });
             assert.equal(r.status, 200);
             assert.equal(r.headers.get("x-local-output-limit"), "16");
             assert.match(await r.text(), new RegExp('"cached_tokens":' + cached));
@@ -170,6 +175,9 @@ scenario(
         assert.ok(required(p.posts[0]).prompt_cache_key);
         assert.equal(required(p.posts[0]).prompt_cache_key, required(p.posts[1]).prompt_cache_key);
         assert.equal(required(p.posts[1]).max_output_tokens, 16);
+        for (const post of p.posts) {
+            assert.ok(!("service_tier" in post));
+        }
         const bill = g.balance();
         assert.equal(bill.tokens.requests, 2);
         assert.equal(bill.used_points, (1700 * 800 + 1500 * 40 + 32 * 4000) / 1e6);

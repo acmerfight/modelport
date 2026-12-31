@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { events } from "../contracts/events.ts";
 import type { Models, Send } from "../contracts/wire.ts";
+import { standardTier } from "../domain/service-tier.ts";
 import { failure } from "../domain/streaming.ts";
 import { deadline } from "../infrastructure/deadline.ts";
 import { codexBody, codexResponse } from "../provider/direct.ts";
@@ -388,6 +389,7 @@ export function modelPortAuth(directory: string, config: AuthConfig = defaults) 
                     const { client_metadata, max_output_tokens, truncation, ...input } = body;
                     const res = await request(expectedAccount, "/responses", signal, {
                         ...input,
+                        service_tier: standardTier,
                         store: false,
                         stream: true,
                     });

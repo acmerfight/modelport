@@ -1,6 +1,7 @@
 import type { IncomingHttpHeaders } from "node:http";
 import type { Body, Model } from "../contracts/wire.ts";
 import { invalid } from "../domain/api-errors.ts";
+import { standardTier } from "../domain/service-tier.ts";
 
 // Catalog flags describe the model. The independently verified provider profile
 // describes this route. Unknown fields never silently become pass-through.
@@ -8,6 +9,8 @@ export function capabilities(spec: Model) {
     const levels = spec.levels ?? Object.keys(spec.reasoningEfforts || {});
     return {
         id: spec.id,
+        service_tiers: [standardTier],
+        default_service_tier: standardTier,
         hosted_tools: spec.oauth ? ["web_search"] : ["web_search", "image_generation"],
         input: spec.input ?? ["text"],
         context_window: spec.contextWindow ?? null,

@@ -13,7 +13,6 @@ export function validate(body: Body, strict: boolean, compact: boolean) {
         "instructions",
         "prompt_cache_key",
         "previous_response_id",
-        "service_tier",
         "reasoning",
         "stream",
     ];
@@ -73,9 +72,6 @@ export function validate(body: Body, strict: boolean, compact: boolean) {
     }
     if (body.truncation != null && !["auto", "disabled"].includes(body.truncation)) {
         invalid("invalid_value", "truncation");
-    }
-    if (body.service_tier != null && typeof body.service_tier !== "string") {
-        invalid("invalid_type", "service_tier");
     }
     if (body.text != null) {
         fields(body.text, ["format", "verbosity"], "text.");
@@ -349,7 +345,6 @@ export function normalize(body: Body, catalog: ReadonlyMap<string, Model>, id?: 
         "tool_choice",
         "include",
         "context_management",
-        "service_tier",
         "truncation",
     ]) {
         if (body[k] != null) {

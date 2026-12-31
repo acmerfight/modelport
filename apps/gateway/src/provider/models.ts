@@ -52,7 +52,15 @@ export function selectableModels(raw: unknown, oauth = false) {
     }
     const list: Models = [...result.values()];
     Object.defineProperty(list, "catalog", {
-        value: entries.filter((m) => result.has(m.slug) && m.visibility === "list"),
+        // Both the served catalog and exported Codex profiles use this projection.
+        value: entries
+            .filter((m) => result.has(m.slug) && m.visibility === "list")
+            .map((entry) => ({
+                ...entry,
+                additional_speed_tiers: [],
+                service_tiers: [],
+                default_service_tier: null,
+            })),
     });
     return list;
 }
