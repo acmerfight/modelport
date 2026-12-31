@@ -635,13 +635,14 @@ scenario(
     },
 );
 scenario(
-    "Given a Chinese reply with inline code and untrusted markup, When opening the saved chat, Then emphasis renders and only safe formatting survives",
+    "Given a Chinese reply with a checklist, code and untrusted markup, When reopening it, Then tasks have readable status and only safe formatting survives",
     async (t) => {
         const { admin, create, call } = setup(t);
         const member = await create(await admin(), "alice", first);
         const id = crypto.randomUUID();
         const example = `**${zh.audio}：**${zh.silent}`;
-        const text = `**${zh.doc}：**5\n\n${example} \`${example}\` <img src=x> ![photo](https://example.invalid/pixel)`;
+        const tasks = "- [x] Review\n- [ ] Publish";
+        const text = `**${zh.doc}：**5\n\n${example} \`${example}\` <img src=x> ![photo](https://example.invalid/pixel)\n\n${tasks}`;
         assert.match(await (await call(member, "/chats", { id, revision: 0, text })).text(), /done/);
         const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
         assert.ok(turn);
@@ -649,7 +650,9 @@ scenario(
         assert.ok(html.includes(`<strong>${zh.doc}：</strong>5`));
         assert.ok(html.includes(`<strong>${zh.audio}：</strong>${zh.silent}`));
         assert.ok(html.includes(`<code>${example}</code>`));
-        assert.doesNotMatch(html, /<img|example.invalid/);
+        assert.ok(html.includes(`aria-label="${zh.taskDone}"`));
+        assert.ok(html.includes(`aria-label="${zh.taskPending}"`));
+        assert.doesNotMatch(html, /<input|<img|example.invalid/);
     },
 );
 

@@ -1,4 +1,5 @@
 import remarkMath from "@ziloen/remark-math";
+import { Square, SquareCheck } from "lucide-react";
 import { createElement, memo, type ReactNode, useDeferredValue, useRef } from "react";
 import Markdown from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
@@ -102,7 +103,12 @@ export function renderAnswer(
             components: {
                 pre: ({ node, children }) => createElement(CodeBlock, { node, unfinished }, children),
                 code: InlineCode,
-                input: ({ checked }) => createElement("input", { type: "checkbox", disabled: true, checked }),
+                input: ({ checked }) =>
+                    createElement(checked ? SquareCheck : Square, {
+                        role: "img",
+                        className: checked ? "taskMark done" : "taskMark",
+                        "aria-label": checked ? zh.taskDone : zh.taskPending,
+                    }),
                 table: Table,
                 a: ({ href, children, node }) => {
                     const index = href ? sources.findIndex((s) => sourceIdentity(s.url) === sourceIdentity(href)) : -1;
@@ -129,6 +135,7 @@ export function renderAnswer(
                         "a",
                         {
                             href: source.url,
+                            className: index >= 0 && label === `[${index + 1}]` ? "citation" : undefined,
                             target: "_blank",
                             rel: "noopener noreferrer",
                             title: source.title ? host + " · " + source.title : host,

@@ -169,6 +169,8 @@ export const zh = {
     diagramPreview: "查看图表",
     copyDiagram: "复制图表源码",
     copyTable: "复制表格",
+    taskDone: "已完成",
+    taskPending: "待办",
     copied: "已复制",
     copyFail: "复制失败，请手动选择文本。",
     emptyHint: "还没有对话",

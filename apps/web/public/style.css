@@ -1190,11 +1190,8 @@ aside nav span {
 .prose > p + :is(p, ul, ol) {
     margin-top: 8px;
 }
-.prose :where(p, li) {
+.prose :where(p, li):not(:has(.formula)) {
     text-wrap: pretty;
-}
-.prose > p:is(:first-child, :last-child) {
-    text-wrap: balance;
 }
 .answer .prose strong {
     font-weight: 500;
@@ -1297,6 +1294,12 @@ aside nav span {
     height: auto;
     max-width: 100%;
 }
+.prose :not(.equation) > .formula {
+    display: inline-grid;
+    /* 给公式后的全角标点和自定义字距留出空间。 */
+    max-width: calc(100% - 1.25em);
+    overflow-x: auto;
+}
 .equation {
     overflow-x: auto;
 }
@@ -1307,14 +1310,16 @@ aside nav span {
 .prose .task-list-item {
     list-style: none;
 }
-.task-list-item input[type="checkbox"] {
-    display: inline-block;
-    margin: 0 0.5em 0 -1.5em;
+.taskMark {
+    color: var(--muted);
+    margin: 0 0.25em 0 -1.5em;
     height: 1em;
     width: 1em;
-    vertical-align: -0.1em;
-    accent-color: var(--green);
-    font: inherit;
+    vertical-align: -0.14em;
+    stroke-width: 2;
+}
+.taskMark.done {
+    color: var(--green);
 }
 .tableScroll {
     display: grid;
@@ -1942,6 +1947,7 @@ input[hidden] {
     flex-wrap: wrap;
     align-items: flex-start;
     margin-top: 8px;
+    scroll-margin-block: 4px;
     gap: 4px;
 }
 .answerActions > :is(.icon, .copyAction) {
@@ -1953,10 +1959,23 @@ input[hidden] {
     min-height: var(--control-size);
 }
 .sources {
-    flex: 1 1 145px;
     min-width: 0;
     color: var(--muted);
     font: var(--type-caption);
+}
+@supports selector(details::details-content) {
+    .sources {
+        display: contents;
+    }
+    .sources::details-content {
+        display: block;
+        order: 1;
+        flex: 1 0 100%;
+        min-width: 0;
+    }
+    .sources:not([open])::details-content {
+        display: none;
+    }
 }
 .sources summary {
     display: flex;
@@ -1964,7 +1983,8 @@ input[hidden] {
     gap: 6px;
     min-height: var(--control-size);
     width: fit-content;
-    padding: 0 9px;
+    max-width: 100%;
+    padding: 0 8px;
     border-radius: 8px;
     list-style: none;
 }
@@ -1983,14 +2003,14 @@ input[hidden] {
     transform: rotate(180deg);
 }
 .citations {
-    margin-top: 5px;
+    border-top: 1px solid var(--line);
 }
 .citations a {
     min-height: var(--control-size);
     display: flex;
     align-items: baseline;
     gap: 8px;
-    padding: 10px;
+    padding: 8px;
     border-bottom: 1px solid var(--line);
     text-decoration: none;
     color: var(--secondary);
@@ -2003,7 +2023,7 @@ input[hidden] {
 }
 .citations a span:nth-child(2) {
     flex: 1;
-    text-wrap: balance;
+    text-wrap: pretty;
     font: var(--type-body);
     color: var(--ink);
 }
@@ -2031,6 +2051,14 @@ input[hidden] {
     color: var(--secondary);
     text-underline-offset: 3px;
     text-decoration-color: var(--field-line);
+}
+.prose a.citation {
+    font: var(--type-caption);
+    line-height: 0;
+    vertical-align: 0.18em;
+    white-space: nowrap;
+    margin-inline: 2px;
+    text-underline-offset: 2px;
 }
 .prose a:hover {
     color: var(--ink);
@@ -2079,6 +2107,13 @@ input[hidden] {
     }
 }
 @container (max-width: 24rem) {
+    .sources summary {
+        padding-inline: 4px;
+        gap: 4px;
+    }
+    .sources summary svg:first-child {
+        display: none;
+    }
     .choice > :where(span) > svg {
         display: none;
     }
@@ -2095,11 +2130,11 @@ input[hidden] {
     }
 }
 @container (max-width: 19rem) {
+    .choice[data-kind="model"] {
+        padding-inline: 0;
+    }
     .choice[data-kind="effort"] span > span:first-of-type {
         display: none;
-    }
-    .choice[data-kind="model"] .shortLabel {
-        white-space: normal;
     }
 }
 @container (width < 16rem) {
