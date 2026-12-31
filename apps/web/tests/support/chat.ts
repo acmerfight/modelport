@@ -18,6 +18,7 @@ const replacement = "sk-month-" + "c".repeat(64);
 export const password = "only-a-test-secret";
 function database(t: TestContext): Database & {
     failReceipt: () => void;
+    failCitations: () => void;
     restore: () => void;
     seedEffort: (owner: string, model: string, level: string) => void;
 } {
@@ -33,6 +34,10 @@ function database(t: TestContext): Database & {
         seedEffort(owner, model, level) {
             db.prepare("INSERT INTO model_efforts(owner,model,effort) VALUES(?,?,?)").run(owner, model, level);
         },
+        failCitations: () =>
+            db.exec(
+                "CREATE TRIGGER unavailable BEFORE INSERT ON turn_citations BEGIN SELECT RAISE(ABORT,'unavailable'); END",
+            ),
         failReceipt: () =>
             db.exec(
                 "CREATE TRIGGER unavailable BEFORE INSERT ON delivery_receipts BEGIN SELECT RAISE(ABORT,'unavailable'); END",
@@ -94,6 +99,7 @@ class Gateway {
     truncated = false;
     receiptsOffline = false;
     readonly delivered = new Set<string>();
+    replyBody: { readonly output: readonly unknown[]; readonly chunks: readonly string[] } | undefined;
     denyImages = false;
     exhausted = false;
     pause: { hit: () => void; resume: Promise<void> } | undefined;
@@ -350,11 +356,25 @@ class Gateway {
                     ":" +
                     message.filter((p) => p.type === "input_image").length
                   : data.model + ":" + (data.reasoning ? data.reasoning.effort + ":" : "") + message;
-        const delta = JSON.stringify({ type: "response.output_text.delta", delta: content });
+        const deltas = (this.replyBody?.chunks ?? [content])
+            .map((delta) => "data: " + JSON.stringify({ type: "response.output_text.delta", delta }) + "\n\n")
+            .join("");
         const annotations = search
             ? [
-                  { type: "url_citation", url: "https://example.org/beijing", title: "Beijing weather" },
-                  { type: "url_citation", url: "https://example.org/shanghai", title: "Shanghai weather" },
+                  {
+                      type: "url_citation",
+                      url: "https://example.org/beijing",
+                      title: "Beijing weather",
+                      start_index: 1,
+                      end_index: 8,
+                  },
+                  {
+                      type: "url_citation",
+                      url: "https://example.org/shanghai",
+                      title: "Shanghai weather",
+                      start_index: content.indexOf("Shanghai"),
+                      end_index: content.indexOf("Shanghai") + 8,
+                  },
                   {
                       type: "url_citation",
                       url: "https://example.org/beijing/?utm_source=chatgpt.com",
@@ -363,7 +383,7 @@ class Gateway {
                   { type: "url_citation", url: "javascript:alert(1)", title: "X" },
               ]
             : [];
-        const output = [
+        const output = this.replyBody?.output ?? [
             ...(search ? [{ type: "web_search_call", status: "completed" }] : []),
             ...(image
                 ? [
@@ -377,7 +397,7 @@ class Gateway {
             { type: "message", content: [{ type: "output_text", text: content, annotations }] },
         ];
         const attempt = r.headers.get("X-ModelPort-Attempt");
-        if (image && attempt) {
+        if (attempt) {
             this.results.set(token + "/" + attempt, output);
         }
         const start = image
@@ -411,14 +431,14 @@ class Gateway {
                         );
                         pause.hit();
                         await pause.resume;
-                        controller.enqueue(encoder.encode("data: " + delta + "\n\n" + end));
+                        controller.enqueue(encoder.encode(deltas + end));
                         controller.close();
                     },
                 }),
                 { headers: { "Content-Type": "text/event-stream" } },
             );
         }
-        return new Response(start + "data: " + delta + "\n\n" + (this.interrupt ? "" : end), {
+        return new Response(start + deltas + (this.interrupt ? "" : end), {
             headers: { "Content-Type": "text/event-stream" },
         });
     }

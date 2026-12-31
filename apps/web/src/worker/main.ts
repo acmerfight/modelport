@@ -60,6 +60,7 @@ export default {
         const [confirmed] = await Promise.all([
             retrySuspensions(store, port, env.API_KEY_ENCRYPTION_KEY, event.scheduledTime),
             recoverDeliveries(store, port, env.API_KEY_ENCRYPTION_KEY),
+            store.cleanCitations(),
         ]);
         if (!confirmed) {
             throw new Fault(503, "access_pending");

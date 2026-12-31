@@ -286,7 +286,7 @@ export function createChat(name: string) {
                 (value) => preview(value === "searching" ? zh.webSearching : zh.drawing),
             );
             c.signal.throwIfAborted();
-            reset(id, [...rows, { ...base, answer, ...result }]);
+            reset(id, [...rows, { ...base, ...result }]);
         } catch (e) {
             if (lifetime.signal.aborted) {
                 return;

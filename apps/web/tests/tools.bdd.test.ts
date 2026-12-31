@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { scenario } from "@modelport/testing";
 import { renderToStaticMarkup } from "react-dom/server";
-import { renderAnswer } from "../src/client/components/answer.ts";
+import { copyAnswer, renderAnswer } from "../src/client/components/answer.ts";
 import { history } from "../src/shared/contracts/api.ts";
+import { zh } from "../src/shared/locale/zh.ts";
 import { first, second, setup, signIn } from "./support/chat.ts";
 
 scenario(
@@ -25,7 +26,7 @@ scenario(
         const [search, picture] = history.parse(await (await call(a, "/chats/" + id)).json());
         assert.ok(search && picture?.image);
         assert.equal(search.sources?.length, 2);
-        const markup = renderToStaticMarkup(renderAnswer(search.answer, search.sources));
+        const markup = renderToStaticMarkup(renderAnswer(search.answer, search.sources, search.citations));
         assert.match(markup, /href="https:\/\/example.org\/beijing"[^>]*>Beijing<\/a>/);
         assert.match(markup, /href="https:\/\/example.org\/shanghai"[^>]*>Shanghai<\/a>/);
         assert.match(markup, /\(<a [^>]*>2<\/a>\)/);
@@ -248,5 +249,172 @@ scenario(
         assert.ok(turns[0]?.image);
         assert.equal(peer.delivered.size, 1);
         assert.equal(peer.used(first), 1);
+    },
+);
+
+const marker = "\ue200cite\ue202turn123search4\ue202turn123view1\ue202turn456search0\ue201";
+const action = {
+    type: "web_search_call",
+    status: "completed",
+    action: { sources: [{ url: "https://example.org/research" }] },
+};
+const picture = { type: "image_generation_call", status: "completed", result: "/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==" };
+const responseMessage = (text: string, annotations: readonly unknown[] = []) => ({
+    type: "message",
+    content: [{ type: "output_text", text, annotations }],
+});
+scenario(
+    "Given a search and drawing with internal references, When markers stream one character at a time, Then only the final answer and verified references survive",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        peer.replyBody = {
+            chunks: [...("Preview " + marker + "only")],
+            output: [action, responseMessage("Details." + marker), picture, responseMessage("Image ready.")],
+        };
+        const stream = await (
+            await call(member, "/chats", { id, revision: 0, text: "draw and search", mode: "auto" })
+        ).text();
+        assert.doesNotMatch(stream, /[\ue200-\ue202]|turn123|turn456/);
+        assert.match(stream, /"answer":"Details.Image ready."/);
+        const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
+        assert.ok(turn?.image);
+        assert.equal(turn.answer, "Details.Image ready.");
+        assert.equal(turn.references?.[0]?.url, "https://example.org/research");
+        assert.equal(turn.citations, undefined);
+        assert.equal(turn.sources, undefined);
+        assert.equal(peer.used(first), 1);
+    },
+);
+scenario(
+    "Given multi-part output with astral characters, When citations overlap or repeat, Then valid links use clean text offsets and unknown locations stay separate",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const url = "https://example.org/source";
+        const link = { type: "url_citation", url, title: "Link", start_index: 1, end_index: 3 };
+        peer.replyBody = {
+            chunks: [],
+            output: [
+                action,
+                responseMessage("Intro" + marker),
+                responseMessage("🌍" + zh.send + "。", [
+                    { ...link, start_index: -1, url: "https://example.org/unknown" },
+                    link,
+                    { ...link, url: url + "?utm_source=x" },
+                    { ...link, url: "https://example.org/second" },
+                    { ...link, url: "javascript:alert(1)" },
+                ]),
+            ],
+        };
+        const result = await (await call(member, "/chats", { id, revision: 0, text: "lookup", mode: "search" })).text();
+        assert.doesNotMatch(result, /javascript:|turn123/);
+        const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
+        assert.ok(turn);
+        assert.equal(turn.answer, "Intro🌍" + zh.send + "。");
+        assert.deepEqual(turn.citations, [
+            { start: 7, end: 9, source: 0 },
+            { start: 7, end: 9, source: 1 },
+        ]);
+        assert.deepEqual(
+            turn.sources?.map((s) => s.url),
+            [url, "https://example.org/second"],
+        );
+        assert.deepEqual(
+            turn.references?.map((s) => s.url),
+            ["https://example.org/unknown", "https://example.org/research"],
+        );
+        const html = renderToStaticMarkup(renderAnswer(turn.answer, turn.sources, turn.citations));
+        assert.ok(html.includes(zh.send + "<a "));
+        assert.match(html, /<a [^>]*>\[1\]<\/a><a [^>]*>\[2\]<\/a>。/);
+        assert.doesNotMatch(html, /unknown|javascript:/);
+    },
+);
+
+scenario(
+    "Given adjacent and truncated references, When a reply spans a table and code, Then only protocol markers outside literal code disappear and copy keeps verified URLs",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const code = "\n\n`" + marker + "`\n\n~~~txt\n" + marker + "\n~~~\n\n```txt\nx```" + marker + "\n```\n";
+        const text =
+            "A" +
+            marker +
+            marker +
+            "B \ue124 \ue200icon\ue201" +
+            code +
+            "\nNext\ue200cite\ue202turn12view1Word\n\n| A | B |\n|---|---|\n| C" +
+            marker +
+            " | D |\n\nEnd.\ue200cite\ue202turn17view0";
+        peer.replyBody = { chunks: [...text], output: [action, responseMessage(text)] };
+        const res = await call(member, "/chats", { id, revision: 0, text: "show", mode: "auto" });
+        assert.match(await res.text(), /"done"/);
+        const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
+        assert.ok(turn);
+        assert.equal(
+            turn.answer,
+            "AB \ue124 \ue200icon\ue201" + code + "\nNextWord\n\n| A | B |\n|---|---|\n| C | D |\n\nEnd.",
+        );
+        const copy = copyAnswer(turn);
+        assert.ok(copy.includes("- https://example.org/research"));
+        assert.ok(copy.includes(code));
+        assert.doesNotMatch(copy, /turn17view0/);
+        assert.match(renderToStaticMarkup(renderAnswer(turn.answer)), /<td>C<\/td>/);
+    },
+);
+scenario(
+    "Given a citation write failure, When recovery races history reload, Then the original normalized result is saved and confirmed once",
+    async (t) => {
+        const { call, admin, create, peer, storage, recover } = setup(t);
+        const user = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const data = { id, revision: 0, mode: "auto", text: "mixed" };
+        const link = {
+            type: "url_citation",
+            url: "https://example.org/actual",
+            title: "Source",
+            start_index: 4,
+            end_index: 4 + marker.length,
+        };
+        peer.replyBody = {
+            chunks: ["Dra", "ft."],
+            output: [action, picture, responseMessage("Done" + marker + ".", [link])],
+        };
+        storage.failCitations();
+        assert.match(await (await call(user, "/chats", data)).text(), /interrupted/);
+        assert.equal((await call(user, "/chats/" + id)).status, 404);
+        assert.equal(peer.delivered.size, 0);
+        storage.restore();
+        peer.ready = true;
+        await Promise.all([recover(), call(user, "/chats"), recover()]);
+        const rows = history.parse(await (await call(user, "/chats/" + id)).json());
+        assert.equal(rows.length, 1);
+        const [turn] = rows;
+        assert.ok(turn?.image);
+        assert.equal(turn.answer, "Done.");
+        assert.deepEqual(turn.citations, [{ source: 0, start: 4, end: 4 }]);
+        assert.match(
+            renderToStaticMarkup(renderAnswer(turn.answer, turn.sources, turn.citations)),
+            /Done<a [^>]*>\[1\]<\/a>\./,
+        );
+        assert.equal(peer.delivered.size, 1);
+        assert.equal(peer.used(first), 1);
+    },
+);
+scenario(
+    "Given only unsupported citation controls, When the model returns no usable content, Then the turn cannot be billed",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const user = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        peer.replyBody = { chunks: [marker], output: [responseMessage(marker)] };
+        const stream = await (await call(user, "/chats", { id, revision: 0, mode: "chat", text: "check" })).text();
+        assert.match(stream, /interrupted/);
+        assert.doesNotMatch(stream, /cite|turn123/);
+        assert.equal(peer.delivered.size, 0);
+        assert.equal((await call(user, "/chats/" + id)).status, 404);
     },
 );

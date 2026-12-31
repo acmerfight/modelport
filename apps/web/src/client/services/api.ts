@@ -112,7 +112,13 @@ export async function receive(
                 }
                 const data = event.parse(JSON.parse(frame.slice(6)));
                 if (data.type === "done") {
-                    return { image: data.image, sources: data.sources };
+                    return {
+                        answer: data.answer,
+                        image: data.image,
+                        sources: data.sources,
+                        references: data.references,
+                        citations: data.citations,
+                    };
                 }
                 if (data.type === "error") {
                     throw new Problem(data.code);

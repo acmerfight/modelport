@@ -139,13 +139,12 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                     signal.throwIfAborted();
                     return send(false);
                 });
-                let answer = "";
                 let checkAt = 0;
                 const close = async (detach = false) => {
                     if (phase !== "committed") {
                         await release(detach);
                     }
-                    await source.return({ sources: [] });
+                    await source.return({ answer: "", sources: [], references: [], citations: [] });
                 };
                 return {
                     async next(): Promise<EventData> {
@@ -167,18 +166,14 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                                 if (item.value.type === "status") {
                                     return item.value;
                                 }
-                                answer += item.value.value;
-                                if (answer.length > 200000) {
-                                    throw new Fault(502, "incomplete");
-                                }
                                 return item.value;
                             }
-                            if (!answer.trim() && !item.value.jpeg) {
+                            if (!item.value.answer.trim() && !item.value.jpeg) {
                                 throw new Fault(502, "interrupted");
                             }
                             // 落库结果不确定时保留原操作，定时任务只拉取已生成的结果。
                             phase = "committing";
-                            if (!(await store.saveResult(a.name, await digest(key), unique, answer, item.value))) {
+                            if (!(await store.saveResult(a.name, await digest(key), unique, item.value))) {
                                 throw new Fault(409, "changed");
                             }
                             phase = "committed";
@@ -188,6 +183,9 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                             );
                             return {
                                 type: "done",
+                                answer: item.value.answer,
+                                citations: item.value.citations.length ? item.value.citations : undefined,
+                                references: item.value.references.length ? item.value.references : undefined,
                                 sources: item.value.sources.length ? item.value.sources : undefined,
                                 image: item.value.jpeg ? unique : undefined,
                             };

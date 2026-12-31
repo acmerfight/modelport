@@ -35,6 +35,16 @@ try {
     assert.equal(db.prepare("SELECT sequence FROM model_selection WHERE owner='m-1'").get()?.["sequence"], 0);
     apply("0012_delivery.sql");
     assert.equal(db.prepare("SELECT count(*) AS n FROM delivery_receipts").get()?.["n"], 0);
+    db.exec(
+        `UPDATE turns SET sources='[{"url":"https://example.org/a","title":"A"}]',answer='answer'||char(57856)||'cite'||char(57858)||'turn1view0'||char(57857);`,
+    );
+    apply("0013_citations.sql");
+    assert.equal(
+        db.prepare("SELECT url FROM turn_sources WHERE attempt='turn'").get()?.["url"],
+        "https://example.org/a",
+    );
+    assert.equal(db.prepare("SELECT count(*) AS n FROM pending_citation_cleanup").get()?.["n"], 1);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM turn_citations").get()?.["n"], 0);
     db.exec("COMMIT");
     assert.equal(
         db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],
@@ -72,7 +82,7 @@ try {
     );
     assert.equal(
         db.prepare("SELECT answer FROM turns JOIN sessions ON owner=name WHERE token='session'").get()?.["answer"],
-        "answer",
+        "answer\ue200cite\ue202turn1view0\ue201",
     );
     assert.throws(() => db.exec("UPDATE members SET access='active' WHERE name='m-4'"), { errcode: 275 });
     assert.throws(() => db.exec("UPDATE members SET access='disabling' WHERE name='m-1'"), { errcode: 275 });

@@ -1,4 +1,5 @@
 // Run only against a disposable member. No response bodies, cookies, passwords or keys in logs.
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -131,27 +132,69 @@ export async function verifyDelivery(
         }
         ensure(hasHigh, "missing_high_effort");
         console.log("Verified Web reasoning catalog excludes persistent and retains high");
+        async function submit(input: typeof chat & { readonly files?: readonly object[] }, request = randomUUID()) {
+            const stream = await call(member, "/chats", input, request);
+            ensure(stream.ok, "chat_failed");
+            const body = await stream.text();
+            const events = body
+                .split("\n")
+                .filter((line) => line.startsWith("data: "))
+                .map((line) => JSON.parse(line.slice(6)));
+            const final = events.at(-1);
+            ensure(final?.type === "done", "incomplete_chat");
+            const preview = events
+                .filter((e) => e.type === "text")
+                .map((e) => e.value)
+                .join("");
+            const history = await (await call(member, "/chats/" + input.id)).json();
+            ensure(history.length === input.revision + 1, "missing_turn");
+            const saved = history.at(-1);
+            for (const key of ["answer", "image", "sources", "references", "citations"]) {
+                ensure(isDeepStrictEqual(saved[key], final[key]), "history_mismatch");
+            }
+            ensure(
+                typeof saved.answer === "string" &&
+                    !/[\ue200-\ue202]|turn\d+(?:search|view)\d+/u.test(preview + saved.answer),
+                "citation_control_leak",
+            );
+            for (const link of [...(saved.sources ?? []), ...(saved.references ?? [])]) {
+                const url = new URL(link.url);
+                ensure(["https:", "http:"].includes(url.protocol) && !url.username && !url.password, "invalid_source");
+            }
+            for (const anchor of saved.citations ?? []) {
+                ensure(
+                    saved.sources?.[anchor.source] &&
+                        0 <= anchor.start &&
+                        anchor.start <= anchor.end &&
+                        anchor.end <= saved.answer.length,
+                    "invalid_anchor",
+                );
+            }
+            return saved;
+        }
+        async function drawing(id: string) {
+            ensure(/^[a-f0-9-]{36}$/.test(id), "missing_image");
+            const image = await call(member, "/images/" + id);
+            const jpeg = Buffer.from(await image.arrayBuffer());
+            ensure(
+                image.ok &&
+                    jpeg.length > 1024 &&
+                    jpeg.readUInt16BE(0) === 0xffd8 &&
+                    jpeg.readUInt16BE(jpeg.length - 2) === 0xffd9,
+                "missing_jpeg",
+            );
+            return jpeg;
+        }
         const request = randomUUID();
-        const stream = await call(member, "/chats", chat, request);
-        ensure(stream.ok && (await stream.text()).includes('"type":"done"'), "drawing_failed");
-        const history = await (await call(member, "/chats/" + id)).json();
-        ensure(history.length === 1 && /^[a-f0-9-]{36}$/.test(history[0].image), "missing_turn");
-        const image = await call(member, "/images/" + history[0].image);
-        const jpeg = Buffer.from(await image.arrayBuffer());
-        ensure(
-            image.ok &&
-                jpeg.length > 1024 &&
-                jpeg.readUInt16BE(0) === 0xffd8 &&
-                jpeg.readUInt16BE(jpeg.length - 2) === 0xffd9,
-            "missing_jpeg",
-        );
-        const bill = async () => {
+        const jpeg = await drawing((await submit(chat, request)).image);
+        const bill = async (requests = 1, images = 1, searches = 0) => {
             const r = await usage(trial.key);
             ensure(r.ok, "usage_failed");
             const summary = await r.json();
             ensure(
-                summary.image_generation.count === 1 &&
-                    summary.tokens.requests === 1 &&
+                summary.image_generation.count === images &&
+                    summary.web_search.count >= searches &&
+                    summary.tokens.requests === requests &&
                     summary.pending === 0 &&
                     summary.reserved_points === 0 &&
                     summary.used_points > 0,
@@ -164,6 +207,47 @@ export async function verifyDelivery(
         await replay.body?.cancel();
         ensure(replay.status === 409 && (await bill()) === points, "unexpected_replay");
         console.log("Verified one saved JPEG, one debit, replay rejected, pending 0, reserved 0");
+        const search = {
+            ...chat,
+            id: randomUUID(),
+            mode: "search",
+            text: "Search the web for NASA's page on Mars. Name its two moons in one sentence with a clickable citation to NASA.",
+        };
+        const lookup = await submit(search);
+        ensure(lookup.answer.trim() && (lookup.sources?.length || lookup.references?.length), "missing_sources");
+        console.log("Verified Web search, clean preview and persisted citations", {
+            anchors: lookup.citations?.length ?? 0,
+            references: lookup.references?.length ?? 0,
+        });
+        const poster = await submit({
+            ...search,
+            revision: 1,
+            mode: "auto",
+            text: "Generate one educational poster image of Mars and its two moons now. Also give a one-sentence caption with the previous source.",
+        });
+        await drawing(poster.image);
+        console.log("Verified Web follow-up poster and clean history");
+        const edit = await submit({
+            ...chat,
+            revision: 1,
+            files: [
+                {
+                    kind: "image",
+                    name: "apple.jpg",
+                    text: "",
+                    images: ["data:image/jpeg;base64," + jpeg.toString("base64")],
+                },
+            ],
+            text: "Edit this image to make the apple green and the background yellow. Generate the edited image now.",
+        });
+        ensure(!(await drawing(edit.image)).equals(jpeg), "unchanged_image");
+        ensure((await bill(4, 3, 1)) > points, "unexpected_total");
+        console.log("Verified distinct Web edit, four settled requests, pending 0, reserved 0");
+        ensure(
+            !(await query("SELECT 1 AS name FROM pending_citation_cleanup LIMIT 1", [])).length,
+            "incomplete_migration",
+        );
+        console.log("Verified historical citation cleanup queue empty");
     } finally {
         try {
             if (existsSync(file)) {
