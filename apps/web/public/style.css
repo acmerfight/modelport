@@ -1170,22 +1170,20 @@ aside nav span {
     scroll-snap-align: start;
 }
 .content {
-    --reading-width: 39em;
+    --reading-width: 46em;
     padding-block: 32px 16px;
-    font-size: 17px;
-    line-height: calc(30 / 17);
+    font-size: 14px;
+    line-height: calc(24 / 14);
 }
 .question {
     margin-left: auto;
     background: var(--rail);
-    padding: 10px 16px;
-    font-size: 16px;
-    line-height: 1.5;
+    padding: 8px 12px;
     width: fit-content;
     max-width: 72%;
     border-radius: 16px;
     white-space: pre-wrap;
-    text-wrap: pretty;
+    text-wrap: balance;
     overflow-wrap: anywhere;
 }
 .exchange + .exchange {
@@ -1194,6 +1192,7 @@ aside nav span {
 .reply {
     margin-top: 24px;
     overflow-wrap: anywhere;
+    line-break: strict;
 }
 .thinking {
     display: flex;
@@ -1213,29 +1212,42 @@ aside nav span {
 .prose > * + * {
     margin-top: 16px;
 }
-.prose :where(p, li, td) {
+.prose > p + :is(p, ul, ol) {
+    margin-top: 8px;
+}
+.prose :where(p, li) {
     text-wrap: pretty;
 }
-.prose > p:last-child {
+.prose > p:is(:first-child, :last-child) {
     text-wrap: balance;
 }
 .answer .prose strong {
-    font-weight: 600;
+    font-weight: 500;
 }
 .prose :is(h1, h2, h3, h4, h5, h6) {
-    font-size: 20px;
+    font-size: inherit;
     font-weight: 600;
-    line-height: 1.4;
-    margin: 24px 0 0;
+    line-height: inherit;
+    margin: 16px 0 0;
     text-wrap: balance;
 }
-.prose h3 {
-    font-size: 18px;
+.prose h2 {
+    font-size: 16px;
+    line-height: 1.5;
+    margin-top: 24px;
 }
-.prose :is(h4, h5, h6) {
-    font-size: inherit;
+.prose h1 {
+    font-size: 20px;
+    line-height: 1.4;
+    margin-top: 32px;
 }
-.prose :is(h1, h2, h3, h4, h5, h6) + * {
+.answer .prose :is(h1, h2, h3, h4, h5, h6, th) strong {
+    font-weight: inherit;
+}
+.prose h2 + :not(h1, h2) {
+    margin-top: 12px;
+}
+.prose :is(h3, h4, h5, h6) + :where(p, ul, ol) {
     margin-top: 8px;
 }
 .prose > :first-child {
@@ -1267,7 +1279,6 @@ aside nav span {
 .tableScroll {
     display: grid;
     grid-template-columns: minmax(min-content, 1fr);
-    margin-top: 8px;
     overflow-x: auto;
 }
 .tableScroll .icon {
@@ -1278,34 +1289,32 @@ aside nav span {
 .tableScroll table {
     grid-area: 1 / 1;
     border-collapse: collapse;
-    font-size: 0.875em;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
-    line-height: 1.55;
+    line-height: calc(22 / 13);
 }
 .tableScroll :is(th, td) {
-    padding: 8px;
+    padding: 6px 10px;
     min-width: 6em;
     max-width: min(22em, 65vw);
     vertical-align: top;
-    border-bottom: 1px solid var(--line);
+    text-wrap: balance;
+    border: 0.5px solid var(--line);
 }
 .tableScroll :is(th, td):first-child {
-    padding-left: 0;
-}
-.tableScroll td:last-child {
-    padding-right: 0;
+    min-width: 7.5em;
 }
 .tableScroll th {
     text-align: left;
     height: var(--control-size);
     vertical-align: middle;
     color: var(--secondary);
+    background: var(--rail);
     font-weight: 600;
-    border-color: var(--border);
 }
 .tableScroll th:last-child {
     padding-right: calc(var(--control-size) + 4px);
-    min-width: max(7em, var(--control-size) + 3em);
+    min-width: calc(var(--control-size) + 3em);
 }
 .copyAction {
     color: var(--secondary);
@@ -1327,7 +1336,8 @@ aside nav span {
 }
 .answer blockquote {
     border-left: 3px solid var(--border);
-    padding-left: 15px;
+    padding: 8px 12px;
+    background: var(--white);
     color: var(--secondary);
 }
 .answer :where(ol, ul) {
@@ -1545,12 +1555,22 @@ aside nav span {
     }
     .content {
         padding-block: 24px 12px;
-        font-size: 16px;
-        line-height: 1.75;
+        font-size: 15px;
+        line-height: calc(26 / 15);
     }
     .question {
-        max-width: 80%;
-        padding: 8px 12px;
+        max-width: 88%;
+    }
+    .tableScroll table {
+        font-size: 14px;
+        line-height: calc(22 / 14);
+    }
+    .tableScroll :is(th, td) {
+        padding-inline: 6px;
+        min-width: 5.5em;
+    }
+    .tableScroll :is(th, td):first-child {
+        min-width: 7.25em;
     }
     .empty .compose {
         padding: clamp(10px, 12dvh - 60px, 42px) 0 clamp(14px, 15dvh - 70px, 55px);
