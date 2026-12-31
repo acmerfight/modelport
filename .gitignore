@@ -37,4 +37,5 @@ dist/
 coverage/
 evidence/
 worker-configuration.d.ts
+*.tsbuildinfo
 apps/codex/target/
