@@ -1,6 +1,10 @@
 name: Build Codex client
 on:
   workflow_call:
+    inputs:
+      release:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -49,6 +53,7 @@ jobs:
         env:
           ASSET: ${{ matrix.asset }}
           TARGET: ${{ matrix.target }}
+          PROFILE: ${{ inputs.release && 'release' || 'dev' }}
         run: |
           set -euo pipefail
           rustup toolchain install 1.93.1 --profile minimal --component rustfmt,clippy
@@ -56,12 +61,14 @@ jobs:
           cargo +1.93.1 fmt --check
           cargo +1.93.1 clippy --all-targets --locked -- -D warnings
           cargo +1.93.1 test --locked
-          cargo +1.93.1 build --locked --release
+          cargo +1.93.1 build --locked --profile "$PROFILE"
           ext=""
           if [[ "$RUNNER_OS" == Windows ]]; then ext=".exe"; fi
-          cp "target/release/modelport$ext" "$ASSET"
-          "./$ASSET" --version
+          binary="target/${PROFILE/dev/debug}/modelport$ext"
+          "$binary" --version
+          if [[ "$PROFILE" == release ]]; then cp "$binary" "$ASSET"; fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.release && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
         with:
           name: ${{ matrix.asset }}
           path: apps/codex/${{ matrix.asset }}

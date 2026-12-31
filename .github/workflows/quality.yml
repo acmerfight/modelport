@@ -24,9 +24,11 @@ concurrency:
 
 jobs:
   security:
+    if: &run-quality github.event_name != 'workflow_dispatch' || (inputs.target != 'verify-tools' && inputs.target != 'verify-delivery')
     uses: ./.github/workflows/security.yml
 
   checks:
+    if: *run-quality
     permissions:
       contents: read
       deployments: read
@@ -132,6 +134,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       client: ${{ steps.scope.outputs.client }}
+      release: ${{ steps.scope.outputs.client_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,11 +149,13 @@ jobs:
     needs: client-scope
     if: needs.client-scope.outputs.client == 'true'
     uses: ./.github/workflows/client-build.yml
+    with:
+      release: ${{ needs.client-scope.outputs.release != 'false' }}
 
   # The main ruleset requires this exact name. Only an out-of-scope client may skip.
   gateway:
     needs: [security, checks, client-scope, client]
-    if: always()
+    if: always() && (github.event_name != 'workflow_dispatch' || (inputs.target != 'verify-tools' && inputs.target != 'verify-delivery'))
     permissions: {}
     runs-on: ubuntu-slim
     timeout-minutes: 1
@@ -306,12 +311,34 @@ jobs:
           WEB_HOST: ${{ vars.WEB_HOST }}
         run: bash deploy/web/verify.sh
 
-  verify-tools:
-    needs: gateway
+  verify-revision:
     if: >-
-      !cancelled() && needs.gateway.result == 'success' &&
-      github.event_name == 'workflow_dispatch' && inputs.target == 'verify-tools' &&
-      github.ref == 'refs/heads/main' && github.ref_protected
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.target == 'verify-tools' || inputs.target == 'verify-delivery')
+    permissions:
+      actions: read
+      contents: read
+      deployments: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Require a checked main revision and current production deployments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+        run: bash tools/ci/ci-verify.sh "$TARGET"
+
+  verify-tools:
+    needs: verify-revision
+    if: inputs.target == 'verify-tools' && github.ref == 'refs/heads/main' && github.ref_protected
     permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -330,11 +357,8 @@ jobs:
             --command '/usr/local/bin/node /app/apps/gateway/src/cli/verify-tools.ts --production'
 
   verify-delivery:
-    needs: gateway
-    if: >-
-      !cancelled() && needs.gateway.result == 'success' &&
-      github.event_name == 'workflow_dispatch' && inputs.target == 'verify-delivery' &&
-      github.ref == 'refs/heads/main' && github.ref_protected
+    needs: verify-revision
+    if: inputs.target == 'verify-delivery' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment:

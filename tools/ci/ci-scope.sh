@@ -4,6 +4,7 @@ set -euo pipefail
 base=${1:-}
 target=${2:-check}
 gateway=false web=false styles=false relay=false client=false image=false bundle=false d1=false fly=false worker=false
+client_release=false
 
 report() {
     if $styles && ! $web; then
@@ -19,10 +20,11 @@ report() {
     else
         echo apps=none
     fi
-    if $fly; then image=true; fi
+    # A production rollout builds and validates its own image once with flyctl.
+    if $fly && [[ ${PROTECTED_PUSH:-false} != true && $target != gateway ]]; then image=true; fi
     if $worker; then bundle=true; fi
     case "${GITHUB_EVENT_NAME:-}" in
-        pull_request|merge_group) echo "client=$client" ;;
+        pull_request|merge_group) echo "client=$client"; echo "client_release=$client_release" ;;
         *) echo "client=false" ;;
     esac
     echo "relay=$relay"
@@ -37,10 +39,8 @@ report() {
 if [[ -z "$base" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     case "$target" in
         gateway) gateway=true; fly=true ;;
-        verify-tools) gateway=true ;;
-        verify-delivery) web=true; gateway=true ;;
         web) web=true; d1=true; worker=true ;;
-        check|client) gateway=true; web=true; relay=true; client=true; image=true; bundle=true; d1=true ;;
+        check|client) gateway=true; web=true; relay=true; client=true; client_release=true; image=true; bundle=true; d1=true ;;
         *) exit 1 ;;
     esac
     report
@@ -65,7 +65,9 @@ select_checks() {
     git diff --no-renames --name-only -z "$from" HEAD -- > "$changes"
     while IFS= read -r -d '' path; do
         case "$path" in
-            apps/codex/*|.github/workflows/client.yml|.github/workflows/client-build.yml) client=true; continue ;;
+            apps/codex/src/*) client=true; continue ;;
+            apps/codex/*|.github/workflows/client.yml|.github/workflows/client-build.yml)
+                client=true; client_release=true; continue ;;
         esac
         if [[ $target == client ]]; then continue; fi
         case "$path" in

@@ -8,6 +8,8 @@ permissions:
 jobs:
   build:
     uses: ./.github/workflows/client-build.yml
+    with:
+      release: true
 
   publish:
     needs: build
