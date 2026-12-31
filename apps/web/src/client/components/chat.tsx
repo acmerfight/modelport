@@ -262,6 +262,11 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                             </button>
                         </div>
                     )}
+                    {data.stopped && (
+                        <div role="status" className="stopNotice">
+                            {zh.stopped}
+                        </div>
+                    )}
                     <Warning message={data.warning} />
                     <Composer
                         state={data}

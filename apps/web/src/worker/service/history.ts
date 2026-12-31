@@ -4,7 +4,7 @@ import type { Actor, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
 
 import { parse, role } from "./access.ts";
-export function history(store: Store) {
+export function history(store: Store, stopDrawing: (actor: Actor, attempt: string) => void) {
     return {
         threads(a: Actor) {
             role(a, false);
@@ -56,7 +56,11 @@ export function history(store: Store) {
         async cancel(a: Actor, body: unknown) {
             role(a, false);
             const { id, revision, request_id } = parse(cancellation, body);
-            if ((await store.cancel(a, id, revision, request_id)) === "committed") {
+            const result = await store.cancel(a, id, revision, request_id);
+            if (typeof result === "object") {
+                stopDrawing(a, result.attempt);
+            }
+            if (result === "committed") {
                 throw new Fault(409, "changed");
             }
         },

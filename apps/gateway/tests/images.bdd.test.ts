@@ -5,6 +5,7 @@ import type { Report } from "../src/http/types.ts";
 import { newToken, startGateway } from "../src/main.ts";
 import { openMonthly } from "../src/service/monthly.ts";
 import { replies } from "../tools/support/responses.ts";
+import { accessPeer } from "./support/access.ts";
 import type { TestContext } from "./support/scenario.ts";
 import { lastText, scenario } from "./support/scenario.ts";
 
@@ -17,18 +18,19 @@ const usage = {
     output_tokens: 130,
     total_tokens: 2536,
 };
-async function server(t: TestContext) {
+async function server(t: TestContext, options: { webOrigin?: string; managementKey?: string } = {}) {
     const db = await openMonthly(":memory:");
     const a = db.issue("Amber", "Amber@example.test"),
         b = db.issue("Blue", "Blue@example.test");
     const rows: Report[] = [];
     let calls = 0;
     const gw = await startGateway({
+        ...options,
         token: newToken(),
         monthly: db,
         models: [{ id: model, lite: true, effort: "low", input: ["text", "image"] }],
         report: (r) => rows.push(r),
-        async *send(q) {
+        async *send(q, signal) {
             calls++;
             if (
                 q.headers["x-openai-internal-codex-responses-lite"] ||
@@ -66,6 +68,14 @@ async function server(t: TestContext) {
                 throw failure("invalid_value", 400);
             }
             yield { type: "response.image_generation_call.partial_image", partial_image_b64: "YQ==" };
+            if (lastText(q.body) === "drawing") {
+                if (!signal.aborted) {
+                    await new Promise<void>((resolve) =>
+                        signal.addEventListener("abort", () => resolve(), { once: true }),
+                    );
+                }
+                signal.throwIfAborted();
+            }
             yield { type: "response.output_item.done", item: img };
             const status = lastText(q.body) === "truncated" ? "incomplete" : "completed";
             yield { type: `response.${status}`, response: { status, output: [img], usage, tool_usage } };
@@ -85,7 +95,7 @@ async function server(t: TestContext) {
             body: data instanceof FormData ? data : JSON.stringify(data),
         });
     }
-    return { db, a, b, call, rows, calls: () => calls };
+    return { db, gw, a, b, call, rows, calls: () => calls };
 }
 scenario(
     "Given two subscribers, When they reuse the same image request key, Then each pays once and rejected images are free",
@@ -188,5 +198,65 @@ scenario(
         assert.equal(result.status, 400);
         assert.equal(replies.failure.parse(await result.json()).error.code, "unsupported_tool_scope");
         assert.equal(db.info(a.id).used_points, 0);
+    },
+);
+scenario(
+    "Given a Web drawing, When storage rejects the receipt or a request repeats, Then only the saved drawing is charged once",
+    async (t) => {
+        const { options, state } = await accessPeer(t);
+        const { db, gw, a } = await server(t, options);
+        const web = "sk-web-" + "6".repeat(64);
+        db.manage({ action: "link", email: "amber@example.test", web, api: true });
+        const draw = (attempt: string) =>
+            fetch(gw.url + "/responses", {
+                method: "POST",
+                headers: {
+                    authorization: "Bearer " + web,
+                    "content-type": "application/json",
+                    "idempotency-key": attempt,
+                    "x-modelport-image-attempt": attempt,
+                },
+                body: JSON.stringify({
+                    model,
+                    input: "demo",
+                    tools: [{ type: "image_generation" }],
+                    tool_choice: "required",
+                }),
+            });
+        const blocked = crypto.randomUUID();
+        state.save = false;
+        assert.equal((await draw(blocked)).ok, false);
+        assert.equal(db.info(a.id).used_points, 0);
+        state.save = true;
+        const id = crypto.randomUUID();
+        assert.equal((await draw(id)).status, 200);
+        assert.equal((await draw(id)).status, 409);
+        assert.equal(db.info(a.id).used_points, 4.5984);
+        assert.equal(state.images.get(id), img.result);
+        const drawing = crypto.randomUUID();
+        const headers = { authorization: "Bearer " + web, "x-modelport-image-attempt": drawing };
+        const stream = await fetch(gw.url + "/responses", {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/json", "idempotency-key": drawing },
+            body: JSON.stringify({
+                model,
+                input: "drawing",
+                stream: true,
+                tools: [{ type: "image_generation" }],
+                tool_choice: "required",
+            }),
+        });
+        assert.equal(stream.status, 200);
+        const cancel = gw.url + "/internal/drawing";
+        assert.equal(
+            (await fetch(cancel, { method: "DELETE", headers: { ...headers, authorization: "Bearer " + a.key } }))
+                .status,
+            403,
+        );
+        assert.equal((await fetch(cancel, { method: "DELETE", headers })).status, 204);
+        await stream.text();
+        assert.equal(db.info(a.id).reserved_points, 0);
+        assert.equal(db.info(a.id).pending_review, 0);
+        assert.equal(db.info(a.id).used_points, 4.5984);
     },
 );

@@ -18,6 +18,7 @@ export type Delivery = {
     readonly provider: Parameters<typeof classifyResult>[0]["provider"];
     readonly sequence: number;
     readonly calls: number;
+    readonly drawing?: boolean;
 };
 type Context = {
     readonly res: http.ServerResponse;
@@ -27,13 +28,14 @@ type Context = {
     readonly clock: ReturnType<typeof idleClock>;
     readonly progress: ReturnType<typeof idleClock>;
     readonly delivery: Draft<Delivery>;
+    readonly saveImage: ((output: readonly unknown[]) => Promise<boolean>) | undefined;
     readonly write: (data: string) => Promise<void>;
     readonly finish: (data: string) => void;
 };
 export async function deliver(
     events: AsyncIterable<ProviderEvent>,
     prepared: Awaited<ReturnType<typeof prepare>>,
-    { res, record, histories, stateOwner, clock, progress, delivery, write, finish }: Context,
+    { res, record, histories, stateOwner, clock, progress, delivery, saveImage, write, finish }: Context,
 ) {
     const { signal } = progress;
     const { started } = record;
@@ -75,6 +77,14 @@ export async function deliver(
         if (e.type === "response.output_text.delta" && e.delta) {
             record.firstTextMs ??= Date.now() - started;
         }
+        if (
+            saveImage &&
+            (e.type === "response.image_generation_call.generating" ||
+                e.type === "response.image_generation_call.partial_image" ||
+                e.item?.type === "image_generation_call")
+        ) {
+            delivery.drawing = true;
+        }
         if (e.type === "response.output_item.done" && e.item) {
             finishedItems.push(e.item);
         }
@@ -98,6 +108,15 @@ export async function deliver(
             // A completed image can precede a truncated text response.
             // Intermediate snapshots are not settled costs, even when all counts are present.
             record.usage = meterTools(r, readUsage(r.usage ?? e.usage));
+            if (saveImage && generated(r.output).length) {
+                delivery.drawing = true;
+                const output = r.output.filter((item) =>
+                    ["image_generation_call", "message", "web_search_call"].includes(item.type),
+                );
+                if (!(await saveImage(output))) {
+                    throw failure("image_not_saved", 502);
+                }
+            }
             if (record.usage?.images && !res.headersSent) {
                 res.setHeader("x-local-generated-images", String(record.usage.images));
                 if (record.usage.imageTokens) {

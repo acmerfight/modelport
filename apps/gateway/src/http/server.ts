@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
-import { managementPath } from "@modelport/contracts";
+import { cancelDrawingPath, imageAttemptHeader, managementPath } from "@modelport/contracts";
 import { GatewayError } from "../contracts/error.ts";
 import { portOf } from "../contracts/network.ts";
 import { type Draft, isRecord } from "../contracts/wire.ts";
@@ -45,6 +45,7 @@ export async function serveGateway({
     monitor,
     monthly,
     checkAccess,
+    saveImage,
     managementKey,
 }: ServerOptions) {
     if (!token || token.length < 32) {
@@ -56,6 +57,8 @@ export async function serveGateway({
     const mcp = remoteMcp(models, toolClient);
     const histories = responseState();
     const streams = streamWindows();
+    const stopped = Symbol("stopped");
+    const drawings = new Map<string, AbortController>();
     const exhausted = new Map<number, number>();
     function markExhausted(res: http.ServerResponse, until: number | undefined) {
         if (until !== undefined && Number.isFinite(until)) {
@@ -124,9 +127,12 @@ export async function serveGateway({
         let principal: ReturnType<typeof identify> | undefined;
         const local = !req.headers.origin && req.headers.host === "127.0.0.1:" + portOf(server);
         const abort = new AbortController();
+        const delivery: Draft<Delivery> = { sequence: 0, calls: 0, provider: undefined };
         let window: ReturnType<typeof streams.open> | undefined;
+        const disconnected = new AbortController();
         res.once("close", () => {
-            if (!window) {
+            disconnected.abort();
+            if (!window && !delivery.drawing) {
                 abort.abort();
             }
         });
@@ -221,6 +227,37 @@ export async function serveGateway({
             }
             return;
         }
+        const attempt = req.headers[imageAttemptHeader];
+        const cancellation = route === cancelDrawingPath && req.method === "DELETE";
+        const drawingId = stateOwner + "/" + attempt;
+
+        if (
+            attempt !== undefined &&
+            ((!cancellation && route !== "/v1/responses") ||
+                !member ||
+                !header?.startsWith("Bearer sk-web-") ||
+                !saveImage ||
+                typeof attempt !== "string" ||
+                !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(attempt) ||
+                (!cancellation && !req.headers["idempotency-key"]))
+        ) {
+            return reject(403, "access_denied");
+        }
+        if (cancellation && attempt) {
+            drawings.get(drawingId)?.abort(stopped);
+            res.writeHead(204).end();
+            return;
+        }
+        const persist =
+            attempt && saveImage && member
+                ? async (output: readonly unknown[]) => {
+                      const digest = monthly.webBinding(identity);
+                      if (!digest || identify(header)?.identity !== identity) {
+                          return false;
+                      }
+                      return saveImage(identity, digest, attempt, output, signal);
+                  }
+                : undefined;
         const streamRoute = /^\/v1\/streams\/([a-f0-9]{40})$/.exec(route);
         if (streamRoute) {
             return streams.handle(req, res, streamRoute[1] ?? "", stateOwner, reject);
@@ -255,7 +292,13 @@ export async function serveGateway({
         if (req.method === "GET") {
             return getCatalog(res, reject, route, detail, identity, policy, active, authRetryAt);
         }
-        const finish = (data?: string) => (window ? window.end(data) : res.end(data));
+        const finish = (data?: string) => {
+            if (window) {
+                window.end(data);
+            } else if (!res.destroyed) {
+                res.end(data);
+            }
+        };
         const started = Date.now();
         const record: Draft<Progress> = {
             id,
@@ -323,7 +366,6 @@ export async function serveGateway({
             progress: ReturnType<typeof idleClock> | undefined,
             ledgerOpen = false;
         const fieldContext = { chat, legacy: false, prefixed: false };
-        const delivery: Draft<Delivery> = { sequence: 0, calls: 0, provider: undefined };
         let signal = abort.signal;
         let outcome = "failed",
             toolResults = 0;
@@ -482,6 +524,12 @@ export async function serveGateway({
                 typeof tool_choice === "object"
                     ? tool_choice?.type === "image_generation"
                     : tool_choice === "required" && tools?.length === 1 && tools[0]?.type === "image_generation";
+            if (persist) {
+                drawings.set(drawingId, abort);
+            }
+            if (persist && drawing) {
+                delivery.drawing = true;
+            }
             clock = idleClock(idleMs ?? (drawing ? progressMs : undefined), abort.signal);
             progress = idleClock(progressMs, clock.signal, "upstream_no_progress");
             signal = progress.signal;
@@ -514,6 +562,9 @@ export async function serveGateway({
                 res.setHeader("x-accel-buffering", "no");
             }
             const write = async (data: string) => {
+                if (delivery.drawing && res.destroyed) {
+                    return;
+                }
                 if (!res.headersSent && !res.destroyed && req.headers["x-local-recovery"] === "v1") {
                     window = streams.open(stateOwner, res, abort, record, signal);
                 }
@@ -521,7 +572,14 @@ export async function serveGateway({
                     return window.write(data);
                 }
                 if (!res.write(data)) {
-                    await once(res, "drain", { signal });
+                    const drain = AbortSignal.any([signal, disconnected.signal]);
+                    try {
+                        await once(res, "drain", { signal: drain });
+                    } catch (error) {
+                        if (!delivery.drawing || !disconnected.signal.aborted) {
+                            throw error;
+                        }
+                    }
                 }
             };
             outcome = await deliver(events, prepared, {
@@ -532,6 +590,7 @@ export async function serveGateway({
                 clock,
                 progress,
                 delivery,
+                saveImage: persist,
                 write,
                 finish,
             });
@@ -649,15 +708,19 @@ export async function serveGateway({
                 record.httpStatus = res.statusCode;
             }
             inFlight.delete(record.id);
+            if (persist && drawings.get(drawingId) === abort) {
+                drawings.delete(drawingId);
+            }
+            const unbilled = free || abort.signal.reason === stopped;
             if (ledgerOpen && monthly) {
                 try {
-                    record.points = monthly.settle(id, record.usage, free);
+                    record.points = monthly.settle(id, record.usage, unbilled);
                     if (record.points == null) {
                         record.billingPending = true;
                     }
                 } catch {
                     record.billingPending = true;
-                    monthly.retrySettlement?.(id, record.usage, free, monitor?.settlement);
+                    monthly.retrySettlement?.(id, record.usage, unbilled, monitor?.settlement);
                 }
             }
             const row = {
