@@ -50,7 +50,8 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         const reveal = ({ target }: Event) => {
             if (target instanceof HTMLDetailsElement && target.open) {
                 pinnedTop.current = null;
-                target.scrollIntoView({ block: target.offsetHeight > box.clientHeight ? "start" : "nearest" });
+                const group = target.closest(".answerActions") ?? target;
+                group.scrollIntoView({ block: group.clientHeight > box.clientHeight ? "start" : "nearest" });
                 position();
             }
         };

@@ -11,7 +11,7 @@ import {
     Image as Photo,
     X,
 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { Attachment, Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ImageChoice } from "../view-models/draft.ts";
@@ -168,14 +168,16 @@ function GeneratedImage({
     );
 }
 function Sources({
+    group,
     sources,
     reference = false,
 }: {
+    readonly group: string;
     readonly sources: readonly Source[];
     readonly reference?: boolean;
 }) {
     return (
-        <details className="sources">
+        <details className="sources" name={group}>
             <summary>
                 <BookOpen />
                 {reference ? zh.referenceCount(sources.length) : zh.sourceCount(sources.length)}
@@ -211,6 +213,7 @@ export const Messages = memo(function Messages({
     readonly streaming?: boolean;
     readonly activity?: string;
 }) {
+    const sourceGroup = useId();
     const waiting = streaming && !turn.answer;
     return (
         <article className="exchange">
@@ -251,8 +254,10 @@ export const Messages = memo(function Messages({
                         <div className="answerActions">
                             {turn.answer && <CopyAction label={zh.copy} read={() => copyAnswer(turn)} compact />}
                             {turn.model && <small title={turn.model}>{modelLabel(turn.model)}</small>}
-                            {turn.sources?.length ? <Sources sources={turn.sources} /> : null}
-                            {turn.references?.length ? <Sources sources={turn.references} reference /> : null}
+                            {turn.sources?.length ? <Sources group={sourceGroup} sources={turn.sources} /> : null}
+                            {turn.references?.length ? (
+                                <Sources group={sourceGroup} sources={turn.references} reference />
+                            ) : null}
                         </div>
                     )}
                 </div>
