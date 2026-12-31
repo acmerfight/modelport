@@ -1533,6 +1533,12 @@ aside nav span {
         display: flex;
     }
 }
+@media (width < 768px), (pointer: coarse) and (max-height: 560px) {
+    .latest {
+        position: static;
+        margin: 0 auto 8px;
+    }
+}
 @media (width < 768px) {
     .chat {
         --gutter: 16px;
