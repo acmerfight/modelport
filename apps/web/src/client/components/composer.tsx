@@ -1,4 +1,4 @@
-import { ArrowUp, LoaderCircle, Paperclip, Pencil, Square, X } from "lucide-react";
+import { ArrowUp, Clock3, LoaderCircle, Paperclip, Pencil, Square, X } from "lucide-react";
 
 import { type RefObject, useRef } from "react";
 import { accepted } from "../../shared/contracts/accepted.ts";
@@ -42,6 +42,8 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
         suggestions,
         editing,
         revisingHint,
+        queued,
+        queueable,
     } = state;
     const { write, chooseIntent, chooseTool } = actions;
     const intentHint = needsPhoto && text.trim() ? zh.addPhoto : (intent?.prompt ?? "");
@@ -69,6 +71,22 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                     >
                         <Pencil />
                         <span>{revisingHint}</span>
+                        <X />
+                    </button>
+                )}
+                {queued && (
+                    <button
+                        className="intent"
+                        type="button"
+                        aria-label={zh.queued + " · " + zh.unqueue}
+                        title={zh.unqueue}
+                        onClick={() => {
+                            actions.unqueue();
+                            field.current?.focus();
+                        }}
+                    >
+                        <Clock3 />
+                        <span>{zh.queued}</span>
                         <X />
                     </button>
                 )}
@@ -129,6 +147,12 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         if (e.clipboardData.files.length) {
                             e.preventDefault();
                             void add(Array.from(e.clipboardData.files));
+                            return;
+                        }
+                        const { value, selectionStart, selectionEnd } = e.currentTarget;
+                        const kept = value.length - (selectionEnd - selectionStart);
+                        if (actions.paste(e.clipboardData.getData("text/plain"), kept)) {
+                            e.preventDefault();
                         }
                     }}
                     onKeyDown={(e) => {
@@ -184,10 +208,15 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         }}
                     />
                     <ModelPicker state={models} locked={locked} />
+                    {queueable && (
+                        <button type="submit" className="send" aria-label={zh.queue} title={zh.queue}>
+                            <ArrowUp />
+                        </button>
+                    )}
                     {pending ? (
                         <button
                             type="button"
-                            className="send"
+                            className={queueable ? "send halt" : "send"}
                             aria-label={zh.stop}
                             title={zh.stop}
                             onClick={() => {

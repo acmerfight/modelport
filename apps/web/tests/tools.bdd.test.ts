@@ -296,6 +296,30 @@ scenario(
 );
 
 scenario(
+    "Given an answer with a comparison table, When its heading row is still arriving, Then the preview waits for a row instead of showing table markup",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const text = "Compare the two.\n\n| City | Seats |\n| --- | --- |\n| Dublin | 900 |\n| York | 780 |";
+        peer.replyBody = { chunks: [...text], output: [responseMessage(text)] };
+        const response = await call(member, "/chats", { id: crypto.randomUUID(), revision: 0, text: "compare" });
+        let received = "";
+        for (const frame of (await response.text()).trim().split("\n\n")) {
+            const data = event.parse(JSON.parse(frame.slice(6)));
+            if (data.type === "text") {
+                received += data.value;
+                const preview = renderToStaticMarkup(createElement(StreamingAnswer, { text: received }));
+                assert.ok(!preview.includes("|") && !preview.includes("---"), received);
+            }
+        }
+        assert.match(
+            renderToStaticMarkup(createElement(StreamingAnswer, { text: received })),
+            /<td>York<\/td><td>780<\/td>/,
+        );
+    },
+);
+
+scenario(
     "Given a search and drawing with internal references, When markers stream one character at a time, Then only the final answer and verified references survive",
     async (t) => {
         const { call, admin, create, peer } = setup(t);

@@ -4,6 +4,7 @@ import { threads } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import { notice, read } from "../services/api.ts";
 
+import { chatAddress } from "./route.ts";
 import { type Query, snapshot } from "./state.ts";
 
 type Listing = { readonly at: number; readonly items: z.infer<typeof threads> };
@@ -55,7 +56,10 @@ export function threadView(
     return {
         search,
         unread,
-        groups: [...Map.groupBy(entries, (item) => item.label)].map(([label, items]) => ({ label, items })),
+        groups: [...Map.groupBy(entries, (item) => item.label)].map(([label, items]) => ({
+            label,
+            items: items.map((item) => ({ ...item, address: chatAddress(item.id) })),
+        })),
         listStatus:
             result.kind === "failed"
                 ? result.message

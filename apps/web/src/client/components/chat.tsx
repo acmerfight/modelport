@@ -11,7 +11,7 @@ import { Composer } from "./composer.tsx";
 import { CopyAction } from "./copy.ts";
 import { ActionMenu } from "./menu.tsx";
 import { Messages } from "./messages.tsx";
-import { warnBeforeLeaving } from "./navigation.ts";
+import { newChatKeys, warnBeforeLeaving } from "./navigation.ts";
 import { ThreadList } from "./thread-list.tsx";
 import { DiagramScope } from "./utils/diagram-renderer.tsx";
 import { Matches } from "./utils/matches.tsx";
@@ -83,7 +83,12 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
     const field = useRef<HTMLTextAreaElement>(null);
     const { confirm, dialog } = useConfirmation();
     const drawer = menu && narrow;
-    const { away, match, fresh, locate, log, content, position, latest, begin, seekTo } = useTranscript(rows, pending);
+    const { away, match, fresh, locate, log, content, position, latest, begin, seekTo } = useTranscript(
+        id,
+        rows,
+        pending,
+        actions,
+    );
     const panelButton = useRef<HTMLButtonElement>(null),
         closeButton = useRef<HTMLButtonElement>(null);
     useEffect(() => {
@@ -92,12 +97,29 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
         }
         return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
     }, [unsaved]);
+    const { finished } = data;
+    const [missed, miss] = useState(false);
+    // 页面在后台时完成的回答，在标签页标题上留个记号，看到页面就清除。
     useEffect(() => {
-        document.title = title ? title + " · ModelPort" : zh.brand;
+        if (finished && document.hidden) {
+            miss(true);
+        }
+    }, [finished]);
+    useEffect(() => {
+        const notice = () => {
+            if (!document.hidden) {
+                miss(false);
+            }
+        };
+        document.addEventListener("visibilitychange", notice);
+        return () => document.removeEventListener("visibilitychange", notice);
+    }, []);
+    useEffect(() => {
+        document.title = (missed ? "● " : "") + (title ? title + " · ModelPort" : zh.brand);
         return () => {
             document.title = zh.brand;
         };
-    }, [title]);
+    }, [title, missed]);
     useEffect(() => {
         const restore = () => {
             toggle(false);
@@ -224,6 +246,8 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
         if (ready) {
             begin(data.editing ? rows.length - 1 : rows.length);
             await actions.ask();
+        } else {
+            actions.queue();
         }
     }
     async function regenerate() {
@@ -264,8 +288,9 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
         }
     }
     const split = (narrow ? menu : data.collapsed) ? "chat expanded" : "chat";
+    const turns = pending ? [...rows, pending] : rows;
     return (
-        <div className={empty ? split + " empty" : split}>
+        <div className={[split, empty && "empty", busy && "opening"].filter(Boolean).join(" ")}>
             {drawer && (
                 <button
                     type="button"
@@ -293,7 +318,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                     type="button"
                     className="new"
                     aria-keyshortcuts="Control+Shift+O Meta+Shift+O"
-                    title={zh.newChat + " · Ctrl / ⌘ Shift O"}
+                    title={zh.newChat + " · " + newChatKeys}
                     onClick={() => navigate()}
                 >
                     <SquarePen />
@@ -309,7 +334,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                         find(value);
                         locate(undefined);
                     }}
-                    id={id}
+                    id={data.opening ?? id}
                     navigate={navigate}
                 />
                 <Balance balance={balance} member />
@@ -365,14 +390,17 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                 </header>
                 <div className="scroll" ref={log} onScroll={position}>
                     {!empty && (
-                        <div className={match ? "content found" : "content"} role="log" ref={content}>
+                        <div className={match ? "content found" : "content"} ref={content}>
                             <DiagramScope key={id}>
-                                {rows.map((turn, index) => (
+                                {turns.map((turn, index) => (
                                     <Messages
                                         image={actions.image}
                                         key={id + "-" + turn.seq}
                                         turn={turn}
-                                        showModel={data.showReplyModels}
+                                        streaming={turn === pending}
+                                        activity={turn === pending ? activity : undefined}
+                                        since={turn === pending ? data.since : undefined}
+                                        showModel={turn !== pending && data.showReplyModels}
                                         onUse={turn.image && !locked ? add : undefined}
                                         canEdit={Boolean(turn.image && tools.image)}
                                         fresh={turn.seq === fresh}
@@ -382,15 +410,6 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                                         }
                                     />
                                 ))}
-                                {pending && (
-                                    <Messages
-                                        image={actions.image}
-                                        activity={activity}
-                                        turn={pending}
-                                        fresh={pending.seq === fresh}
-                                        streaming
-                                    />
-                                )}
                             </DiagramScope>
                         </div>
                     )}
@@ -410,6 +429,9 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                         </button>
                     </div>
                 )}
+                <p className="spoken" role="status">
+                    {data.announcement}
+                </p>
                 <section className="compose" aria-label={zh.newChat}>
                     {!empty && away && (
                         <button
@@ -424,7 +446,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                     )}
                     {empty && (
                         <div className="greeting">
-                            <h1>{busy ? zh.wait : zh.helloTitle}</h1>
+                            <h1 className={busy ? "late" : undefined}>{busy ? zh.wait : zh.helloTitle}</h1>
                         </div>
                     )}
                     {balance.inactive && (

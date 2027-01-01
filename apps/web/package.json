@@ -15,7 +15,7 @@
         "typecheck": "node --run types:worker && tsc --build --force",
         "check:static": "npm run typecheck && npm run lint",
         "ci:check": "node ../../tools/quality/ci-check.ts build verify:upgrade && bash ../../deploy/web/release.sh --dry-run",
-        "build": "vite build && node scripts/assets.ts",
+        "build": "vite build --assetsInlineLimit 0 && node scripts/assets.ts",
         "verify:upgrade": "node scripts/verify-upgrade.ts",
         "db:local": "wrangler d1 migrations apply DB --local",
         "dev": "npm run build && npm run db:local && X_LOCAL_EXPLORER=false X_LOCAL_OBSERVABILITY=false wrangler dev --ip 127.0.0.1 --port 8787 --local --no-show-interactive-dev-session",

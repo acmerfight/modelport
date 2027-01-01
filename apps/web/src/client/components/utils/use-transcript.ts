@@ -2,16 +2,40 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Turn } from "../../../shared/contracts/api.ts";
 import type { ReadingMatch } from "./matches.tsx";
 
-export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) {
+type ReadingPlace = { readonly seq: number; readonly offset: number };
+type Places = {
+    readonly place: (id: string) => ReadingPlace | undefined;
+    readonly keepPlace: (id: string, place: ReadingPlace | undefined) => void;
+};
+// 提问停在顶部时留出的空白。
+const gap = 16;
+// 正在阅读的一轮，以及它的开头已滚出屏幕多少。
+function placeIn(box: HTMLElement): ReadingPlace | undefined {
+    const line = box.getBoundingClientRect().top + gap;
+    const turns = [...box.querySelectorAll(".exchange")];
+    const seq = turns.findLastIndex((turn) => turn.getBoundingClientRect().top <= line + 1);
+    const turn = turns[seq];
+    return turn ? { seq, offset: Math.round(line - turn.getBoundingClientRect().top) } : undefined;
+}
+
+export function useTranscript(
+    id: string,
+    rows: readonly Turn[],
+    pending: Turn | undefined,
+    { place, keepPlace }: Places,
+) {
     const [away, setAway] = useState(false);
     const [match, locate] = useState<ReadingMatch>();
-    const [fresh, setFresh] = useState<number>();
+    const [sent, setSent] = useState<{ readonly id: string; readonly seq: number }>();
     const log = useRef<HTMLDivElement>(null);
     const content = useRef<HTMLDivElement>(null);
     // 滚动原点在末尾。读者上翻时，记住从正文开头算起的位置。
     const anchor = useRef<{ readonly end: number; readonly top: number | "latest" } | null>({ end: 0, top: "latest" });
-    const held = useRef(false);
+    // 刚发送的提问或上次读到的位置。读者自己滚动前，一直按它对齐。
+    const held = useRef<ReadingPlace | undefined>(undefined);
+    const shown = useRef<{ readonly id: string; readonly asked: number | undefined } | undefined>(undefined);
     const streaming = Boolean(pending);
+    const asked = pending?.seq;
     const empty = !rows.length && !streaming;
     const position = useCallback(() => {
         const box = log.current;
@@ -22,27 +46,30 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
             }
             const nearEnd = box.scrollTop >= -48;
             const top = end + box.scrollTop;
-            // 新问题固定在顶部。只有读者自己滚到末尾才开始跟随，不把补偿滚动当成跟随。
+            setAway(!nearEnd);
+            // 只有读者自己滚到末尾才开始跟随，不把补偿滚动当成跟随。
             if (held.current && anchor.current && anchor.current.top !== "latest") {
                 if (Math.abs(top - anchor.current.top) < 2) {
-                    setAway(!nearEnd);
+                    keepPlace(id, nearEnd ? undefined : placeIn(box));
                     return;
                 }
-                held.current = false;
+                held.current = undefined;
             }
             anchor.current = { end, top: nearEnd ? "latest" : top };
-            setAway(!nearEnd);
+            keepPlace(id, nearEnd ? undefined : placeIn(box));
         }
-    }, []);
+    }, [id, keepPlace]);
     const align = useCallback(() => {
         const box = log.current;
-        const question = held.current && !anchor.current ? box?.querySelector(".fresh") : undefined;
-        if (box && question) {
+        const turn = held.current && box?.querySelectorAll(".exchange")[held.current.seq];
+        if (box && turn && held.current) {
             const end = box.scrollHeight - box.clientHeight;
-            const offset = question.getBoundingClientRect().top - box.getBoundingClientRect().top;
-            const top = Math.min(end, Math.max(0, end + box.scrollTop + offset - 16));
+            const offset = turn.getBoundingClientRect().top - box.getBoundingClientRect().top;
+            const top = Math.min(end, Math.max(0, end + box.scrollTop + offset + held.current.offset - gap));
             anchor.current = { end, top };
-            box.scrollTop = top - end;
+            if (Math.abs(end + box.scrollTop - top) >= 1) {
+                box.scrollTop = top - end;
+            }
         } else if (box && anchor.current) {
             const end = box.scrollHeight - box.clientHeight;
             const { top } = anchor.current;
@@ -53,6 +80,23 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         }
         position();
     }, [position]);
+    useLayoutEffect(() => {
+        const previous = shown.current;
+        shown.current = { id, asked };
+        if (previous?.id !== id) {
+            // 打开对话时回到上次读到的位置。定位搜索结果时由命中内容决定。
+            if (!match) {
+                const start = place(id) ?? (asked === undefined ? undefined : { seq: asked, offset: 0 });
+                held.current = start;
+                anchor.current = { end: 0, top: "latest" };
+                setSent(asked === undefined ? undefined : { id, seq: asked });
+            }
+        } else if (asked !== undefined && asked !== previous.asked && held.current?.seq !== asked && !away) {
+            // 排队的提问自动发出。读者停在末尾才把它固定到顶部，正在读上文时不移动。
+            held.current = { seq: asked, offset: 0 };
+            setSent({ id, seq: asked });
+        }
+    }, [id, asked, match, away, place]);
     useLayoutEffect(() => {
         if (rows.length || streaming) {
             align();
@@ -77,6 +121,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         // 展开长来源列表时，把开头留在视口内，避免自动跟随把收起入口卷走。
         const reveal = ({ target }: Event) => {
             if (target instanceof HTMLDetailsElement && target.open) {
+                held.current = undefined;
                 anchor.current = null;
                 const group = target.closest(".answerActions") ?? target;
                 group.scrollIntoView({ block: group.clientHeight > box.clientHeight ? "start" : "nearest" });
@@ -87,7 +132,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         return () => box.removeEventListener("toggle", reveal, true);
     }, [position]);
     function latest() {
-        held.current = false;
+        held.current = undefined;
         locate(undefined);
         anchor.current = { end: 0, top: "latest" };
         setAway(false);
@@ -96,19 +141,22 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
     // 发送后把问题放在视口顶部，从回答开头读起。下一次布局时再测量实际位置。
     function begin(seq: number) {
         locate(undefined);
-        setFresh(seq);
+        setSent({ id, seq });
         setAway(false);
-        held.current = true;
+        held.current = { seq, offset: 0 };
         anchor.current = null;
     }
     function seekTo(data: readonly Turn[], term: string) {
         const seek = data.length > 0 && Boolean(term);
-        held.current = false;
-        setFresh(undefined);
         locate(seek ? { term, index: 0 } : undefined);
-        setAway(false);
-        anchor.current = seek ? null : { end: 0, top: "latest" };
+        if (seek) {
+            held.current = undefined;
+            anchor.current = null;
+            setSent(undefined);
+            setAway(false);
+        }
         return seek;
     }
+    const fresh = sent?.id === id ? sent.seq : undefined;
     return { away, match, fresh, locate, log, content, empty, position, latest, begin, seekTo };
 }

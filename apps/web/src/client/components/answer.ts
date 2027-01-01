@@ -177,11 +177,20 @@ export function renderAnswer(
     );
 }
 
+// 表头到齐前还认不出表格，先不显示这一两行，免得露出竖线。
+function withoutOpenTable(text: string) {
+    const lines = text.trimEnd().split("\n");
+    const start = lines.findLastIndex((line) => !line.trimStart().startsWith("|")) + 1;
+    const [header, divider = "", ...rows] = lines.slice(start);
+    const open = header !== undefined && !rows.length && /^[\s|:-]*$/.test(divider);
+    return open ? lines.slice(0, start).join("\n") : text;
+}
+
 const Block = memo(function Block({ text, unfinished }: { readonly text: string; readonly unfinished: boolean }) {
     const openFence = unfinished && isWithinCodeBlock(text, text.length);
     const value =
         unfinished && !openFence && text.length <= 16384
-            ? remend(text, { linkMode: "text-only", htmlTags: false, cjkAutolinkBoundary: true })
+            ? remend(withoutOpenTable(text), { linkMode: "text-only", htmlTags: false, cjkAutolinkBoundary: true })
             : text;
     // remend 补上的公式结束符只供解析，不能把半截 LaTeX 当成完整公式。
     const openMath = value.endsWith("$$") && !text.trimEnd().endsWith("$$");
