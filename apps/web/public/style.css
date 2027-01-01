@@ -798,12 +798,13 @@ aside nav span {
     max-width: 680px;
 }
 .compose {
+    --draft-top: 12px;
     position: relative;
     padding-top: 12px;
 }
 .latest {
     position: absolute;
-    bottom: calc(100% - 27px);
+    bottom: calc(100% - 24px);
     right: 5%;
     gap: 5px;
     background: var(--white);
@@ -816,7 +817,7 @@ aside nav span {
     z-index: 1;
 }
 .latest:enabled:hover {
-    background: var(--paper);
+    background-color: var(--paper);
 }
 .latest svg {
     color: var(--sun);
@@ -847,7 +848,7 @@ aside nav span {
 }
 .draft {
     position: relative;
-    padding: 12px;
+    padding: var(--draft-top) 12px 12px;
     background: var(--white);
     border: 1px solid var(--field-line);
     border-radius: 16px;
@@ -1570,12 +1571,6 @@ aside nav span {
         display: flex;
     }
 }
-@media (width < 768px), (pointer: coarse) and (max-height: 560px) {
-    .latest {
-        position: static;
-        margin: 0 auto 8px;
-    }
-}
 @media (width < 768px) {
     .chat {
         --gutter: 16px;
@@ -1597,25 +1592,13 @@ aside nav span {
         padding: clamp(10px, 12dvh - 60px, 42px) 0 clamp(14px, 15dvh - 70px, 55px);
     }
     .draft {
-        padding: 12px 8px 8px;
+        padding: var(--draft-top) 8px 8px;
     }
     .draft .chip:not(:only-child) {
         max-width: 82%;
     }
     .toolbar {
         gap: 4px;
-    }
-    .latest span {
-        display: none;
-    }
-    .latest {
-        width: var(--control-size);
-        height: var(--control-size);
-        padding: 0;
-    }
-    .latest svg {
-        width: 20px;
-        height: 20px;
     }
     .ideas {
         gap: 8px;
@@ -1750,8 +1733,11 @@ aside nav span {
         padding-block: 3px;
         bottom: calc(100% - 17px);
     }
+    .compose {
+        --draft-top: 7px;
+    }
     .chat .draft {
-        padding: 7px 9px;
+        padding: var(--draft-top) 9px 7px;
     }
     .chat .draft textarea {
         min-height: 32px;
@@ -1790,6 +1776,39 @@ aside nav span {
     }
     .empty .ideas {
         margin: 8px auto;
+    }
+}
+@media (width < 768px), (pointer: coarse) and (max-height: 560px) {
+    .compose:has(> .latest) {
+        padding-top: var(--control-size);
+    }
+    /* 只借用输入框的上内边距，避开正文、输入文字和错误提示。 */
+    .compose:has(> .latest + .draft) {
+        padding-top: calc(var(--control-size) - var(--draft-top));
+    }
+    .latest {
+        inset: 0 0 auto;
+        margin-inline: auto;
+        width: var(--control-size);
+        height: var(--control-size);
+        padding: 0;
+        border: 6px solid transparent;
+        background-clip: padding-box;
+        box-shadow: none;
+    }
+    .latest::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border: 1px solid var(--border);
+        border-radius: inherit;
+        box-shadow: 0 2px 6px #33281a10;
+    }
+    .latest span {
+        display: none;
+    }
+    .latest svg {
+        width: 18px;
     }
 }
 @media (max-height: 355px) {

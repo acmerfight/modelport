@@ -26,6 +26,28 @@ async function select(page: Page, kind: string, label: string) {
     await page.locator(".choiceOption:visible").first().waitFor({ state: "hidden" });
 }
 
+async function checkJump(page: Page, device: string) {
+    const transcript = page.locator(".scroll");
+    const height = await transcript.evaluate((el) => el.clientHeight);
+    await page.locator(".question").first().scrollIntoViewIfNeeded();
+    const jump = page.getByRole("button", { name: zh.latest, exact: true });
+    await jump.waitFor();
+    if (device === "phone") {
+        const line = await page
+            .locator(".prose")
+            .first()
+            .evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+        const size = await jump.boundingBox();
+        assert.ok(size && size.width >= 44 && size.height >= 44);
+        assert.ok(height - (await transcript.evaluate((el) => el.clientHeight)) <= line);
+        await jump.tap();
+    } else {
+        await jump.press("Enter");
+    }
+    await jump.waitFor({ state: "hidden" });
+    assert.ok(await transcript.evaluate((el) => Math.abs(el.scrollTop) <= 1));
+}
+
 async function read(page: Page, device: string) {
     let errors = 0;
     page.on("pageerror", () => errors++);
@@ -91,7 +113,10 @@ async function read(page: Page, device: string) {
     }
     await done.waitFor({ timeout: 120000 });
     console.log(device, sent.model, { firstMs, totalMs: Math.round(performance.now() - start), previews, detached });
-    assert.equal(await done.locator("small").first().textContent(), model);
+    const picker = page.locator('.choice[data-kind="model"]');
+    const replyModel = done.locator(":scope > small");
+    assert.equal(await picker.locator(".fullLabel").textContent(), model);
+    assert.equal(await replyModel.count(), 0);
     await snap("done");
     const placement = await page.waitForFunction(() => {
         if (document.querySelector(".latest")) {
@@ -106,6 +131,7 @@ async function read(page: Page, device: string) {
     const atEnd = (await placement.jsonValue()) === "visible";
     await placement.dispose();
     console.log(device, { atEnd });
+    await checkJump(page, device);
     const body = page.locator(".prose");
     const blocks = {
         intro: ".prose p",
@@ -160,6 +186,16 @@ async function read(page: Page, device: string) {
             overflow === 0,
     );
     assert.equal((await body.textContent()) === text, true);
+    assert.equal(await replyModel.count(), 0);
+    await picker.click();
+    const other = page.locator(".choiceOption:visible").filter({ hasNot: page.getByText(model, { exact: true }) });
+    if (await other.count()) {
+        await other.first().click();
+        await replyModel.waitFor();
+        assert.equal(await replyModel.textContent(), model);
+        await select(page, "model", model);
+        assert.equal(await replyModel.count(), 0);
+    }
 }
 
 for (const device of ["desktop", "phone"]) {
