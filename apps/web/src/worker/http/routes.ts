@@ -141,6 +141,10 @@ async function route(r: Request, api: Service) {
             return new Response(stream, { headers: { "content-type": "text/event-stream; charset=utf-8" } });
         }
     }
+    const entitled = /^\/chats\/([^/]+)\/title$/.exec(path)?.[1];
+    if (entitled && post) {
+        return Response.json(await api.entitle(a, entitled));
+    }
     const id = /^\/chats\/([^/]+)$/.exec(path)?.[1];
     if (id) {
         if (get) {

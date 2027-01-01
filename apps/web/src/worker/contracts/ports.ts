@@ -76,6 +76,21 @@ export type Store = {
     >;
     readonly turns: (actor: Actor, id: string) => Promise<readonly Turn[]>;
     readonly rename: (actor: Actor, id: string, title: string) => Promise<boolean>;
+    // 只有首轮已完整回答且还没有标题的对话才返回内容。
+    readonly topic: (
+        actor: Actor,
+        id: string,
+    ) => Promise<{ readonly question: string; readonly file: string | null; readonly answer: string } | null>;
+    readonly saveTitle: (
+        actor: Actor,
+        digest: string,
+        entry: {
+            readonly chat: string;
+            readonly subject: string;
+            readonly attempt: string;
+            readonly title: string;
+        },
+    ) => Promise<boolean>;
     readonly remove: (actor: Actor, id: string, revision?: number) => Promise<"deleted" | "changed" | "missing">;
     readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
     readonly receipts: (
@@ -118,6 +133,12 @@ export type Provider = {
     readonly acknowledge: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
     readonly result: (mode: Mode, key: string, attempt: string, signal: AbortSignal) => Promise<Result | null>;
     readonly cancelDelivery: (key: string, attempt: string, signal: AbortSignal) => Promise<void>;
+    readonly title: (
+        key: string,
+        text: string,
+        signal: AbortSignal,
+        options: { readonly requestId: string; readonly attempt: string },
+    ) => Promise<string>;
     readonly send: (
         key: string,
         model: string,

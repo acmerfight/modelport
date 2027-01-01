@@ -78,6 +78,16 @@ function database(t: TestContext): Database & {
         },
     };
 }
+// 标题生成按网关的规则单独记账。确认后才扣，幂等键重复则拒绝。
+class Titles {
+    reply = "“Hangzhou trip budget”。";
+    unavailable = false;
+    pause: { hit: () => void; resume: Promise<void> } | undefined;
+    readonly prompts: string[] = [];
+    readonly operations = new Set<string>();
+    readonly running = new Set<string>();
+    readonly charged = new Map<string, number>();
+}
 class Gateway {
     private totals = new Map<string, number>();
     readonly holds = new Map<string, { reserved_points: number; available_points: number; pending_review: number }>();
@@ -99,6 +109,7 @@ class Gateway {
     truncated = false;
     receiptsOffline = false;
     readonly delivered = new Set<string>();
+    readonly titles = new Titles();
     replyBody: { readonly output: readonly unknown[]; readonly chunks: readonly string[] } | undefined;
     denyImages = false;
     exhausted = false;
@@ -113,6 +124,41 @@ class Gateway {
         string,
         { id: number; key: string; active: boolean; api: boolean; keyVersion: number }
     >();
+    private async title(r: Request, token: string) {
+        const operation = token + "/" + r.headers.get("Idempotency-Key");
+        if (this.titles.operations.has(operation)) {
+            return new Response(null, { status: 409 });
+        }
+        if (this.titles.unavailable) {
+            return new Response(null, { status: 400 });
+        }
+        this.titles.operations.add(operation);
+        const attempt = r.headers.get("x-modelport-attempt");
+        assert.ok(z.uuid().safeParse(attempt).success && attempt);
+        const data = z
+            .strictObject({
+                model: z.literal("gpt-6-luna"),
+                input: z.tuple([z.strictObject({ role: z.literal("user"), content: z.string() })]),
+                stream: z.literal(true),
+                store: z.literal(false),
+                max_output_tokens: z.literal(1024),
+                reasoning: z.strictObject({ effort: z.literal("low") }),
+                instructions: z.string(),
+                tools: z.tuple([]),
+                parallel_tool_calls: z.literal(false),
+                tool_choice: z.literal("auto"),
+            })
+            .parse(await r.json());
+        this.titles.prompts.push(data.input[0].content);
+        this.titles.running.add(attempt);
+        this.titles.pause?.hit();
+        await this.titles.pause?.resume;
+        const output = [{ type: "message", content: [{ type: "output_text", text: this.titles.reply }] }];
+        const end = { type: "response.completed", response: { status: "completed", output } };
+        return new Response("data: " + JSON.stringify(end) + "\n\n", {
+            headers: { "Content-Type": "text/event-stream" },
+        });
+    }
     async reply(r: Request) {
         const token = r.headers.get("Authorization")?.slice(7) ?? "";
         const path = new URL(r.url).pathname;
@@ -201,9 +247,13 @@ class Gateway {
             const attempt = r.headers.get("x-modelport-attempt");
             assert.ok(attempt);
             this.delivered.add(token + "/" + attempt);
+            if (this.titles.running.delete(attempt)) {
+                this.titles.charged.set(attempt, (this.titles.charged.get(attempt) ?? 0) + 1);
+            }
             return new Response(null, { status: 204 });
         }
         if (path === "/v1/internal/delivery" && r.method === "DELETE") {
+            this.titles.running.delete(r.headers.get("x-modelport-attempt") ?? "");
             return new Response(null, { status: 204 });
         }
         if (path === "/v1/capabilities") {
@@ -218,7 +268,7 @@ class Gateway {
                           },
                           {
                               id: "vision",
-                              reasoning_efforts: ["low", "high", "ultra", "persistent"],
+                              reasoning_efforts: ["low", "high", "max", "ultra", "persistent"],
                               default_effort: "low",
                           },
                           { id: "unlisted", reasoning_efforts: ["high"], default_effort: "high" },
@@ -247,6 +297,9 @@ class Gateway {
                 default_model: "test-model",
                 default_effort: "low",
             });
+        }
+        if (r.headers.get("Idempotency-Key")?.startsWith("title:")) {
+            return this.title(r, token);
         }
         this.requests++;
         if (this.budget) {
@@ -280,7 +333,7 @@ class Gateway {
                     ]),
                 ),
                 tool_choice: z.enum(["auto", "required"]),
-                reasoning: z.object({ effort: z.enum(["low", "medium", "high", "ultra", "persistent"]) }).optional(),
+                reasoning: z.object({ effort: z.enum(["low", "medium", "high", "max"]) }).optional(),
                 input: z.array(
                     z.object({
                         role: z.enum(["assistant", "user"]),

@@ -10,6 +10,7 @@ import { members } from "./members.ts";
 import { models } from "./models.ts";
 import { digest } from "./secrets.ts";
 import { sessions } from "./sessions.ts";
+import { titles } from "./titles.ts";
 export function chatService(store: Store, port: Provider, config: Settings, waitUntil: (task: Promise<void>) => void) {
     const permissions = access(store, config);
     const { limit, secret } = permissions;
@@ -18,6 +19,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
         ...sessions(store, config, permissions),
         ...members(store, port, config, permissions),
         ...preferences,
+        ...titles(store, port, permissions, waitUntil),
         ...history(
             store,
             (owner, signal) => recoverDeliveries(store, port, config.secret, owner, signal),

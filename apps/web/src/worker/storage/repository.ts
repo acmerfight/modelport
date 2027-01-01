@@ -35,6 +35,11 @@ const summary = threads.element.extend({
 const login = row.extend({ password: z.string() });
 const live = `EXISTS(SELECT 1 FROM sessions s LEFT JOIN members u ON u.name=s.name
 WHERE s.token=? AND s.name=? AND s.expires>? AND (s.name='admin' OR (u.email IS NOT NULL AND u.access='active' AND u.version=s.version)))`;
+// 标题只描述首个问题的开头。问题改写后旧标题自动失效，无需另行清理。
+const subjectLength = 600;
+const subject = `substr(t.question,1,${subjectLength})`;
+const generated = `SELECT g.title FROM generated_titles g JOIN turns t ON t.owner=g.owner AND t.chat=g.chat AND t.seq=0
+ AND ${subject}=g.subject WHERE g.owner=? AND g.chat=`;
 const fileLabels = (files: readonly { readonly name: string; readonly kind: string }[]) =>
     JSON.stringify(files.map(({ name, kind }) => ({ name, kind })));
 const auth = (a: Actor) => [a.token, a.name, Date.now()];
@@ -283,13 +288,14 @@ export function repository<S extends Statement>(db: Database<S>): Store {
 )
  SELECT chat id,substr(max(CASE WHEN seq=0 THEN question END),1,128) title,
  max(CASE WHEN seq=0 THEN json_extract(attachments,'$[0].name') END) file,max(started) updated,max(drawing) drawing,
- (SELECT title FROM chat_titles n WHERE n.owner=? AND n.chat=visible.chat) named FROM visible
+ coalesce((SELECT title FROM chat_titles n WHERE n.owner=? AND n.chat=visible.chat),(${generated}visible.chat)) named FROM visible
  WHERE ${live} GROUP BY chat ${filter} ORDER BY updated DESC LIMIT 200`,
                 a.name,
                 a.name,
                 Date.now() - claimMs,
                 Date.now(),
                 a.version,
+                a.name,
                 a.name,
                 ...auth(a),
                 ...(keyword ? [keyword, keyword, keyword, keyword] : []),
@@ -370,14 +376,65 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             ).run();
             return (await stmt(`SELECT 1 WHERE ${owned}`, ...auth(a), a.name, id).first()) !== null;
         },
+        async topic(a, id) {
+            const row = await stmt(
+                `SELECT * FROM (SELECT ${subject} question,json_extract(t.attachments,'$[0].name') file,
+                   (SELECT substr(d.answer,1,${subjectLength}) FROM turns d WHERE d.owner=t.owner AND d.chat=t.chat AND d.stopped=0
+                    ORDER BY d.seq LIMIT 1) answer
+                 FROM turns t WHERE t.owner=? AND t.chat=? AND t.seq=0 AND ${live}
+                 AND NOT EXISTS(SELECT 1 FROM chat_titles WHERE owner=t.owner AND chat=t.chat)
+                 AND NOT EXISTS(SELECT 1 FROM generated_titles WHERE owner=t.owner AND chat=t.chat AND subject=${subject}))
+                 WHERE answer IS NOT NULL`,
+                a.name,
+                id,
+                ...auth(a),
+            ).first();
+            return z
+                .object({ question: z.string(), file: z.string().nullable(), answer: z.string() })
+                .nullable()
+                .parse(row);
+        },
+        async saveTitle(a, binding, { chat, subject: described, attempt, title }) {
+            const now = Date.now();
+            const [written] = await db.batch([
+                stmt(
+                    `INSERT INTO generated_titles(owner,chat,subject,attempt,title)
+                     SELECT t.owner,t.chat,?,?,? FROM turns t JOIN members m ON m.name=t.owner
+                     WHERE t.owner=? AND t.chat=? AND t.seq=0 AND ${subject}=? AND m.digest=? AND ${live}
+                     AND NOT EXISTS(SELECT 1 FROM chat_titles WHERE owner=t.owner AND chat=t.chat)
+                     ON CONFLICT(owner,chat) DO UPDATE SET subject=excluded.subject,attempt=excluded.attempt,title=excluded.title
+                     WHERE generated_titles.subject<>excluded.subject`,
+                    described,
+                    attempt,
+                    title,
+                    a.name,
+                    chat,
+                    described,
+                    binding,
+                    ...auth(a),
+                ),
+                // 与标题同一事务记录回执。标题可见就一定会确认扣费，没保存就不扣。
+                stmt(
+                    `INSERT INTO delivery_receipts(owner,attempt,created,retry_at)
+                     SELECT owner,attempt,?,? FROM generated_titles WHERE owner=? AND attempt=?`,
+                    now,
+                    now,
+                    a.name,
+                    attempt,
+                ),
+            ]);
+            return written?.meta.changes === 1;
+        },
         async remove(a, id, revision) {
             // 标题随对话一起删除。对话仍在时保留。
-            const untitle = stmt(
-                "DELETE FROM chat_titles WHERE owner=? AND chat=? AND NOT EXISTS(SELECT 1 FROM turns WHERE owner=? AND chat=?)",
-                a.name,
-                id,
-                a.name,
-                id,
+            const untitle = ["chat_titles", "generated_titles"].map((table) =>
+                stmt(
+                    `DELETE FROM ${table} WHERE owner=? AND chat=? AND NOT EXISTS(SELECT 1 FROM turns WHERE owner=? AND chat=?)`,
+                    a.name,
+                    id,
+                    a.name,
+                    id,
+                ),
             );
             if (revision !== undefined) {
                 const [removed] = await db.batch([
@@ -394,7 +451,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                         a.name,
                         id,
                     ),
-                    untitle,
+                    ...untitle,
                 ]);
                 if (removed?.meta.changes) {
                     return "deleted";
@@ -410,7 +467,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             const results = await db.batch([
                 stmt(`DELETE FROM generation_claims WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
                 stmt(`DELETE FROM turns WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
-                untitle,
+                ...untitle,
             ]);
             return results.slice(0, 2).some((result) => result.meta.changes > 0) ? "deleted" : "missing";
         },

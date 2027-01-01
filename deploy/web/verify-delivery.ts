@@ -95,6 +95,7 @@ export async function verifyDelivery(
             "delivery_receipts",
             "generation_claims",
             "chat_titles",
+            "generated_titles",
             "turns",
             "model_selection",
             "model_efforts",
@@ -134,9 +135,12 @@ export async function verifyDelivery(
         for (const item of items) {
             ensure(
                 Array.isArray(item.reasoning_efforts) &&
-                    !item.reasoning_efforts.includes("persistent") &&
-                    item.default_effort !== "persistent" &&
-                    item.preferred_effort !== "persistent",
+                    ["persistent", "ultra"].every(
+                        (level) =>
+                            !item.reasoning_efforts.includes(level) &&
+                            item.default_effort !== level &&
+                            item.preferred_effort !== level,
+                    ),
                 "invalid_web_effort",
             );
             if (item.id === chat.model && item.reasoning_efforts.includes("high")) {
@@ -144,7 +148,7 @@ export async function verifyDelivery(
             }
         }
         ensure(hasHigh, "missing_high_effort");
-        console.log("Verified Web reasoning catalog excludes persistent and retains high");
+        console.log("Verified Web reasoning catalog excludes persistent and ultra and retains high");
         async function submit(input: typeof chat & { readonly files?: readonly object[] }, request = randomUUID()) {
             const stream = await call(member, "/chats", input, request);
             ensure(stream.ok, "chat_failed");

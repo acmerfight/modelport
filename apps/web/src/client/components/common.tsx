@@ -192,6 +192,7 @@ export function Balance({ balance, member = false }: { readonly balance: Balance
             <span>
                 {new Date(info.expires_at).toLocaleDateString("zh-CN")} {zh.expiry}
             </span>
+            {member && <span>{zh.titleCost}</span>}
             {!member && (info.default_model || info.allowed_models?.length || info.default_effort) && (
                 <span>
                     {modelLabel(info.default_model ?? info.allowed_models?.[0] ?? zh.unknown)} {info.default_effort}
