@@ -5,7 +5,7 @@ export const zh = {
     toolHint: "自动选择可用工具，可按需切换",
     autoTools: "工具：自动",
     modes: { auto: "自动", search: "联网搜索", image: "生成图片", chat: "仅对话" },
-    shortModes: { auto: "自动", search: "搜索", image: "生图", chat: "对话" },
+    shortModes: { auto: "工具", search: "搜索", image: "生图", chat: "对话" },
     webHint: "想在网上查什么？",
     drawHint: "描述想生成的图片…",
     webSearching: "正在搜索网页…",
@@ -88,7 +88,10 @@ export const zh = {
     noMatch: "没有匹配的对话",
     hide: "收起侧栏",
     reloadModels: "重新加载模型",
-    duplicateFile: "文件名重复，请移除原附件或重命名后再添加。",
+    offline: "网络已断开，消息还没有发送。联网后再试。",
+    unread: "有新回答",
+    showAll: "展开全文",
+    showLess: "收起",
     changedDraft: "对话有更新或正在生成。同步会保留草稿和附件。",
     uncertainReply: "连接中断，回答可能已保存。请先同步，不会重复发送。",
     noNewReply: "暂未查到新回答。请求可能仍在处理，请先核对历史和额度。",
@@ -181,7 +184,7 @@ export const zh = {
     stale: "上次发送时可用额度不足，请刷新额度或联系管理员。",
     brand: "ModelPort Chat",
     title: "登录账号",
-    intro: "首次登录，请使用管理员提供的邮箱和密码。",
+    intro: "请使用管理员提供的邮箱和密码。忘记密码时，请联系管理员重置。",
     name: "账号",
     password: "密码",
     login: "登录",
@@ -293,7 +296,7 @@ export const zh = {
     exitDraft: "退出后，未发送的文字和附件会丢失。",
     exitPending: "回答还在生成。退出可能中断回答，已生成的内容可能计费。",
     continueReply: "继续等待",
-    stopped: "已停止。问题已放回输入框，已生成的内容可能计费。",
+    stopped: "已停止，没有扣点。问题已放回输入框。",
     tooLong: "已达到对话上限，请新建对话。",
     failure: "请求失败，请检查连接后再试。",
     cut: "回答未完成。请先核对历史记录和额度，避免重复计费。",
@@ -346,7 +349,8 @@ const starters = [zh.writePrompt, zh.sumPrompt, zh.imagePrompt, zh.ideaPrompt, z
 export function conversationTitle(question: string, file?: string | null) {
     const prompt = starters.find((p) => question === p || question.startsWith(p + "\n\n"));
     const subject = prompt ? question.slice(prompt.length).trim() || file || question : question;
-    return Array.from(subject).slice(0, 52).join("");
+    const letters = Array.from(subject);
+    return letters.length > 52 ? letters.slice(0, 51).join("") + "…" : subject;
 }
 
 export const localSetup = {

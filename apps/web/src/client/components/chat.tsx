@@ -114,6 +114,40 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
         }
     }, []);
     const { newChat, collapse } = actions;
+    const [drag, over] = useState(false);
+    const { add: attach } = actions;
+    // 整页都能放下文件。落在输入框外时，浏览器默认会离开页面并打开文件。
+    useEffect(() => {
+        const holdsFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+        function hover(event: DragEvent) {
+            if (holdsFiles(event)) {
+                event.preventDefault();
+                over(!document.querySelector("dialog[open]"));
+            }
+        }
+        function leave(event: DragEvent) {
+            if (!event.relatedTarget) {
+                over(false);
+            }
+        }
+        function drop(event: DragEvent) {
+            if (holdsFiles(event)) {
+                event.preventDefault();
+                over(false);
+                if (!document.querySelector("dialog[open]")) {
+                    void attach(Array.from(event.dataTransfer?.files ?? []));
+                }
+            }
+        }
+        document.addEventListener("dragover", hover);
+        document.addEventListener("dragleave", leave);
+        document.addEventListener("drop", drop);
+        return () => {
+            document.removeEventListener("dragover", hover);
+            document.removeEventListener("dragleave", leave);
+            document.removeEventListener("drop", drop);
+        };
+    }, [attach]);
     useEffect(() => {
         function shortcut(event: KeyboardEvent) {
             const key = event.key.toLowerCase();
@@ -173,6 +207,12 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
         actions.remove();
         focused([]);
     }
+    async function undo() {
+        const turns = await actions.undo();
+        if (turns) {
+            focused(turns);
+        }
+    }
     function togglePanel() {
         if (narrow) {
             toggle((x) => !x);
@@ -188,6 +228,9 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
     }
     async function regenerate() {
         begin(rows.length - 1);
+        if (precise.matches) {
+            field.current?.focus();
+        }
         await actions.regenerate();
     }
     function revise() {
@@ -260,6 +303,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                     groups={threads.groups}
                     field={searchField}
                     listStatus={threads.listStatus}
+                    unread={threads.unread}
                     search={search}
                     find={(value) => {
                         find(value);
@@ -321,7 +365,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                 </header>
                 <div className="scroll" ref={log} onScroll={position}>
                     {!empty && (
-                        <div className="content" role="log" ref={content}>
+                        <div className={match ? "content found" : "content"} role="log" ref={content}>
                             <DiagramScope key={id}>
                                 {rows.map((turn, index) => (
                                     <Messages
@@ -352,9 +396,16 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                     )}
                 </div>
                 {data.removal && (
-                    <div className="undo" role="status">
+                    <div
+                        className="undo"
+                        role="status"
+                        onPointerEnter={() => actions.holdRemoval(true)}
+                        onPointerLeave={() => actions.holdRemoval(false)}
+                        onFocus={() => actions.holdRemoval(true)}
+                        onBlur={() => actions.holdRemoval(false)}
+                    >
                         <span>{data.removal}</span>
-                        <button type="button" onClick={actions.undo}>
+                        <button type="button" onClick={() => void undo()}>
                             {zh.undo}
                         </button>
                     </div>
@@ -369,7 +420,6 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                             onClick={latest}
                         >
                             <ArrowDown />
-                            <span>{zh.latest}</span>
                         </button>
                     )}
                     {empty && (
@@ -411,6 +461,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                         busy={busy}
                         locked={locked}
                         ready={ready}
+                        drag={drag && !locked}
                     />
                 </section>
                 <small className="disclaimer">{zh.disclaimer}</small>

@@ -13,7 +13,7 @@ export function ChatView({ model, profile, label }: Props) {
     const list = useStore(model.threads.state);
     const usage = balanceView(balance, model.balance.reload);
     const data = chatView(model, state, models, usage, list.names);
-    const threads = threadView(list, data.running, data.removed);
+    const threads = threadView(list, data.running, data.removed, data.unread);
     return (
         <Chat
             label={label}

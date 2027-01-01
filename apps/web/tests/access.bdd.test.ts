@@ -716,6 +716,11 @@ scenario(
         }
         const list = threads.parse(await (await call(a, "/chats")).json());
         assert.deepEqual(list.map((item) => item.title).sort(), ["Library meetup", "itinerary.txt", "schedule.txt"]);
+        const long = "Compare the running costs of three family cars over five years";
+        const reply = await call(a, "/chats", { id: crypto.randomUUID(), text: long, revision: 0 });
+        assert.match(await reply.text(), /done/);
+        const titles = threads.parse(await (await call(a, "/chats")).json()).map((item) => item.title);
+        assert.ok(titles.includes(long.slice(0, 51) + "…"));
         assert.equal(history.parse(await (await call(a, "/chats/" + id)).json())[0]?.question, text);
     },
 );

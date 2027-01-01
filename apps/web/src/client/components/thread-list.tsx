@@ -9,7 +9,7 @@ type Props = ListState & {
     readonly id: string;
     readonly navigate: (id: string) => void;
 };
-export function ThreadList({ groups, listStatus, search, find, field, id, navigate }: Props) {
+export function ThreadList({ groups, listStatus, unread, search, find, field, id, navigate }: Props) {
     const nav = useRef<HTMLElement>(null);
     const [cursor, setCursor] = useState<string>();
     const term = search.trim();
@@ -48,25 +48,25 @@ export function ThreadList({ groups, listStatus, search, find, field, id, naviga
                 {(listStatus || !groups.length) && (
                     <small role="status">{listStatus || (term ? zh.noMatch : zh.emptyHint)}</small>
                 )}
-                {!listStatus &&
-                    groups.map((group) => (
-                        <section key={group.label} aria-label={group.label}>
-                            <small aria-hidden="true">{group.label}</small>
-                            {group.items.map((t) => (
-                                <button
-                                    type="button"
-                                    key={t.id}
-                                    disabled={t.blocked}
-                                    tabIndex={t.id === stop ? 0 : -1}
-                                    aria-current={id === t.id}
-                                    onFocus={() => setCursor(t.id)}
-                                    onClick={() => navigate(t.id)}
-                                >
-                                    <span title={t.title}>{t.pending ? zh.generating(t.title) : t.title}</span>
-                                </button>
-                            ))}
-                        </section>
-                    ))}
+                {groups.map((group) => (
+                    <section key={group.label} aria-label={group.label}>
+                        <small aria-hidden="true">{group.label}</small>
+                        {group.items.map((t) => (
+                            <button
+                                type="button"
+                                key={t.id}
+                                disabled={t.blocked}
+                                tabIndex={t.id === stop ? 0 : -1}
+                                aria-current={id === t.id}
+                                onFocus={() => setCursor(t.id)}
+                                onClick={() => navigate(t.id)}
+                            >
+                                <span title={t.title}>{t.pending ? zh.generating(t.title) : t.title}</span>
+                                {unread.has(t.id) && <i role="img" aria-label={zh.unread} title={zh.unread} />}
+                            </button>
+                        ))}
+                    </section>
+                ))}
             </nav>
         </>
     );

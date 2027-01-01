@@ -1,6 +1,6 @@
 import { ArrowUp, LoaderCircle, Paperclip, Pencil, Square, X } from "lucide-react";
 
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useRef } from "react";
 import { accepted } from "../../shared/contracts/accepted.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ChatActions, ChatView } from "../view-models/chat.ts";
@@ -8,6 +8,8 @@ import { FileChip } from "./messages.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { ToolPicker } from "./tool-picker.tsx";
 
+// 触屏键盘没有 Shift，回车用来换行，发送交给按钮。
+const touch = matchMedia("(pointer: coarse)");
 type Props = {
     readonly state: ChatView;
     readonly actions: ChatActions;
@@ -19,8 +21,9 @@ type Props = {
     readonly busy: boolean;
     readonly locked: boolean;
     readonly ready: boolean;
+    readonly drag: boolean;
 };
-export function Composer({ state, actions, add, field, ask, pending, empty, busy, locked, ready }: Props) {
+export function Composer({ state, actions, add, field, ask, pending, empty, busy, locked, ready, drag }: Props) {
     const {
         text,
         intent,
@@ -42,22 +45,11 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
     } = state;
     const { write, chooseIntent, chooseTool } = actions;
     const intentHint = needsPhoto && text.trim() ? zh.addPhoto : (intent?.prompt ?? "");
-    const [drag, over] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     return (
         <>
             <form
                 className={drag ? "draft drag" : "draft"}
-                onDragOver={(e) => {
-                    e.preventDefault();
-                    over(true);
-                }}
-                onDragLeave={() => over(false)}
-                onDrop={(e) => {
-                    e.preventDefault();
-                    over(false);
-                    void add(Array.from(e.dataTransfer.files));
-                }}
                 onSubmit={(e) => {
                     e.preventDefault();
                     void ask();
@@ -130,6 +122,7 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                     placeholder={drag ? zh.drop : needsPhoto ? zh.addPhoto : hint}
                     value={text}
                     readOnly={busy}
+                    enterKeyHint={touch.matches ? "enter" : "send"}
                     aria-invalid={tooLong}
                     onChange={(e) => write(e.target.value)}
                     onPaste={(e) => {
@@ -147,7 +140,8 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                             }
                             return;
                         }
-                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                        const sends = e.ctrlKey || e.metaKey || !(e.shiftKey || touch.matches);
+                        if (e.key === "Enter" && sends && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                             e.preventDefault();
                             void ask();
                         }
@@ -196,7 +190,13 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                             className="send"
                             aria-label={zh.stop}
                             title={zh.stop}
-                            onClick={() => actions.cancel()}
+                            onClick={() => {
+                                actions.cancel();
+                                // 按钮随后换成发送，键盘焦点要有去处。触屏不弹出键盘。
+                                if (!touch.matches) {
+                                    field.current?.focus();
+                                }
+                            }}
                         >
                             <Square fill="currentColor" />
                         </button>

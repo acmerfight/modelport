@@ -66,6 +66,9 @@ export async function request(
     }
     return res;
 }
+export function online() {
+    return navigator.onLine;
+}
 export async function read<T>(name: string, path: string, schema: z.ZodType<T>, signal: AbortSignal, body?: object) {
     const res = await request(name, path, body, signal);
     try {
