@@ -404,6 +404,7 @@ export function chatView(chat: Chat, data: ChatState, catalogue: ModelState, bal
         suggestions,
         id: data.id,
         rows: data.rows,
+        showReplyModels: data.rows.some((turn) => turn.model !== view.selected),
         recovery: data.recovery
             ? data.recovery === "changed"
                 ? zh.changedDraft

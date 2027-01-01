@@ -205,16 +205,19 @@ export const Messages = memo(function Messages({
     image,
     turn,
     streaming = false,
+    showModel = false,
     activity,
     onUse,
     canEdit = false,
 }: ImageActions & {
     readonly turn: Turn;
     readonly streaming?: boolean;
+    readonly showModel?: boolean;
     readonly activity?: string;
 }) {
     const sourceGroup = useId();
     const waiting = streaming && !turn.answer;
+    const model = showModel ? turn.model : undefined;
     return (
         <article className="exchange">
             <div className="uploads">
@@ -250,10 +253,10 @@ export const Messages = memo(function Messages({
                             canEdit={canEdit}
                         />
                     )}
-                    {!streaming && (
+                    {!streaming && Boolean(turn.answer || model || turn.sources?.length || turn.references?.length) && (
                         <div className="answerActions">
                             {turn.answer && <CopyAction label={zh.copy} read={() => copyAnswer(turn)} compact />}
-                            {turn.model && <small title={turn.model}>{modelLabel(turn.model)}</small>}
+                            {model && <small title={model}>{modelLabel(model)}</small>}
                             {turn.sources?.length ? <Sources group={sourceGroup} sources={turn.sources} /> : null}
                             {turn.references?.length ? (
                                 <Sources group={sourceGroup} sources={turn.references} reference />

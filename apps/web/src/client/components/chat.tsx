@@ -222,6 +222,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                                         image={actions.image}
                                         key={id + "-" + turn.seq}
                                         turn={turn}
+                                        showModel={data.showReplyModels}
                                         onUse={turn.image && !locked ? add : undefined}
                                         canEdit={Boolean(turn.image && tools.image)}
                                     />
