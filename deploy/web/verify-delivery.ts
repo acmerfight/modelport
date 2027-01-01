@@ -1,4 +1,5 @@
 // Run only against a disposable member. No response bodies, cookies, passwords or keys in logs.
+import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -22,8 +23,10 @@ export async function verifyDelivery(
     admin: string,
     query: Query,
     dir: string,
-    cleanup: boolean,
+    mode: "cleanup" | "delivery" | "reading",
 ) {
+    const cleanup = mode === "cleanup";
+    const reading = mode === "reading";
     const file = join(dir, "delivery-trial");
     if (cleanup && !existsSync(file)) {
         return;
@@ -100,7 +103,8 @@ export async function verifyDelivery(
             return;
         }
         writeFileSync(file, id, { flag: "wx", mode: 0o600 });
-        const registration = await call(owner, "/members", { email, verified: true, api: true, points: 180 });
+        const pointsLimit = reading ? 20 : 180;
+        const registration = await call(owner, "/members", { email, verified: true, api: true, points: pointsLimit });
         ensure(registration.status === 201, "enrollment_failed");
         const trial = await registration.json();
         ensure(trial.email === email && /^sk-month-[a-f0-9]{64}$/.test(trial.key), "invalid_trial");
@@ -196,8 +200,6 @@ export async function verifyDelivery(
             );
             return jpeg;
         }
-        const request = randomUUID();
-        const jpeg = await drawing((await submit(chat, request)).image);
         const bill = async (requests = 1, images = 1, searches = 0) => {
             const r = await usage(trial.key);
             ensure(r.ok, "usage_failed");
@@ -211,8 +213,28 @@ export async function verifyDelivery(
                     summary.used_points > 0,
                 "unexpected_bill",
             );
+            console.log("Verified settlement", {
+                requests,
+                points: summary.used_points,
+                searches: summary.web_search.count,
+                pending: summary.pending,
+                reserved: summary.reserved_points,
+            });
             return summary.used_points;
         };
+        if (reading) {
+            // The browser process receives only the disposable member login, never the admin or D1 credentials.
+            execFileSync(process.execPath, ["apps/web/scripts/verify-reading.ts", join(dir, "reading")], {
+                input: JSON.stringify({ origin, email, password: trial.password }),
+                env: { PATH: env.PATH, HOME: env.HOME, LANG: "C.UTF-8" },
+                stdio: ["pipe", "inherit", "ignore"],
+                timeout: 390000,
+            });
+            await bill(2, 0, 2);
+            return;
+        }
+        const request = randomUUID();
+        const jpeg = await drawing((await submit(chat, request)).image);
         const points = await bill();
         const replay = await call(member, "/chats", chat, request);
         await replay.body?.cancel();
@@ -304,7 +326,7 @@ if (import.meta.main) {
             env.ADMIN_PASSWORD,
             query,
             env.RUNNER_TEMP,
-            process.argv[2] === "--cleanup",
+            process.argv[2] === "--cleanup" ? "cleanup" : env.VERIFY_TARGET === "verify-reading" ? "reading" : "delivery",
         );
     } catch (error) {
         console.error(
