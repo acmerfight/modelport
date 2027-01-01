@@ -777,6 +777,9 @@ aside nav span {
     overflow: auto;
 }
 .scroll {
+    /* 容器只有一个正文子项。滚动从末尾开始，消息顺序与阅读顺序保持一致。 */
+    display: flex;
+    flex-direction: column-reverse;
     flex: 1;
     overflow-anchor: none;
     overscroll-behavior: contain;
@@ -1147,6 +1150,8 @@ aside nav span {
     scroll-snap-align: start;
 }
 .content {
+    flex: none;
+    margin-bottom: auto;
     --reading-width: 46em;
     padding-block: 32px 16px;
     font: var(--type-reading);

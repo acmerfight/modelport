@@ -93,11 +93,18 @@ async function read(page: Page, device: string) {
     console.log(device, sent.model, { firstMs, totalMs: Math.round(performance.now() - start), previews, detached });
     assert.equal(await done.locator("small").first().textContent(), model);
     await snap("done");
-    await page.waitForFunction(() => {
+    const placement = await page.waitForFunction(() => {
+        if (document.querySelector(".latest")) {
+            return "detached";
+        }
         const box = document.querySelector(".scroll");
-        return box && (box.scrollHeight - box.clientHeight - box.scrollTop <= 1 || !!document.querySelector(".latest"));
+        const content = document.querySelector(".scroll > .content");
+        return box && content && content.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1
+            ? "visible"
+            : null;
     });
-    const atEnd = await page.locator(".scroll").evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
+    const atEnd = (await placement.jsonValue()) === "visible";
+    await placement.dispose();
     console.log(device, { atEnd });
     const body = page.locator(".prose");
     const blocks = {

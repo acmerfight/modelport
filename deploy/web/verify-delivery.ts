@@ -1,5 +1,5 @@
 // Run only against a disposable member. No response bodies, cookies, passwords or keys in logs.
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -225,13 +225,15 @@ export async function verifyDelivery(
         };
         if (reading) {
             // The browser process receives only the disposable member login, never the admin or D1 credentials.
-            execFileSync(process.execPath, ["apps/web/scripts/verify-reading.ts", join(dir, "reading")], {
+            const browser = spawnSync(process.execPath, ["apps/web/scripts/verify-reading.ts", join(dir, "reading")], {
                 input: JSON.stringify({ origin, email, password: trial.password }),
                 env: { PATH: env.PATH, HOME: env.HOME, LANG: "C.UTF-8" },
                 stdio: ["pipe", "inherit", "ignore"],
                 timeout: 390000,
             });
+            // Inspect the settled requests even when a visual assertion failed. Never replay them.
             await bill(2, 0, 2);
+            ensure(browser.status === 0, "reading_failed");
             return;
         }
         const request = randomUUID();

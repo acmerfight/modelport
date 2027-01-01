@@ -7,18 +7,19 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
     const [match, locate] = useState<ReadingMatch>();
     const log = useRef<HTMLDivElement>(null);
     const content = useRef<HTMLDivElement>(null);
-    // WebKit 换排时可能在 resize 前先滚到顶部。只在同一布局下更新阅读位置。
+    // 滚动原点在末尾。读者上翻时，记住从正文开头算起的位置。
     const anchor = useRef<{ readonly end: number; readonly top: number | "latest" } | null>({ end: 0, top: "latest" });
-    const empty = !rows.length && !pending;
+    const streaming = Boolean(pending);
+    const empty = !rows.length && !streaming;
     const position = useCallback(() => {
         const box = log.current;
         if (box) {
             const end = box.scrollHeight - box.clientHeight;
-            if (anchor.current && anchor.current.end !== end) {
+            if (anchor.current && anchor.current.top !== "latest" && anchor.current.end !== end) {
                 return;
             }
-            const nearEnd = end - box.scrollTop <= 48;
-            anchor.current = { end, top: nearEnd ? "latest" : box.scrollTop };
+            const nearEnd = box.scrollTop >= -48;
+            anchor.current = { end, top: nearEnd ? "latest" : end + box.scrollTop };
             setAway(!nearEnd);
         }
     }, []);
@@ -28,17 +29,17 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
             const end = box.scrollHeight - box.clientHeight;
             const { top } = anchor.current;
             if (top === "latest" || anchor.current.end !== end) {
-                box.scrollTop = top === "latest" ? end : top;
+                box.scrollTop = top === "latest" ? 0 : top - end;
             }
             anchor.current = { top, end };
         }
         position();
     }, [position]);
     useLayoutEffect(() => {
-        if (rows.length || pending) {
+        if (rows.length || streaming) {
             align();
         }
-    }, [rows, pending, align]);
+    }, [rows, streaming, align]);
     useLayoutEffect(() => {
         const observer = new ResizeObserver(align);
         if (log.current) {
