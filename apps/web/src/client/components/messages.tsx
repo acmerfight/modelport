@@ -50,6 +50,25 @@ export function FileChip({
         </span>
     );
 }
+// 中文按一个字、其他字符按半个字估算。超过约八行的提问先收起，发送后能直接看到回答。
+function isLong(text: string) {
+    const width = Array.from(text).reduce((sum, letter) => sum + (letter.charCodeAt(0) > 255 ? 1 : 0.5), 0);
+    return width > 300 || text.split("\n").length > 10;
+}
+function Question({ text }: { readonly text: string }) {
+    const [open, setOpen] = useState(false);
+    const long = isLong(text);
+    return (
+        <div className={long && !open ? "question folded" : "question"}>
+            <div>{text}</div>
+            {long && (
+                <button type="button" className="fold" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+                    {open ? zh.showLess : zh.showAll}
+                </button>
+            )}
+        </div>
+    );
+}
 type ImageActions = {
     readonly image: (id: string, signal: AbortSignal) => Promise<Blob>;
     readonly onUse?: ((files: readonly File[], choice: ImageChoice) => Promise<void>) | undefined;
@@ -152,7 +171,7 @@ function GeneratedImage({
                             <span>{zh.download}</span>
                         </a>
                     </div>
-                    <dialog className="viewer" ref={viewer} aria-label={zh.generated}>
+                    <dialog className="viewer" ref={viewer} aria-label={zh.generated} closedby="any">
                         <button
                             className="icon"
                             type="button"
@@ -238,7 +257,7 @@ export const Messages = memo(function Messages({
                         <Pencil />
                     </button>
                 )}
-                <div className="question">{turn.question}</div>
+                <Question text={turn.question} />
             </div>
             <section className="reply" aria-label={zh.assistant}>
                 <div className="answer">

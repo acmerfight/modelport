@@ -68,7 +68,7 @@
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
     :root {
         --paper: #161b1f;
         --rail: #1e2428;
@@ -740,6 +740,16 @@ progress::-webkit-progress-value {
     outline: 0;
     color: var(--ink);
 }
+.search input::-webkit-search-cancel-button {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    background: var(--muted);
+    mask:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+}
 @media (any-pointer: coarse), (width < 1024px) {
     .search input {
         font: var(--type-field);
@@ -758,7 +768,6 @@ aside nav small {
 }
 .chat :where(nav) button {
     width: 100%;
-    display: block;
     text-align: left;
     padding: 8px 12px;
     color: var(--secondary);
@@ -766,6 +775,14 @@ aside nav small {
 }
 aside nav span {
     display: block;
+    flex: 1;
+}
+aside nav i {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--sun);
 }
 .chat :where(nav) button[aria-current="true"] {
     background: var(--active);
@@ -904,28 +921,6 @@ aside nav span {
 }
 .undo button:enabled:hover {
     background: var(--ink-hover);
-}
-.latest {
-    position: absolute;
-    bottom: calc(100% - 24px);
-    right: 5%;
-    gap: 5px;
-    background: var(--white);
-    color: var(--ink);
-    border: 1px solid var(--border);
-    border-radius: 32px;
-    box-shadow: 0 2px 12px var(--shadow-low);
-    min-height: var(--control-size);
-    padding: 5px 13px;
-    z-index: 1;
-}
-.latest:enabled:hover {
-    background-color: var(--paper);
-}
-.latest svg {
-    color: var(--sun);
-    stroke-width: 2;
-    width: 16px;
 }
 .empty .compose {
     margin-block: auto;
@@ -1278,6 +1273,30 @@ aside nav span {
     border-radius: 16px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+.fold {
+    min-height: 32px;
+    margin: 4px 0 0 -8px;
+    padding: 4px 8px;
+    color: var(--secondary);
+}
+:where(.folded) > div {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 8;
+    overflow: hidden;
+}
+/* 定位搜索结果时展开全部提问，命中内容不能藏在折叠里。 */
+:where(.found .folded) > div {
+    display: block;
+}
+.found .fold {
+    display: none;
+}
+@media (any-pointer: coarse), (width < 768px) {
+    .fold {
+        min-height: var(--control-size);
+    }
 }
 .exchange + .exchange {
     margin-top: 32px;
@@ -1846,13 +1865,9 @@ aside nav span {
         padding-block: 2px;
         min-height: 44px;
     }
-    .latest {
-        min-height: var(--control-size);
-        padding-block: 3px;
-        bottom: calc(100% - 17px);
-    }
     .compose {
         --draft-top: 7px;
+        padding-bottom: 7px;
     }
     .chat .draft {
         padding: var(--draft-top) 9px 7px;
@@ -1896,37 +1911,44 @@ aside nav span {
         margin: 8px auto;
     }
 }
-@media (width < 768px), (pointer: coarse) and (max-height: 560px) {
-    .compose:has(> .latest) {
-        padding-top: var(--control-size);
-    }
-    /* 只借用输入框的上内边距，避开正文、输入文字和错误提示。 */
-    .compose:has(> .latest + .draft) {
-        padding-top: calc(var(--control-size) - var(--draft-top));
-    }
+.compose:has(> .latest) {
+    padding-top: var(--control-size);
+}
+/* 只借用输入框的上内边距，避开正文、输入文字和错误提示。 */
+.compose:has(> .latest + .draft) {
+    padding-top: calc(var(--control-size) - var(--draft-top));
+}
+.latest {
+    position: absolute;
+    inset: 0 0 auto;
+    margin-inline: auto;
+    width: var(--control-size);
+    height: var(--control-size);
+    padding: 0;
+    border: 3px solid transparent;
+    border-radius: 50%;
+    background: var(--white);
+    background-clip: padding-box;
+    z-index: 1;
+}
+.latest:enabled:hover {
+    background-color: var(--paper);
+}
+.latest::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--border);
+    border-radius: inherit;
+    box-shadow: 0 2px 6px var(--shadow-low);
+}
+.latest svg {
+    color: var(--sun);
+    stroke-width: 2;
+}
+@media (any-pointer: coarse), (width < 768px) {
     .latest {
-        inset: 0 0 auto;
-        margin-inline: auto;
-        width: var(--control-size);
-        height: var(--control-size);
-        padding: 0;
-        border: 6px solid transparent;
-        background-clip: padding-box;
-        box-shadow: none;
-    }
-    .latest::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        border: 1px solid var(--border);
-        border-radius: inherit;
-        box-shadow: 0 2px 6px var(--shadow-low);
-    }
-    .latest span {
-        display: none;
-    }
-    .latest svg {
-        width: 18px;
+        border-width: 6px;
     }
 }
 @media (max-height: 355px) {
@@ -2432,5 +2454,45 @@ input[hidden] {
     }
     .setup h1 {
         margin-top: 24px;
+    }
+}
+/* 打印或存为 PDF 时只保留对话正文，并取消滚动容器，否则只有当前一屏。 */
+@media print {
+    .chat,
+    .chat main,
+    .chat .scroll {
+        display: block;
+        height: auto;
+        overflow: visible;
+        container-type: normal;
+    }
+    .chat :is(aside, .compose, .undo, .disclaimer, .icon, .imageActions, .fold),
+    .answerActions:not(:has(.sources)) {
+        display: none;
+    }
+    .content {
+        width: auto;
+        max-width: none;
+    }
+    .chat header {
+        padding-inline: 0;
+    }
+    .question {
+        border: 1px solid var(--border);
+    }
+    .exchange.fresh {
+        min-height: 0;
+    }
+    .folded > div {
+        display: block;
+    }
+    .codeBlock pre {
+        white-space: pre-wrap;
+    }
+    .prose :is(h1, h2, h3, h4) {
+        break-after: avoid;
+    }
+    .prose :is(tr, figure, .equation, .diagramCanvas) {
+        break-inside: avoid;
     }
 }

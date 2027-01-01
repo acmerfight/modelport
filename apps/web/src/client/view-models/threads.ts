@@ -9,7 +9,8 @@ import { type Query, snapshot } from "./state.ts";
 type Listing = { readonly at: number; readonly items: z.infer<typeof threads> };
 type Search = {
     readonly search: string;
-    readonly result: Query<Listing>;
+    // 刷新失败时保留已有列表，只提示原因。
+    readonly result: Query<Listing> | { readonly kind: "failed"; readonly message: string; readonly value: Listing };
     // 搜索结果不含当前对话时，顶栏仍要显示自定义标题。
     readonly names: ReadonlyMap<string, string>;
 };
@@ -29,8 +30,13 @@ function period(updated: number, now: number) {
     }
     return updated >= midnight - 30 * day ? zh.month : zh.earlier;
 }
-export function threadView({ search, result, names }: Search, running: Running, hidden: ReadonlySet<string>) {
-    const listing = result.kind === "ready" ? result.value : { at: 0, items: [] };
+export function threadView(
+    { search, result, names }: Search,
+    running: Running,
+    hidden: ReadonlySet<string>,
+    unread: ReadonlySet<string>,
+) {
+    const listing = "value" in result ? result.value : { at: 0, items: [] };
     const saved = listing.items.filter((item) => !hidden.has(item.id));
     const local = new Set(running.map((item) => item.id));
     const term = search.trim();
@@ -48,6 +54,7 @@ export function threadView({ search, result, names }: Search, running: Running, 
     ];
     return {
         search,
+        unread,
         groups: [...Map.groupBy(entries, (item) => item.label)].map(([label, items]) => ({ label, items })),
         listStatus:
             result.kind === "failed"
@@ -75,7 +82,7 @@ export function createThreads(account: string) {
         const term = search.trim();
         // 刷新同一列表时保留已有结果，避免每次回答结束都闪一下。
         const previous = state.getState();
-        const same = previous.search.trim() === term && previous.result.kind === "ready";
+        const same = previous.search.trim() === term && "value" in previous.result;
         state.setState({ search, result: same ? previous.result : { kind: "loading" } });
         async function load() {
             try {
@@ -97,7 +104,13 @@ export function createThreads(account: string) {
                 }
             } catch (error) {
                 if (!c.signal.aborted) {
-                    state.setState({ result: { kind: "failed", message: notice(error) } });
+                    state.setState(({ result }) => ({
+                        result: {
+                            kind: "failed",
+                            message: notice(error),
+                            ...("value" in result ? { value: result.value } : {}),
+                        },
+                    }));
                 }
             }
         }
