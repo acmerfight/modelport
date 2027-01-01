@@ -615,7 +615,7 @@ scenario(
     },
 );
 scenario(
-    "Given an answer with a comparison and CSV, When reopening it, Then the table has headers and the code block can be copied separately",
+    "Given an answer with a comparison and CSV, When reopening it, Then the table has headers and the code block can be copied and scrolled from the keyboard",
     async (t) => {
         const { admin, create, call } = setup(t);
         const member = await create(await admin(), "alice", first);
@@ -631,7 +631,7 @@ scenario(
         assert.match(html, /<td[^>]*><strong>900<\/strong><\/td>/);
         assert.ok(html.includes(`aria-label="${zh.copyCode}"`));
         assert.ok(html.includes(`aria-label="${zh.copyTable}"`));
-        assert.match(html, /<code[^>]*>City,Seats\nDublin,900\nYork,780/);
+        assert.match(html, /<pre tabindex="0"><code[^>]*>City,Seats\nDublin,900\nYork,780/);
     },
 );
 scenario(

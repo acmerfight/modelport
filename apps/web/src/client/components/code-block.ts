@@ -78,7 +78,7 @@ export function CodeBlock({
     return createElement(
         "div",
         { className: "codeBlock" },
-        createElement("pre", null, content),
+        createElement("pre", { tabIndex: 0 }, content),
         createElement(CopyAction, { label: zh.copyCode, read: () => text, compact: true }),
     );
 }

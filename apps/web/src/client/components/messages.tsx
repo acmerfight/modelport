@@ -230,7 +230,7 @@ export const Messages = memo(function Messages({
                 <div className="answer">
                     {waiting ? (
                         <div className="thinking">
-                            <img width="24" height="24" src="/gull.webp" alt="" />
+                            <img width="36" height="24" src="/gull.webp" alt="" />
                             {activity || zh.typing}
                         </div>
                     ) : (
