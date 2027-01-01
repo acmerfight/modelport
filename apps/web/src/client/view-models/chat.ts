@@ -67,8 +67,10 @@ type Desk = {
     // 读屏只播报这句结果，不朗读生成中的正文。编号让相同的结果也能再次提醒。
     readonly finished: { readonly count: number; readonly message: string };
 };
-type Removal = { readonly id: string; readonly title: string; readonly revision: number };
+type Removal = { readonly id: string; readonly title: string; readonly revision: number; readonly until: number };
 const undoMs = 10000;
+const undoHeldMs = 20000;
+const undoReleasedMs = 3000;
 const pasteLimit = 48000;
 // 剪贴板里的截图总叫 image.png。重名时自动编号，不让用户先去改文件名。
 function uniqueName(name: string, taken: readonly string[]) {
@@ -403,18 +405,20 @@ export function createChat(name: string) {
             active: next.id,
             chats: new Map([...chats].filter(([key]) => key !== id)).set(next.id, next),
             removed: new Set(removed).add(id),
-            removal: { id, title, revision: rows.length },
+            removal: { id, title, revision: rows.length, until: Date.now() + undoMs },
         }));
         texts = new Map([...texts].filter(([key]) => key !== id));
         persist();
         address(false);
         holdRemoval(false);
     }
-    // 指针或焦点停在提示上时暂停倒计时，离开后重新计时。
+    // 准备点撤销时多留一会儿，离开后接着计时。始终有期限，鼠标停着不动也会消失。
     function holdRemoval(held: boolean) {
+        const { removal } = get();
         clearTimeout(undoTimer);
-        if (!held && get().removal) {
-            undoTimer = setTimeout(() => void settleRemoval(), undoMs);
+        if (removal) {
+            const rest = Math.max(removal.until - Date.now(), held ? undoHeldMs : undoReleasedMs);
+            undoTimer = setTimeout(() => void settleRemoval(), rest);
         }
     }
     function restore(id: string) {
