@@ -265,13 +265,13 @@ const responseMessage = (text: string, annotations: readonly unknown[] = []) => 
     content: [{ type: "output_text", text, annotations }],
 });
 scenario(
-    "Given an unfinished answer with a table and prices, When reading its preview and reopening the chat, Then formatting appears early and only the original final text is copied",
+    "Given a streamed table, prices and an equation, When reading the preview and reopening the chat, Then partial math stays hidden and only the original answer is copied",
     async (t) => {
         const { call, admin, create, peer } = setup(t);
         const member = await create(await admin(), "alice", first);
         const id = crypto.randomUUID();
         const prices = zh.used + " $20，" + zh.balance + " $50。";
-        const draft = "## Items\n\n| Price |\n| --- |\n| $20 |\n\n**Next";
+        const draft = "## Items\n\n| Price |\n| --- |\n| $20 |\n\n**Next**\n\n$$\nv=\\frac{2";
         const final = "## Items\n\n" + prices + zh.points + " \\(x^2\\) + $\\frac{a}{b}$";
         peer.replyBody = { chunks: [draft], output: [responseMessage(final)] };
         const response = await call(member, "/chats", { id, revision: 0, text: "estimate" });
@@ -287,6 +287,7 @@ scenario(
         assert.match(preview, /<h2>Items<\/h2>/);
         assert.match(preview, /<td>\$20<\/td>/);
         assert.match(preview, /<strong>Next<\/strong>/);
+        assert.doesNotMatch(preview, /\\frac/);
         const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
         assert.ok(turn);
         assert.equal(copyAnswer(turn), final);

@@ -183,7 +183,9 @@ const Block = memo(function Block({ text, unfinished }: { readonly text: string;
         unfinished && !openFence && text.length <= 16384
             ? remend(text, { linkMode: "text-only", htmlTags: false, cjkAutolinkBoundary: true })
             : text;
-    return renderAnswer(value, [], [], [], openFence);
+    // remend 补上的公式结束符只供解析，不能把半截 LaTeX 当成完整公式。
+    const openMath = value.endsWith("$$") && !text.trimEnd().endsWith("$$");
+    return renderAnswer(value, [], [], [], openFence || openMath);
 });
 
 // 分块只用于预览。最终引用位置相对于完整原文，不能用分块后的偏移量。
