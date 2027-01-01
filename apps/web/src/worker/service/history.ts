@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { stopping, turnLimit } from "../../shared/contracts/api.ts";
+import { rename, stopping, turnLimit } from "../../shared/contracts/api.ts";
 import type { Actor, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
 
@@ -38,6 +38,13 @@ export function history(
                 throw new Fault(404, "missing");
             }
             return rows;
+        },
+        async rename(a: Actor, id: string, body: unknown) {
+            role(a, false);
+            const { title } = parse(rename, body);
+            if (!(await store.rename(a, parse(z.uuid(), id), title))) {
+                throw new Fault(404, "missing");
+            }
         },
         async remove(a: Actor, id: string, revisions: readonly string[]) {
             role(a, false);

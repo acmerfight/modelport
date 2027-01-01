@@ -216,6 +216,15 @@ export const entry = cancellation.omit({ request_id: true }).extend({
     reasoning_effort: effort.optional(),
     text: z.string().trim().min(1).max(messageLimit),
 });
+export const titleLimit = 52;
+// 空标题恢复为自动标题。
+export const rename = z.strictObject({
+    title: z
+        .string()
+        .trim()
+        .max(titleLimit)
+        .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value)),
+});
 export const threads = z.array(
     z.object({ id: z.uuid(), title: z.string(), updated: z.number(), pending: z.boolean().optional() }),
 );

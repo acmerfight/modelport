@@ -346,6 +346,9 @@ textarea::placeholder {
 .limit {
     justify-content: space-between;
 }
+:where(.limit) > span {
+    flex: 1;
+}
 .limit button {
     flex: none;
     min-height: var(--control-size);
@@ -601,10 +604,34 @@ progress::-webkit-progress-value {
 }
 .member {
     border-bottom: 1px solid var(--line);
-    padding: 21px 0;
+    padding: 14px 0;
 }
 .member:first-of-type {
     padding-top: 0;
+}
+.member > .row {
+    gap: 4px;
+}
+:where(.member) .identity {
+    margin-right: auto;
+}
+.memberBalance {
+    flex: none;
+    color: var(--secondary);
+}
+.memberBalance[aria-expanded="true"] {
+    background: var(--active);
+    color: var(--ink);
+}
+:where(.card) .search {
+    margin-bottom: 20px;
+}
+.card .search input:not([type="checkbox"]) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    outline: 0;
 }
 .identity {
     min-width: 0;
@@ -645,10 +672,6 @@ progress::-webkit-progress-value {
 .actions button {
     padding: 7px 9px;
     color: var(--secondary);
-}
-.member .actions button[aria-expanded="true"] {
-    background: var(--active);
-    color: var(--ink);
 }
 :where(.secrets) .actions button {
     padding: 9px 18px;
@@ -722,10 +745,6 @@ progress::-webkit-progress-value {
         font: var(--type-field);
     }
 }
-aside > small {
-    margin: 12px 12px 0;
-    font-weight: 500;
-}
 aside nav {
     flex: 1;
     min-height: 66px;
@@ -735,7 +754,7 @@ aside nav {
 }
 aside nav small {
     display: block;
-    padding: 7px 12px;
+    padding: 12px 12px 4px;
 }
 .chat :where(nav) button {
     width: 100%;
@@ -759,28 +778,25 @@ aside nav span {
 }
 .chat aside .profile {
     border-top: 1px solid var(--line);
-    padding-top: 12px;
+    padding-top: 8px;
 }
-.chat .profile .row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 2px;
+.accountMenu {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 6px;
+    text-align: left;
 }
-.chat .profile .identity {
-    grid-column: 1 / -1;
-    padding-inline: 6px;
+.accountMenu strong {
+    flex: 1;
 }
-.accountAction {
-    min-height: max(40px, var(--control-size));
-    padding: 4px 0;
-    gap: 6px;
-    color: var(--secondary);
-}
-.accountAction svg {
+.accountMenu > svg {
     width: 16px;
     height: 16px;
+    color: var(--muted);
 }
-
+.accountMenu[data-popup-open] {
+    background: var(--active);
+}
 .chat main {
     display: flex;
     position: relative;
@@ -858,6 +874,36 @@ aside nav span {
     --draft-top: 12px;
     position: relative;
     padding-top: 12px;
+}
+.undo {
+    position: absolute;
+    z-index: 2;
+    top: 68px;
+    left: 50%;
+    translate: -50%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 32px);
+    padding: 4px 6px 4px 16px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: var(--on-ink);
+    font: var(--type-body);
+    box-shadow: 0 10px 32px var(--shadow-menu);
+}
+.undo span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.undo button {
+    flex: none;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.undo button:enabled:hover {
+    background: var(--ink-hover);
 }
 .latest {
     position: absolute;
@@ -969,11 +1015,12 @@ aside nav span {
     flex: 0 1 auto;
 }
 .choice:where([data-kind="effort"]) > span {
-    gap: 4px;
+    gap: 0;
 }
 .choice[data-kind="effort"] svg:first-child {
     width: 20px;
     height: 20px;
+    margin-right: 4px;
 }
 .fullLabel,
 .shortLabel {
@@ -1045,7 +1092,17 @@ aside nav span {
 .choiceOption svg {
     width: 17px;
     height: 17px;
-    color: var(--secondary);
+    color: var(--icon, var(--secondary));
+}
+.actionMenu {
+    padding: 5px;
+}
+.actionMenu .choiceOption {
+    padding-right: 20px;
+}
+.choiceOption.danger {
+    --icon: currentColor;
+    color: var(--error);
 }
 .choiceCheck {
     position: absolute;
@@ -1777,9 +1834,6 @@ aside nav span {
     .sideTop {
         margin-bottom: 4px;
     }
-    aside > small {
-        margin-top: 6px;
-    }
     aside nav {
         min-height: 42px;
     }
@@ -2225,9 +2279,6 @@ input[hidden] {
         padding-inline: 2px;
         gap: 2px;
         font: 500 var(--type-caption);
-    }
-    .choice:where([data-kind="effort"]) > span {
-        gap: 3px;
     }
     .choice > svg {
         width: 12px;

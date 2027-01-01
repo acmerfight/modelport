@@ -67,6 +67,9 @@ try {
     apply("0015_stopped_turns.sql");
     assert.equal(db.prepare("SELECT stopped FROM turns WHERE attempt='turn'").get()?.["stopped"], 0);
     assert.throws(() => db.exec("UPDATE turns SET stopped=2"), { errcode: 275 });
+    apply("0016_chat_titles.sql");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM chat_titles").get()?.["n"], 0);
+    assert.throws(() => db.exec("INSERT INTO chat_titles VALUES('m-1','chat','')"), { errcode: 275 });
     db.exec("COMMIT");
     assert.equal(
         db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],

@@ -146,6 +146,10 @@ async function route(r: Request, api: Service) {
         if (get) {
             return Response.json(await api.history(a, id));
         }
+        if (post) {
+            await api.rename(a, id, await body(r, 1024));
+            return noContent();
+        }
         if (r.method === "DELETE") {
             await api.remove(a, id, url.searchParams.getAll("revision"));
             return noContent();
