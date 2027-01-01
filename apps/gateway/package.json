@@ -36,7 +36,7 @@
         "@types/ws": "8.18.2",
         "knip": "6.45.1",
         "openai": "7.59.0",
-        "typescript": "6.0.3"
+        "typescript": "7.1.2"
     },
     "description": "ModelPort local model gateway",
     "bin": {
