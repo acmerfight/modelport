@@ -48,6 +48,26 @@ async function checkJump(page: Page, device: string) {
     assert.ok(await transcript.evaluate((el) => Math.abs(el.scrollTop) <= 1));
 }
 
+// 发送后提问固定在阅读区顶部，回答增长时不能移走。位置在绘制前才校正，所以逐帧等待结果。
+async function isPinned(page: Page) {
+    return page
+        .waitForFunction(
+            () => {
+                const box = document.querySelector(".scroll");
+                const question = document.querySelector(".fresh");
+                const offset =
+                    box && question ? question.getBoundingClientRect().top - box.getBoundingClientRect().top : -1;
+                return offset >= 0 && offset <= 24;
+            },
+            undefined,
+            { timeout: 1000 },
+        )
+        .then(
+            () => true,
+            () => false,
+        );
+}
+
 async function read(page: Page, device: string) {
     let errors = 0;
     page.on("pageerror", () => errors++);
@@ -90,7 +110,7 @@ async function read(page: Page, device: string) {
     await live.or(done).first().waitFor({ timeout: 120000 });
     const firstMs = Math.round(performance.now() - start);
     let previews = 0;
-    let detached = 0;
+    let moved = 0;
     for (const [name, selector] of Object.entries({
         intro: "p",
         table: "tbody tr",
@@ -104,33 +124,22 @@ async function read(page: Page, device: string) {
             break;
         }
         await snap(`live-${name}`);
-        if (await page.locator(".latest").isVisible()) {
-            detached++;
+        if (!(await isPinned(page))) {
+            moved++;
         }
         if (await live.isVisible()) {
             previews++;
         }
     }
     await done.waitFor({ timeout: 120000 });
-    console.log(device, sent.model, { firstMs, totalMs: Math.round(performance.now() - start), previews, detached });
+    console.log(device, sent.model, { firstMs, totalMs: Math.round(performance.now() - start), previews, moved });
     const picker = page.locator('.choice[data-kind="model"]');
     const replyModel = done.locator(":scope > small");
     assert.equal(await picker.locator(".fullLabel").textContent(), model);
     assert.equal(await replyModel.count(), 0);
     await snap("done");
-    const placement = await page.waitForFunction(() => {
-        if (document.querySelector(".latest")) {
-            return "detached";
-        }
-        const box = document.querySelector(".scroll");
-        const content = document.querySelector(".scroll > .content");
-        return box && content && content.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1
-            ? "visible"
-            : null;
-    });
-    const atEnd = (await placement.jsonValue()) === "visible";
-    await placement.dispose();
-    console.log(device, { atEnd });
+    const pinned = await isPinned(page);
+    console.log(device, { pinned });
     await checkJump(page, device);
     const body = page.locator(".prose");
     const blocks = {
@@ -165,20 +174,16 @@ async function read(page: Page, device: string) {
     console.log(device, "reopening saved conversation");
     await page.reload();
     await page.waitForSelector('.choice[data-kind="model"]:enabled');
-    if (!(await body.isVisible())) {
-        if (device === "phone") {
-            await page.getByRole("button", { name: zh.menu, exact: true }).click();
-        }
-        await page.locator("aside nav button").first().click();
-    }
+    // 每段对话有独立地址，刷新后直接回到原处。
+    await body.waitFor();
     await page.locator(".diagram").first().scrollIntoViewIfNeeded();
     await page.waitForSelector(".diagramCanvas img");
     await page.waitForSelector(".equation .katex");
     await snap("restored");
     assert.ok(
         previews > 0 &&
-            detached === 0 &&
-            atEnd &&
+            moved === 0 &&
+            pinned &&
             links > 0 &&
             anchors > 0 &&
             text.length > 500 &&
