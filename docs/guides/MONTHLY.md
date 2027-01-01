@@ -51,6 +51,7 @@ metadata:
 排队不占点。开始推理前，SQLite 在同一个写事务内检查账号、账期、幂等键、余额及其他请求的预留，再写入本次预留。结算使用原账期，不占用其他在途请求的预留。拒绝不扣点。运行中的预留有效期 120 秒，每 30 秒续期。
 
 - **网页生成**。网关先保存结果及用量，最多等待 15 分钟。Worker 用 [D1 的事务批处理](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch) 一起保存历史和回执，按[事务发件箱模式](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)重试确认。网关在一个事务内记录确认、清除暂存内容并结算。重复确认不会再次扣费。确认前禁止人工入账，取消或过期的未确认请求免扣。即使历史已保存，若回执始终未送达，网关也不会追扣。确认后用量缺失或冲突的记录需人工核对。
+- **网页自动标题**。与网页生成使用同一套预留、回执和确认流程，每个标题是一笔独立的 GPT-6 Luna 扣费，通常不到 0.1 点。
 - **个人 API**。网关根据完成或截断的终态用量结算，无法判断外部客户端是否保存或显示了结果。缺少可靠终态时不估扣，转入待核对。结算写入失败后最多重试三次，只写账本，不重发推理。
 
 `GET /v1/usage` 中 `remaining_points` 是已结算后的余额，`reserved_points` 是生效的预留，`available_points` 是扣除预留后的可用点数。`pending` 包括执行中、等待交付确认和待复核的记录，`pending_review` 统计已无有效预留的待核对项。网关启动及每分钟清理过期的未确认记录。
