@@ -1311,6 +1311,39 @@ aside nav a[aria-current="page"] {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+.question blockquote {
+    margin: 8px 0;
+    padding-left: 10px;
+    border-left: 2px solid var(--border);
+    color: var(--muted);
+}
+.question blockquote:first-child {
+    margin-top: 0;
+}
+.question blockquote:last-child {
+    margin-bottom: 0;
+}
+/* 跟随选中的文字浮现，不占正文位置。 */
+.quote {
+    position: fixed;
+    z-index: 2;
+    gap: 6px;
+    width: 84px;
+    height: 44px;
+    padding: 0;
+    border: 4px solid transparent;
+    border-radius: 12px;
+    white-space: nowrap;
+    background: var(--ink) padding-box;
+    color: var(--on-ink);
+}
+.quote svg {
+    width: 16px;
+    height: 16px;
+}
+.quote:enabled:hover {
+    background-color: var(--ink-hover);
+}
 .fold {
     min-height: 32px;
     margin: 4px 0 0 -8px;

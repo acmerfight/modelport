@@ -1,4 +1,4 @@
-import { ArrowDown, Ellipsis, PanelLeft, Pencil, Plus, SquarePen, Trash2 } from "lucide-react";
+import { ArrowDown, Check, Copy, Ellipsis, PanelLeft, Pencil, Plus, SquarePen, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Turn } from "../../shared/contracts/api.ts";
@@ -6,6 +6,7 @@ import { zh } from "../../shared/locale/zh.ts";
 import type { ChatActions, ChatView } from "../view-models/chat.ts";
 import type { Profile } from "../view-models/session.ts";
 import type { ListState } from "../view-models/threads.ts";
+import { copyConversation } from "./answer.ts";
 import { Balance, Brand, Logout, useConfirmation, Warning } from "./common.tsx";
 import { Composer } from "./composer.tsx";
 import { CopyAction } from "./copy.ts";
@@ -15,6 +16,7 @@ import { newChatKeys, warnBeforeLeaving } from "./navigation.ts";
 import { ThreadList } from "./thread-list.tsx";
 import { DiagramScope } from "./utils/diagram-renderer.tsx";
 import { Matches } from "./utils/matches.tsx";
+import { QuoteSelection } from "./utils/quote.tsx";
 import { useTranscript } from "./utils/use-transcript.ts";
 
 const compact = matchMedia("(width < 1024px)");
@@ -79,6 +81,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
     const [menu, toggle] = useState(false);
     const [narrow, setNarrow] = useState(compact.matches);
     const [renaming, setRenaming] = useState(false);
+    const [copied, setCopied] = useState<"ready" | "copied" | "failed">("ready");
     const searchField = useRef<HTMLInputElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const { confirm, dialog } = useConfirmation();
@@ -257,6 +260,24 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
         }
         await actions.regenerate();
     }
+    async function copyAll() {
+        try {
+            await navigator.clipboard.writeText(copyConversation(title ?? zh.newChat, rows));
+            setCopied("copied");
+        } catch {
+            setCopied("failed");
+        }
+    }
+    function quote(text: string) {
+        actions.quote(text);
+        // 等输入框更新后把光标放到引用后面，直接写问题。
+        requestAnimationFrame(() => {
+            const box = field.current;
+            box?.focus();
+            box?.setSelectionRange(box.value.length, box.value.length);
+            box?.scrollTo(0, box.scrollHeight);
+        });
+    }
     function revise() {
         actions.revise();
         field.current?.focus();
@@ -364,11 +385,20 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                                     label={zh.chatActions}
                                     className="icon"
                                     disabled={locked}
+                                    onOpen={() => setCopied("ready")}
                                     items={[
                                         {
                                             label: zh.rename,
                                             icon: <Pencil />,
                                             run: () => setRenaming(true),
+                                        },
+                                        {
+                                            stay: "copy",
+                                            label: { ready: zh.copyChat, copied: zh.copied, failed: zh.copyChatFailed }[
+                                                copied
+                                            ],
+                                            icon: copied === "copied" ? <Check /> : <Copy />,
+                                            run: () => void copyAll(),
                                         },
                                         { label: zh.remove, icon: <Trash2 />, danger: true, run: remove },
                                     ]}
@@ -414,6 +444,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                         </div>
                     )}
                 </div>
+                {!busy && <QuoteSelection log={log} quote={quote} />}
                 {data.removal && (
                     <div
                         className="undo"

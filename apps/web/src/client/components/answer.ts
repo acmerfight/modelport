@@ -86,6 +86,16 @@ export function copyAnswer(turn: Turn) {
     return lines.join("\n");
 }
 
+// 整段对话按 Markdown 复制，方便存入笔记或转发。
+export function copyConversation(title: string, turns: readonly Turn[]) {
+    const parts = turns.map((turn) => {
+        const files = turn.files?.length ? zh.attached(turn.files.map((file) => file.name)) : "";
+        const answer = [copyAnswer(turn), turn.image ? zh.generated : ""];
+        return [zh.speakers.question, turn.question, files, zh.speakers.answer, ...answer].filter(Boolean).join("\n\n");
+    });
+    return ["# " + title, ...parts].join("\n\n");
+}
+
 export function renderAnswer(
     answer: string,
     sources: readonly Source[] = [],

@@ -56,12 +56,26 @@ function isLong(text: string) {
     const width = Array.from(text).reduce((sum, letter) => sum + (letter.charCodeAt(0) > 255 ? 1 : 0.5), 0);
     return width > 300 || text.split("\n").length > 10;
 }
+// 引用的段落以 “> ” 开头，显示成引用块，其余文字保持原样。
+function quoted(text: string) {
+    const parts = text.split(/((?:^> ?.*(?:\n|$))+)/m);
+    if (parts.length === 1) {
+        return text;
+    }
+    const blocks = parts.map((part) => part.replace(/^\n+|\n+$/g, "")).filter(Boolean);
+    return blocks.map((part, index) => {
+        const quote = /^> ?/.test(part);
+        const Block = quote ? "blockquote" : "div";
+        // biome-ignore lint/suspicious/noArrayIndexKey: 提问发出后不再变化，段落没有其他标识。
+        return <Block key={index}>{quote ? part.replace(/^> ?/gm, "") : part}</Block>;
+    });
+}
 function Question({ text }: { readonly text: string }) {
     const [open, setOpen] = useState(false);
     const long = isLong(text);
     return (
         <div className={long && !open ? "question folded" : "question"}>
-            <div>{text}</div>
+            <div>{quoted(text)}</div>
             {long && (
                 <button type="button" className="fold" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
                     {open ? zh.showLess : zh.showAll}

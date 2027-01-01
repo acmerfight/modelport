@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { scenario } from "@modelport/testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { z } from "zod";
-import { renderAnswer } from "../src/client/components/answer.ts";
+import { copyConversation, renderAnswer } from "../src/client/components/answer.ts";
 import { history, threads } from "../src/shared/contracts/api.ts";
 import { zh } from "../src/shared/locale/zh.ts";
 import { first, password, type Session, second, setup, signIn } from "./support/chat.ts";
@@ -742,6 +742,30 @@ scenario(
         assert.ok(html.includes(`aria-label="${zh.copyCode}"`));
         assert.ok(html.includes(`aria-label="${zh.copyTable}"`));
         assert.match(html, /<pre tabindex="0"><code[^>]*>City,Seats\nDublin,900\nYork,780/);
+    },
+);
+scenario(
+    "Given a chat with a file and two turns, When copying the whole chat, Then the text names each speaker in order and keeps the original Markdown",
+    async (t) => {
+        const { admin, create, call } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const files = [{ name: "plan.txt", kind: "document", text: "draft", images: [] }];
+        const asked = ["**First** point", "> First point\n\nWhy?"];
+        for (const [revision, text] of asked.entries()) {
+            const sent = await call(member, "/chats", { id, revision, text, ...(revision ? {} : { files }) });
+            assert.match(await sent.text(), /done/);
+        }
+        const turns = history.parse(await (await call(member, "/chats/" + id)).json());
+        const copied = copyConversation("Plan", turns);
+        const { question, answer } = zh.speakers;
+        const order = ["# Plan", question, asked[0], "plan.txt", answer, turns[0]?.answer, question, asked[1], answer];
+        let from = 0;
+        for (const part of order) {
+            const at = copied.indexOf(part ?? "missing", from);
+            assert.ok(at >= from, part);
+            from = at + 1;
+        }
     },
 );
 scenario(
