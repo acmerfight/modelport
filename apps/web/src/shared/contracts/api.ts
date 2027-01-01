@@ -204,7 +204,12 @@ export const cancellation = z.strictObject({
         .max(turnLimit - 1),
     request_id: z.uuid(),
 });
+export const answerLimit = 200000;
+// 停止时附上页面已显示的正文。旧页面不带正文，仍只撤销生成。
+export const stopping = cancellation.extend({ answer: z.string().max(answerLimit).optional() });
+export const stopped = z.object({ kept: z.boolean() });
 export const entry = cancellation.omit({ request_id: true }).extend({
+    replace: z.boolean().default(false),
     files: attachments.default([]),
     mode: mode.default("chat"),
     model: modelId.optional(),
@@ -242,7 +247,7 @@ const anchor = z.strictObject({
 export type Citation = Value<z.infer<typeof anchor>>;
 export const citations = z.array(anchor).max(citationLimit);
 const output = z.object({
-    answer: z.string().max(200000),
+    answer: z.string().max(answerLimit),
     sources: sources.optional(),
     references: sources.optional(),
     citations: citations.optional(),
@@ -254,6 +259,7 @@ export const history = z.array(
         model: modelId.nullish(),
         files: labels.optional(),
         question: z.string(),
+        stopped: z.boolean().optional(),
     }),
 );
 export const event = z.discriminatedUnion("type", [

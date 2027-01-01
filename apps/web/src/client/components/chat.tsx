@@ -25,6 +25,7 @@ type Props = {
 };
 export function Chat({ data, threads, profile, label, actions }: Props) {
     const { id, rows, pending, activity, busy, empty, dirty, locked, title, ready, recovery, balance, tools } = data;
+    const { unsaved } = data;
 
     const { search } = threads;
     const { find } = actions;
@@ -32,15 +33,21 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
     const field = useRef<HTMLTextAreaElement>(null);
     const { confirm, dialog } = useConfirmation();
     const drawer = menu && compact.matches;
-    const { away, match, locate, log, content, position, latest, seekTo } = useTranscript(rows, pending);
+    const { away, match, fresh, locate, log, content, position, latest, begin, seekTo } = useTranscript(rows, pending);
     const panelButton = useRef<HTMLButtonElement>(null),
         closeButton = useRef<HTMLButtonElement>(null);
     useEffect(() => {
-        if (dirty) {
+        if (unsaved) {
             window.addEventListener("beforeunload", warnBeforeLeaving);
         }
         return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
-    }, [dirty]);
+    }, [unsaved]);
+    useEffect(() => {
+        document.title = title ? title + " · ModelPort" : zh.brand;
+        return () => {
+            document.title = zh.brand;
+        };
+    }, [title]);
     useEffect(() => {
         const restore = () => toggle(false);
         compact.addEventListener("change", restore);
@@ -72,18 +79,30 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
             field.current?.focus();
         }
     }
-    async function open(target: string, remove = false) {
-        const turns = await actions.open(target, remove);
+    async function open(target: string) {
+        const turns = await actions.open(target);
         if (turns) {
             focused(turns);
         }
     }
+    async function remove() {
+        if (await actions.remove()) {
+            focused([]);
+        }
+    }
     async function ask() {
         if (ready) {
-            latest();
+            begin(data.editing ? rows.length - 1 : rows.length);
             await actions.ask();
-            field.current?.focus();
         }
+    }
+    async function regenerate() {
+        begin(rows.length - 1);
+        await actions.regenerate();
+    }
+    function revise() {
+        actions.revise();
+        field.current?.focus();
     }
     const add = useCallback<ChatActions["add"]>(
         async (items, reference) => {
@@ -104,19 +123,11 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
         confirm({ ...data.leave, apply: exit });
     }
     function navigate(target?: string) {
-        const apply = () => {
-            if (target) {
-                void open(target);
-            } else {
-                actions.newChat();
-                focused([]);
-            }
-        };
-        const decision = data.discard(target);
-        if (decision) {
-            confirm({ ...decision, apply });
+        if (target) {
+            void open(target);
         } else {
-            apply();
+            actions.newChat();
+            focused([]);
         }
     }
     const split = menu ? "chat expanded" : "chat";
@@ -145,7 +156,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                         <PanelLeft />
                     </button>
                 </div>
-                <button type="button" className="new" disabled={locked} onClick={() => navigate()}>
+                <button type="button" className="new" onClick={() => navigate()}>
                     <SquarePen />
                     {zh.newChat}
                 </button>
@@ -158,7 +169,6 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                         locate(undefined);
                     }}
                     id={id}
-                    locked={locked}
                     navigate={navigate}
                 />
                 <Balance balance={balance} member />
@@ -193,7 +203,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                                     onClick={() => {
                                         confirm({
                                             ...data.deletion,
-                                            apply: () => void open(id, true),
+                                            apply: () => void remove(),
                                         });
                                     }}
                                 >
@@ -203,7 +213,6 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                             <button
                                 type="button"
                                 className="icon mobile"
-                                disabled={locked}
                                 title={zh.newChat}
                                 aria-label={zh.newChat}
                                 onClick={() => navigate()}
@@ -217,7 +226,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                     {!empty && (
                         <div className="content" role="log" ref={content}>
                             <DiagramScope key={id}>
-                                {rows.map((turn) => (
+                                {rows.map((turn, index) => (
                                     <Messages
                                         image={actions.image}
                                         key={id + "-" + turn.seq}
@@ -225,10 +234,21 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                                         showModel={data.showReplyModels}
                                         onUse={turn.image && !locked ? add : undefined}
                                         canEdit={Boolean(turn.image && tools.image)}
+                                        fresh={turn.seq === fresh}
+                                        onRevise={index === rows.length - 1 && data.revisable ? revise : undefined}
+                                        onRegenerate={
+                                            index === rows.length - 1 && data.regenerable ? regenerate : undefined
+                                        }
                                     />
                                 ))}
                                 {pending && (
-                                    <Messages image={actions.image} activity={activity} turn={pending} streaming />
+                                    <Messages
+                                        image={actions.image}
+                                        activity={activity}
+                                        turn={pending}
+                                        fresh={pending.seq === fresh}
+                                        streaming
+                                    />
                                 )}
                             </DiagramScope>
                         </div>

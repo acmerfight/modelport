@@ -839,6 +839,7 @@ aside nav span {
     flex: 1;
     overflow-anchor: none;
     overscroll-behavior: contain;
+    container-type: size;
     overflow: auto;
 }
 .empty .scroll {
@@ -1144,7 +1145,7 @@ aside nav span {
 .intent img {
     flex: none;
 }
-.intent svg {
+.intent svg:last-child {
     margin-left: auto;
     color: var(--muted);
 }
@@ -1213,7 +1214,6 @@ aside nav span {
     font: var(--type-reading);
 }
 .question {
-    margin-left: auto;
     background: var(--rail);
     padding: 8px 12px;
     width: fit-content;
@@ -1224,6 +1224,16 @@ aside nav span {
 }
 .exchange + .exchange {
     margin-top: 32px;
+}
+/* 给刚发送的问题留出一屏，让它停在顶部，回答向下展开。 */
+.exchange.fresh {
+    min-height: calc(100cqh - 32px);
+}
+.asked {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    gap: 4px;
 }
 .reply {
     margin-top: 24px;
@@ -1468,7 +1478,7 @@ aside nav span {
     color: var(--secondary);
     font-weight: 500;
 }
-:where(.answer) .icon svg {
+:where(.answer, .asked) .icon svg {
     width: 16px;
     height: 16px;
 }
@@ -1637,7 +1647,7 @@ aside nav span {
         padding-block: 24px 12px;
     }
     .question {
-        max-width: 88%;
+        max-width: min(88%, 100% - var(--control-size) - 4px);
     }
     .tableScroll :is(th, td) {
         padding-inline: 6px;

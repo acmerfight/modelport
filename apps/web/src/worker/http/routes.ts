@@ -1,3 +1,4 @@
+import { answerLimit } from "../../shared/contracts/api.ts";
 import { Fault, fault } from "../domain/error.ts";
 import type { chatService } from "../service/chat.ts";
 
@@ -117,8 +118,8 @@ async function route(r: Request, api: Service) {
         return Response.json(await api.search(a, await body(r)));
     }
     if (path === "/chats/cancel" && post) {
-        await api.cancel(a, await body(r, 1024));
-        return noContent();
+        const outcome = await api.cancel(a, await body(r, answerLimit * 4));
+        return outcome ? Response.json(outcome) : noContent();
     }
     if (path === "/chats") {
         if (get) {

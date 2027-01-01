@@ -39,10 +39,12 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                 requestId: parse(cancellation.shape.request_id, requestId ?? unique),
             };
             await limit("chat:" + a.name, 30);
-            const turns = await store.turns(a, input.id);
-            if (turns.length !== input.revision) {
+            const saved = await store.turns(a, input.id);
+            if (saved.length !== input.revision + (input.replace ? 1 : 0)) {
                 throw new Fault(409, "changed");
             }
+            // 替换末轮时，原回答只在新回答落库的事务里删除。
+            const turns = saved.slice(0, input.revision);
             if (turns.reduce((n, t) => n + t.answer.length + t.question.length, 0) > 180000) {
                 throw new Fault(413, "context");
             }

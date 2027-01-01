@@ -1,4 +1,4 @@
-import { ArrowUp, LoaderCircle, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, LoaderCircle, Paperclip, Pencil, Square, X } from "lucide-react";
 
 import { type RefObject, useRef, useState } from "react";
 import { accepted } from "../../shared/contracts/accepted.ts";
@@ -37,6 +37,8 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
         tooLong,
         models,
         suggestions,
+        editing,
+        revisingHint,
     } = state;
     const { write, chooseIntent, chooseTool } = actions;
     const [drag, over] = useState(false);
@@ -60,7 +62,24 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                     void ask();
                 }}
             >
-                {!pending && files.length > 0 && (
+                {editing && (
+                    <button
+                        className="intent"
+                        type="button"
+                        disabled={locked}
+                        aria-label={zh.keepOriginal}
+                        title={zh.keepOriginal}
+                        onClick={() => {
+                            actions.keepOriginal();
+                            field.current?.focus();
+                        }}
+                    >
+                        <Pencil />
+                        <span>{revisingHint}</span>
+                        <X />
+                    </button>
+                )}
+                {files.length > 0 && (
                     <div className="uploads">
                         {files.map((f) => (
                             <FileChip
@@ -87,7 +106,7 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         </button>
                     </div>
                 )}
-                {intent && !pending && (
+                {intent && (
                     <button
                         className="intent"
                         type="button"
@@ -109,7 +128,7 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                     aria-label={zh.messageLabel}
                     placeholder={drag ? zh.drop : needsPhoto ? zh.addPhoto : hint}
                     value={text}
-                    readOnly={busy || pending}
+                    readOnly={busy}
                     aria-invalid={tooLong}
                     onChange={(e) => write(e.target.value)}
                     onPaste={(e) => {
@@ -119,6 +138,14 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         }
                     }}
                     onKeyDown={(e) => {
+                        if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                            if (pending) {
+                                actions.cancel();
+                            } else if (editing) {
+                                actions.keepOriginal();
+                            }
+                            return;
+                        }
                         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                             e.preventDefault();
                             void ask();

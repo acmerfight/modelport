@@ -5,10 +5,9 @@ import type { ListState } from "../view-models/threads.ts";
 type Props = ListState & {
     readonly find: (value: string) => void;
     readonly id: string;
-    readonly locked: boolean;
     readonly navigate: (id: string) => void;
 };
-export function ThreadList({ list, listStatus, search, find, id, locked, navigate }: Props) {
+export function ThreadList({ list, listStatus, search, find, id, navigate }: Props) {
     const term = search.trim();
     return (
         <>
@@ -36,7 +35,7 @@ export function ThreadList({ list, listStatus, search, find, id, locked, navigat
                         <button
                             type="button"
                             key={t.id}
-                            disabled={locked || t.pending}
+                            disabled={t.blocked}
                             aria-current={id === t.id}
                             onClick={() => navigate(t.id)}
                         >
