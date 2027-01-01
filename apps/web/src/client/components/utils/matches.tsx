@@ -56,7 +56,7 @@ export function Matches({
         const { hit, count } = locate(box, selection.term, selection.index);
         setTotal(count);
         if (!hit) {
-            box.scrollTop = box.scrollHeight;
+            box.scrollTop = 0;
             return;
         }
         if (CSS.highlights) {
