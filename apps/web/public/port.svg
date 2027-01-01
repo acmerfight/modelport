@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
   <title>ModelPort</title>
+  <style>@media (prefers-color-scheme: dark) { .sea { fill: #a9c0cb } .mist { fill: #161b1f } }</style>
   <circle cx="20" cy="14" r="11.7" fill="#de4923"/>
-  <path d="M1 19q6-4 13-2t13 0q8-2 12 1v12H1Z" fill="#faf9f5"/>
-  <path d="M1 21q5-4 12-2t14 .3q7-2.3 12-.2l-.4 3.5q-5-2-11 .1-7 2.6-14.5.3-6-2-11.2 1.4Zm2.5 6q3.5-2.5 10-.8t14 .1q5-1.6 10-.4l-2 3.6q-3-1-8 .5-7 2.3-14.6.1-4.5-1.5-7.3.1Zm6 6q1.8-.6 5 .4 6 1.7 13-.2l4-.7Q21 42 9.5 33Z" fill="#182b38"/>
+  <path d="M1 19q6-4 13-2t13 0q8-2 12 1v12H1Z" fill="#faf9f5" class="mist"/>
+  <path d="M1 21q5-4 12-2t14 .3q7-2.3 12-.2l-.4 3.5q-5-2-11 .1-7 2.6-14.5.3-6-2-11.2 1.4Zm2.5 6q3.5-2.5 10-.8t14 .1q5-1.6 10-.4l-2 3.6q-3-1-8 .5-7 2.3-14.6.1-4.5-1.5-7.3.1Zm6 6q1.8-.6 5 .4 6 1.7 13-.2l4-.7Q21 42 9.5 33Z" fill="#182b38" class="sea"/>
 </svg>

@@ -182,7 +182,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                         <Matches log={log} selection={match} select={locate} />
                     ) : (
                         <>
-                            {empty ? <Brand /> : <strong>{title ?? zh.newChat}</strong>}
+                            {empty ? <Brand /> : <h1>{title ?? zh.newChat}</h1>}
                             {rows.length > 0 && (
                                 <button
                                     type="button"

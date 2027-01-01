@@ -1,7 +1,8 @@
 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+ <style>@media (prefers-color-scheme: dark) { .edge { stroke: #9fb0b8 } .cap { fill: #9fb0b8 } }</style>
  <g transform="rotate(-7 18 18)" fill="#1c2a32">
-  <path d="M5 7h6v4H5zm8 4 2-6h8l2 6Z"/>
-  <path d="M4 10q12 .5 28 0 2 0 2 2v15q0 2-2 2H4q-2 0-2-2V12q0-2 2-2" fill="#fff6e4" stroke="#1c2a32" stroke-width="1.7"/>
+  <path class="cap" d="M5 7h6v4H5zm8 4 2-6h8l2 6Z"/>
+  <path class="edge" d="M4 10q12 .5 28 0 2 0 2 2v15q0 2-2 2H4q-2 0-2-2V12q0-2 2-2" fill="#fff6e4" stroke="#1c2a32" stroke-width="1.7"/>
   <path d="M2 15q13-1 32 0v12H2Z"/>
   <circle cx="18" cy="20" r="8.5" fill="#fff6e4" stroke="#1c2a32" stroke-width="1.8"/>
   <circle cx="18" cy="20" r="6.2"/>

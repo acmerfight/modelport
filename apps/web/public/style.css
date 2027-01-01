@@ -15,6 +15,7 @@
     --line: #deded5;
     --border: #cecec5;
     --field-line: #858d89;
+    --field-focus: #394e59;
     --field-radius: 10px;
     --control-size: 36px;
     --hover: #171f250d;
@@ -24,6 +25,22 @@
     --tint: #fbede4;
     --error: #972b1c;
     --error-hover: #792216;
+    --action: #c63f1b;
+    --action-hover: #a93110;
+    --destructive: #972b1c;
+    --on-ink: #fff;
+    --ink-hover: #303e46;
+    --avatar: #e3e0d6;
+    --idle: #e8e8e2;
+    --idle-ink: #787c74;
+    --placeholder: #696f6b;
+    --mark: #ffd594;
+    --selected: #fff;
+    --scrim: #17212750;
+    --fade: #192e3c14;
+    --shadow-low: #33281a10;
+    --shadow-menu: #192e3c18;
+    --shadow-dialog: #171c222b;
     --green: #2d674b;
     --mint: #e5f2e9;
     --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -33,32 +50,68 @@
     --type-page: 600 1.5rem / calc(32 / 24) var(--sans);
     --type-title: 600 1.25rem / 1.4 var(--sans);
     --type-section: 600 1rem / 1.5 var(--sans);
-    --type-reading: 0.875rem / calc(24 / 14) var(--sans);
-    --type-table: 0.8125rem / calc(22 / 13) var(--sans);
+    --type-answer-title: 600 1.375rem / calc(32 / 22) var(--sans);
+    --type-answer-section: 600 1.1875rem / calc(28 / 19) var(--sans);
+    --type-answer-topic: 600 1.0625rem / calc(28 / 17) var(--sans);
+    --type-reading: 1rem / 1.75 var(--sans);
+    --type-table: 0.875rem / calc(22 / 14) var(--sans);
     --type-body: 0.875rem / calc(22 / 14) var(--sans);
     --type-ui: 0.875rem / calc(20 / 14) var(--sans);
     --type-label: 500 var(--type-ui);
     --type-caption: 0.8125rem / calc(20 / 13) var(--sans);
     --type-field: 1rem / 1.5 var(--sans);
-    --type-entry: var(--type-reading);
     --type-code: 0.8125rem / calc(20 / 13) var(--mono);
     --type-brand: bold 1.5rem / 1 var(--wordmark);
-    --type-brand-compact: bold 1.25rem / 1 var(--wordmark);
+    --type-brand-compact: bold min(1.25rem, 28px) / 1 var(--wordmark);
+    color-scheme: light dark;
     background: var(--paper);
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
 }
+@media (prefers-color-scheme: dark) {
+    :root {
+        --paper: #161b1f;
+        --rail: #1e2428;
+        --white: #22292e;
+        --ink: #e9e6de;
+        --secondary: #c3c9c8;
+        --muted: #9da5a3;
+        --line: #30383d;
+        --border: #3f484d;
+        --field-line: #78827f;
+        --field-focus: #a9b1af;
+        --hover: #ffffff12;
+        --active: #323b40;
+        --sun: #ee7350;
+        --rust: #f0906f;
+        --tint: #3a251e;
+        --error: #f4a594;
+        --green: #8ecba9;
+        --mint: #1f3329;
+        --on-ink: #161b1f;
+        --ink-hover: #cfd2cd;
+        --avatar: #394349;
+        --idle: #30383d;
+        --idle-ink: #8d9692;
+        --placeholder: #9da5a3;
+        --mark: #75521b;
+        --selected: #3a444a;
+        --scrim: #0009;
+        --fade: #0006;
+        --shadow-low: #0005;
+        --shadow-menu: #0008;
+        --shadow-dialog: #000a;
+    }
+}
 @media (any-pointer: coarse), (width < 768px) {
     :root {
         --control-size: 44px;
-        --type-entry: var(--type-field);
     }
 }
 @media (width < 768px) {
     :root {
         --type-brand: var(--type-brand-compact);
-        --type-reading: 0.9375rem / calc(26 / 15) var(--sans);
-        --type-table: var(--type-body);
+        --type-reading: 1rem / 1.625 var(--sans);
     }
 }
 @media (max-height: 560px) {
@@ -169,13 +222,13 @@ svg {
     background: var(--tint);
 }
 .solid {
-    color: var(--white);
+    color: var(--on-ink);
     background: var(--ink);
     min-height: 44px;
     gap: 12px;
 }
 .solid:enabled:hover {
-    background: #303e46;
+    background: var(--ink-hover);
 }
 .row,
 .sideTop {
@@ -209,7 +262,7 @@ input {
 }
 input::placeholder,
 textarea::placeholder {
-    color: #696f6b;
+    color: var(--placeholder);
 }
 .control,
 .card input:not([type="checkbox"]),
@@ -230,11 +283,15 @@ textarea::placeholder {
 .control:focus-within,
 .card input:not([type="checkbox"]):focus,
 .secrets input:focus,
-.draft:has(textarea:focus),
 .search:focus-within {
     border-color: transparent;
     outline: 2px solid var(--secondary);
     outline-offset: 2px;
+}
+/* 输入框几乎总有焦点。只加深边界，把 2px 描边留给需要定位的控件。 */
+.draft:has(textarea:focus) {
+    border-color: var(--field-focus);
+    box-shadow: 0 2px 12px var(--shadow-low);
 }
 .control {
     padding: 0 14px;
@@ -361,7 +418,7 @@ textarea::placeholder {
 }
 aside nav span,
 .chip b,
-.chat :where(header) strong {
+.chat :where(header) h1 {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -379,7 +436,7 @@ aside nav span,
     border-radius: 50%;
     font: var(--type-label);
     color: var(--secondary);
-    background: #e3e0d6;
+    background: var(--avatar);
 }
 .balance {
     font: var(--type-body);
@@ -448,11 +505,11 @@ progress::-webkit-progress-value {
     background: var(--paper);
     color: var(--ink);
     overflow-wrap: anywhere;
-    box-shadow: 0 24px 70px #171c222b;
+    box-shadow: 0 24px 70px var(--shadow-dialog);
 }
 .decision::backdrop,
 .backdrop {
-    background: #17212750;
+    background: var(--scrim);
 }
 .decision p {
     margin: 10px 0 24px;
@@ -471,14 +528,15 @@ progress::-webkit-progress-value {
 }
 .decision button[value="apply"] {
     background: var(--ink);
-    color: white;
+    color: var(--on-ink);
     border-color: transparent;
 }
 .decision button[value="apply"]:hover {
     background: var(--secondary);
 }
 .decision button[value="apply"].destructive {
-    background: var(--error);
+    background: var(--destructive);
+    color: #fff;
 }
 .decision button[value="apply"].destructive:hover {
     background: var(--error-hover);
@@ -636,8 +694,6 @@ progress::-webkit-progress-value {
 .sideTop .brand {
     font: var(--type-brand-compact);
     gap: 8px;
-    white-space: normal;
-    overflow-wrap: anywhere;
 }
 .new,
 .search {
@@ -741,7 +797,7 @@ aside nav span {
 }
 ::highlight(found) {
     color: var(--ink);
-    background-color: #ffd594;
+    background-color: var(--mark);
 }
 .matches {
     display: flex;
@@ -759,7 +815,7 @@ aside nav span {
     margin-inline: 4px;
     color: var(--secondary);
 }
-.chat header strong {
+.chat :where(header) h1 {
     font: var(--type-label);
     flex: 1;
 }
@@ -811,7 +867,7 @@ aside nav span {
     color: var(--ink);
     border: 1px solid var(--border);
     border-radius: 32px;
-    box-shadow: 0 2px 12px #33281a10;
+    box-shadow: 0 2px 12px var(--shadow-low);
     min-height: var(--control-size);
     padding: 5px 13px;
     z-index: 1;
@@ -830,20 +886,21 @@ aside nav span {
 }
 .greeting {
     display: flex;
+    flex-direction: column-reverse;
     align-items: center;
-    justify-content: space-between;
     container-type: inline-size;
 }
 .greeting h1 {
     font-family: var(--display);
-    padding-bottom: 8px;
+    padding-bottom: 28px;
+    text-align: center;
     text-wrap: balance;
 }
 .greeting::after {
     content: "";
-    width: 42%;
+    width: min(66%, 288px);
     aspect-ratio: 330 / 126;
-    margin: 0 4% 10px 0;
+    margin-bottom: 12px;
     background: url("/harbor.svg") center / contain no-repeat;
 }
 .draft {
@@ -859,7 +916,7 @@ aside nav span {
     outline-offset: 3px;
 }
 .draft textarea {
-    font: var(--type-entry);
+    font: var(--type-field);
     resize: none;
     outline: none;
     field-sizing: content;
@@ -933,9 +990,7 @@ aside nav span {
     color: var(--ink);
     border: 1px solid var(--line);
     border-radius: 12px;
-    box-shadow:
-        0 3px 8px #192e3c08,
-        0 10px 32px #192e3c18;
+    box-shadow: 0 10px 32px var(--shadow-menu);
     width: max-content;
     min-width: 174px;
     max-width: min(328px, var(--available-width));
@@ -948,10 +1003,10 @@ aside nav span {
     padding: 5px;
     max-height: min(480px, var(--available-height) - 2px);
     background:
-        linear-gradient(white 50%, transparent) top / 100% 24px no-repeat local,
-        linear-gradient(transparent, white 50%) bottom / 100% 24px no-repeat local,
-        linear-gradient(#192e3c14, transparent) top / 100% 10px no-repeat scroll,
-        linear-gradient(transparent, #192e3c14) bottom / 100% 10px no-repeat scroll;
+        linear-gradient(var(--white) 50%, transparent) top / 100% 24px no-repeat local,
+        linear-gradient(transparent, var(--white) 50%) bottom / 100% 24px no-repeat local,
+        linear-gradient(var(--fade), transparent) top / 100% 10px no-repeat scroll,
+        linear-gradient(transparent, var(--fade)) bottom / 100% 10px no-repeat scroll;
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-padding-block: 5px;
@@ -1011,8 +1066,8 @@ aside nav span {
 .send {
     width: max(40px, var(--control-size));
     aspect-ratio: 1;
-    background: var(--sun);
-    color: var(--white);
+    background: var(--action);
+    color: #fff;
     padding: 0;
     border-radius: 50%;
     flex: none;
@@ -1024,14 +1079,14 @@ aside nav span {
     transition: transform var(--duration) ease-out;
 }
 .send:enabled:hover {
-    background: var(--rust);
+    background: var(--action-hover);
 }
 .send:where([type="submit"]:enabled:is(:hover, :focus-visible)) svg {
     transform: translateY(-2px);
 }
 .send:disabled {
-    background: #e8e8e2;
-    color: #787c74;
+    background: var(--idle);
+    color: var(--idle-ink);
     opacity: 1;
 }
 .ideas {
@@ -1153,7 +1208,7 @@ aside nav span {
 .content {
     flex: none;
     margin-bottom: auto;
-    --reading-width: 46em;
+    --reading-width: 40em;
     padding-block: 32px 16px;
     font: var(--type-reading);
 }
@@ -1165,7 +1220,6 @@ aside nav span {
     max-width: 72%;
     border-radius: 16px;
     white-space: pre-wrap;
-    text-wrap: balance;
     overflow-wrap: anywhere;
 }
 .exchange + .exchange {
@@ -1200,7 +1254,7 @@ aside nav span {
     text-wrap: pretty;
 }
 .answer .prose strong {
-    font-weight: 500;
+    font-weight: 600;
 }
 .prose :is(h1, h2, h3, h4, h5, h6) {
     font-size: inherit;
@@ -1209,12 +1263,15 @@ aside nav span {
     margin: 16px 0 0;
     text-wrap: balance;
 }
+.prose h3 {
+    font: var(--type-answer-topic);
+}
 .prose h2 {
-    font: var(--type-section);
+    font: var(--type-answer-section);
     margin-top: 24px;
 }
 .prose h1 {
-    font: var(--type-title);
+    font: var(--type-answer-title);
     margin-top: 32px;
 }
 .answer .prose :is(h1, h2, h3, h4, h5, h6, th) strong {
@@ -1267,7 +1324,6 @@ aside nav span {
 }
 .diagram {
     border: 1px solid var(--line);
-    background: var(--white);
     border-radius: 12px;
     overflow: clip;
 }
@@ -1287,6 +1343,7 @@ aside nav span {
     font: inherit;
 }
 .diagramCanvas {
+    background: #fff;
     overflow: auto;
     padding: 16px;
 }
@@ -1457,6 +1514,7 @@ aside nav span {
     }
     .print {
         aspect-ratio: 1.45;
+        background-image: url("/headland-narrow.webp");
         max-height: 30svh;
         background-position: center 51%;
         border-radius: 11px;
@@ -1485,7 +1543,7 @@ aside nav span {
     }
     .addMember {
         display: flex;
-        color: var(--white);
+        color: var(--on-ink);
         background: var(--ink);
         min-height: 44px;
         gap: 5px;
@@ -1542,7 +1600,7 @@ aside nav span {
         z-index: 3;
     }
     .backdrop:enabled:hover {
-        background: #17212750;
+        background: var(--scrim);
     }
     .backdrop:enabled:active {
         transform: none;
@@ -1560,7 +1618,7 @@ aside nav span {
     .matches {
         gap: 0;
     }
-    .chat header strong {
+    .chat :where(header) h1 {
         text-align: center;
     }
     .chat .matches strong {
@@ -1620,15 +1678,11 @@ aside nav span {
         gap: 7px;
         text-wrap: pretty;
     }
-    .greeting {
-        flex-direction: column-reverse;
-    }
     .greeting h1 {
-        padding: 0 0 24px;
+        padding-bottom: 24px;
     }
     .greeting::after {
-        width: 66%;
-        margin: 0 0 8px;
+        margin-bottom: 8px;
     }
     .ideas {
         display: grid;
@@ -1802,7 +1856,7 @@ aside nav span {
         inset: 0;
         border: 1px solid var(--border);
         border-radius: inherit;
-        box-shadow: 0 2px 6px #33281a10;
+        box-shadow: 0 2px 6px var(--shadow-low);
     }
     .latest span {
         display: none;
@@ -1820,6 +1874,14 @@ aside nav span {
     }
     .panel .solid {
         margin-top: 12px;
+    }
+}
+@media (prefers-color-scheme: dark) {
+    .print {
+        filter: brightness(0.82);
+    }
+    .preview img {
+        filter: brightness(0.9);
     }
 }
 input[hidden] {
@@ -2222,8 +2284,8 @@ input[hidden] {
     font: var(--type-ui);
 }
 .setupPlatforms [aria-pressed="true"] {
-    background: white;
-    box-shadow: 0 1px 4px #192e3c21;
+    background: var(--selected);
+    box-shadow: 0 1px 4px var(--shadow-menu);
     font: var(--type-label);
 }
 .setup ol {
@@ -2259,7 +2321,7 @@ input[hidden] {
 .setup .solid {
     margin: 14px 0 8px;
     background-color: var(--ink);
-    color: white;
+    color: var(--on-ink);
     min-height: 44px;
     padding-inline: 12px;
     gap: 9px;
