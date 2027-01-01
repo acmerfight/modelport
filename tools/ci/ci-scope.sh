@@ -75,6 +75,7 @@ select_checks() {
             apps/web/package.json)
                 web=true
                 if ! same_runtime "$path" "$from"; then worker=true; fi ;;
+            deploy/web/verify-delivery.ts) web=true ;;
             apps/web/migrations/*|apps/web/wrangler.jsonc|deploy/web/*)
                 web=true; d1=true; worker=true ;;
             apps/web/public/style.css) styles=true ;;

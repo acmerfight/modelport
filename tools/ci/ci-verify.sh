@@ -29,7 +29,7 @@ deployed_revision() {
 GATEWAY_BASE=$(deployed_revision gateway)
 case "$1" in
     verify-tools) WEB_BASE=$GITHUB_SHA ;;
-    verify-delivery) WEB_BASE=$(deployed_revision web) ;;
+    verify-delivery|verify-reading) WEB_BASE=$(deployed_revision web) ;;
     *) exit 1 ;;
 esac
 export GATEWAY_BASE WEB_BASE

@@ -54,6 +54,7 @@
         "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
         "knip": "6.45.1",
+        "playwright-core": "1.65.2",
         "remark-parse": "11.0.0",
         "typescript": "6.0.3",
         "unified": "11.0.5",
