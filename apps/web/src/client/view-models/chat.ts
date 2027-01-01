@@ -787,6 +787,12 @@ export function createChat(name: string) {
         put({ ...unqueue(current()), text, stopped: false });
         persist();
     }
+    // 引用放在已有文字后面，不覆盖草稿。
+    function quote(passage: string) {
+        const lines = passage.replace(/\n{2,}/g, "\n").split("\n");
+        const block = lines.map((line) => "> " + line).join("\n");
+        write([current().text.trimEnd(), block].filter(Boolean).join("\n\n") + "\n\n");
+    }
     // 粘贴的长文超出单条上限时转成附件。附件也放不下时照常粘贴，由上限提示说明。
     function paste(text: string, kept: number) {
         const fits = kept + text.length <= messageLimit || text.length > pasteLimit;
@@ -834,6 +840,7 @@ export function createChat(name: string) {
         queue,
         unqueue: () => put(unqueue(current())),
         paste,
+        quote,
         place: places.read,
         keepPlace: (id: string, place: ReadingPlace | undefined) => places.write(id, place),
         regenerate,
@@ -944,6 +951,7 @@ export type ChatActions = Pick<
     | "queue"
     | "unqueue"
     | "paste"
+    | "quote"
     | "place"
     | "keepPlace"
     | "regenerate"
