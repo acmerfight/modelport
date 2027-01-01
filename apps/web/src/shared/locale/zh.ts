@@ -164,6 +164,7 @@ export const zh = {
     copyCode: "复制代码",
     diagram: "Mermaid 图表",
     diagramLoading: "正在绘制图表…",
+    formulaLoading: "正在排版公式…",
     diagramFallback: "图表未能显示，已保留源码",
     diagramSource: "查看源码",
     diagramPreview: "查看图表",

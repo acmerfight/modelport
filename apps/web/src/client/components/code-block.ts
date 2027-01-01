@@ -11,12 +11,20 @@ function Plain({ text }: { readonly text: string }) {
     return createElement("code", null, text);
 }
 
+function waiting(label: string) {
+    return createElement("span", { className: "rendering" }, label);
+}
+
 function MathText({ text, display }: { readonly text: string; readonly display: boolean }) {
     const fallback = createElement(Plain, { text });
     if (text.length > 4096) {
         return fallback;
     }
-    return createElement(Suspense, { fallback }, createElement(Formula, { text, display }));
+    return createElement(
+        Suspense,
+        { fallback: display ? waiting(zh.formulaLoading) : fallback },
+        createElement(Formula, { text, display }),
+    );
 }
 
 export function InlineCode({
@@ -48,16 +56,20 @@ export function CodeBlock({
         ? classes.find((name) => typeof name === "string" && name.startsWith("language-"))
         : undefined;
     const language = typeof tag === "string" ? tag.slice(9).toLowerCase() : "";
-    if (language === "math" && !unfinished) {
-        return createElement("div", { className: "equation" }, createElement(MathText, { text, display: true }));
+    if (language === "math") {
+        return createElement(
+            "div",
+            { className: "equation" },
+            unfinished ? waiting(zh.formulaLoading) : createElement(MathText, { text, display: true }),
+        );
     }
     const plain = createElement(Plain, { text });
-    if (language === "mermaid" && !unfinished) {
-        return createElement(
-            Suspense,
-            { fallback: createElement("pre", null, plain) },
-            createElement(Diagram, { key: text, text }),
-        );
+    if (language === "mermaid") {
+        const fallback = waiting(zh.diagramLoading);
+        if (unfinished) {
+            return fallback;
+        }
+        return createElement(Suspense, { fallback }, createElement(Diagram, { key: text, text }));
     }
     const content =
         !unfinished && language && text.length <= 16000

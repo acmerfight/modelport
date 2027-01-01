@@ -90,7 +90,8 @@ export async function verifyDelivery(
         // Every deletion is scoped to the exact random email, ID and committed suspension.
         const match = "SELECT name FROM members WHERE email=? AND name=? AND access='disabled'";
         const args = [email, member.name];
-        for (const table of ["sessions", "delivery_receipts", "generation_claims", "turns"]) {
+        const tables = ["sessions", "delivery_receipts", "generation_claims", "turns", "model_selection", "model_efforts"];
+        for (const table of tables) {
             const field = table === "sessions" ? "name" : "owner";
             await query("DELETE FROM " + table + " WHERE " + field + " IN (" + match + ")", args);
         }
@@ -103,7 +104,7 @@ export async function verifyDelivery(
             return;
         }
         writeFileSync(file, id, { flag: "wx", mode: 0o600 });
-        const pointsLimit = reading ? 20 : 180;
+        const pointsLimit = reading ? 60 : 180;
         const registration = await call(owner, "/members", { email, verified: true, api: true, points: pointsLimit });
         ensure(registration.status === 201, "enrollment_failed");
         const trial = await registration.json();

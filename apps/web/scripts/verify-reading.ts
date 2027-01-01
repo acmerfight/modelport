@@ -40,19 +40,24 @@ async function read(page: Page, device: string) {
     console.log(device, "signed in");
     await select(page, "model", model);
     await select(page, "effort", zh.effortLabels.low);
+    await page.locator('.choice[data-kind="effort"]').getByText(zh.effortLabels.low, { exact: true }).waitFor();
     await select(page, "tool", zh.modes.search);
     console.log(device, "selected Astra low with web search");
     const prompt = [
         "Search NASA for facts about Mars and Earth. Write a practical 900-character guide for a science club in Simplified Chinese with inline citations.",
         "Start with an overview and use ## headings. In order include a Markdown comparison table with 5 rows, an inline $v$ and a $$ display equation on separate lines for orbital speed, a fenced Python example, then a fenced mermaid flowchart TD with Chinese labels.",
-        "Finish with a checklist and two paragraphs explaining the limitations.",
+        "Finish with a Markdown task list using - [ ] and two paragraphs explaining the limitations.",
     ].join(" ");
     await page.fill("textarea", prompt);
     const start = performance.now();
     const request = page.waitForRequest((r) => r.method() === "POST" && r.url() === `${login.origin}/api/chats`);
     await page.getByRole("button", { name: zh.send, exact: true }).click();
     const sent = z
-        .object({ model: z.literal("gpt-6.3-astra"), mode: z.literal("search") })
+        .object({
+            model: z.literal("gpt-6.3-astra"),
+            reasoning_effort: z.literal("low").optional(),
+            mode: z.literal("search"),
+        })
         .parse((await request).postDataJSON());
     const main = page.locator("main");
     const snap = async (name: string) => {
@@ -63,6 +68,7 @@ async function read(page: Page, device: string) {
     await live.or(done).first().waitFor({ timeout: 120000 });
     const firstMs = Math.round(performance.now() - start);
     let previews = 0;
+    let detached = 0;
     for (const [name, selector] of Object.entries({
         intro: "p",
         table: "tbody tr",
@@ -76,14 +82,23 @@ async function read(page: Page, device: string) {
             break;
         }
         await snap(`live-${name}`);
+        if (await page.locator(".latest").isVisible()) {
+            detached++;
+        }
         if (await live.isVisible()) {
             previews++;
         }
     }
     await done.waitFor({ timeout: 120000 });
-    console.log(device, sent.model, { firstMs, totalMs: Math.round(performance.now() - start), previews });
+    console.log(device, sent.model, { firstMs, totalMs: Math.round(performance.now() - start), previews, detached });
     assert.equal(await done.locator("small").first().textContent(), model);
     await snap("done");
+    await page.waitForFunction(() => {
+        const box = document.querySelector(".scroll");
+        return box && (box.scrollHeight - box.clientHeight - box.scrollTop <= 1 || !!document.querySelector(".latest"));
+    });
+    const atEnd = await page.locator(".scroll").evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
+    console.log(device, { atEnd });
     const body = page.locator(".prose");
     const blocks = {
         intro: ".prose p",
@@ -102,6 +117,7 @@ async function read(page: Page, device: string) {
         await block.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
         if (name === "chart") {
             await page.waitForSelector(".diagramCanvas img");
+            await block.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
         }
         await snap(name);
     }
@@ -126,7 +142,16 @@ async function read(page: Page, device: string) {
     await page.waitForSelector(".diagramCanvas img");
     await page.waitForSelector(".equation .katex");
     await snap("restored");
-    assert.ok(previews > 0 && links > 0 && text.length > 500 && errors === 0 && overflow === 0);
+    assert.ok(
+        previews > 0 &&
+            detached === 0 &&
+            atEnd &&
+            links > 0 &&
+            anchors > 0 &&
+            text.length > 500 &&
+            errors === 0 &&
+            overflow === 0,
+    );
     assert.equal((await body.textContent()) === text, true);
 }
 

@@ -7,21 +7,30 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
     const [match, locate] = useState<ReadingMatch>();
     const log = useRef<HTMLDivElement>(null);
     const content = useRef<HTMLDivElement>(null);
-    // 自动滚动的事件可能晚于下一次排版。位置没变时，新增内容不代表用户向上翻阅。
-    const pinnedTop = useRef<number | null>(0);
+    // WebKit 换排时可能在 resize 前先滚到顶部。只在同一布局下更新阅读位置。
+    const anchor = useRef<{ readonly end: number; readonly top: number | "latest" } | null>({ end: 0, top: "latest" });
     const empty = !rows.length && !pending;
     const position = useCallback(() => {
         const box = log.current;
         if (box) {
-            const nearEnd =
-                box.scrollTop === pinnedTop.current || box.scrollTop + box.clientHeight >= box.scrollHeight - 48;
-            pinnedTop.current = nearEnd ? box.scrollTop : null;
+            const end = box.scrollHeight - box.clientHeight;
+            if (anchor.current && anchor.current.end !== end) {
+                return;
+            }
+            const nearEnd = end - box.scrollTop <= 48;
+            anchor.current = { end, top: nearEnd ? "latest" : box.scrollTop };
             setAway(!nearEnd);
         }
     }, []);
     const align = useCallback(() => {
-        if (pinnedTop.current !== null && log.current) {
-            log.current.scrollTop = log.current.scrollHeight;
+        const box = log.current;
+        if (box && anchor.current) {
+            const end = box.scrollHeight - box.clientHeight;
+            const { top } = anchor.current;
+            if (top === "latest" || anchor.current.end !== end) {
+                box.scrollTop = top === "latest" ? end : top;
+            }
+            anchor.current = { top, end };
         }
         position();
     }, [position]);
@@ -49,7 +58,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         // 展开长来源列表时，把开头留在视口内，避免自动跟随把收起入口卷走。
         const reveal = ({ target }: Event) => {
             if (target instanceof HTMLDetailsElement && target.open) {
-                pinnedTop.current = null;
+                anchor.current = null;
                 const group = target.closest(".answerActions") ?? target;
                 group.scrollIntoView({ block: group.clientHeight > box.clientHeight ? "start" : "nearest" });
                 position();
@@ -60,7 +69,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
     }, [position]);
     function latest() {
         locate(undefined);
-        pinnedTop.current = 0;
+        anchor.current = { end: 0, top: "latest" };
         setAway(false);
         align();
     }
@@ -68,7 +77,7 @@ export function useTranscript(rows: readonly Turn[], pending: Turn | undefined) 
         const seek = data.length > 0 && Boolean(term);
         locate(seek ? { term, index: 0 } : undefined);
         setAway(false);
-        pinnedTop.current = seek ? null : 0;
+        anchor.current = seek ? null : { end: 0, top: "latest" };
         return seek;
     }
     return { away, match, locate, log, content, empty, position, latest, seekTo };

@@ -1252,6 +1252,13 @@ aside nav span {
 .codeBlock .hljs-comment {
     color: var(--muted);
 }
+.rendering {
+    display: block;
+    padding-block: 12px;
+    text-align: center;
+    color: var(--muted);
+    font: var(--type-caption);
+}
 .diagram {
     border: 1px solid var(--line);
     background: var(--white);
@@ -1293,6 +1300,7 @@ aside nav span {
 .diagramCanvas :where(button[aria-pressed="false"]) img {
     height: auto;
     max-width: 100%;
+    max-height: clamp(440px, 62dvh, 720px);
 }
 .prose :not(.equation) > .formula {
     display: inline-grid;
@@ -2102,11 +2110,6 @@ input[hidden] {
     .shortLabel {
         display: block;
     }
-    .choice[data-kind="effort"] svg:first-child {
-        display: none;
-    }
-}
-@container (max-width: 24rem) {
     .sources summary {
         padding-inline: 4px;
         gap: 4px;
@@ -2114,6 +2117,11 @@ input[hidden] {
     .sources summary svg:first-child {
         display: none;
     }
+    .choice[data-kind="effort"] svg:first-child {
+        display: none;
+    }
+}
+@container (max-width: 24rem) {
     .choice > :where(span) > svg {
         display: none;
     }
