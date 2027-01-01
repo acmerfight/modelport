@@ -46,15 +46,15 @@
         "zustand": "5.1.1"
     },
     "devDependencies": {
-        "@biomejs/biome": "2.6.7",
+        "@biomejs/biome": "2.6.12",
         "@modelport/quality": "0.0.0-private",
         "@modelport/testing": "0.0.0-private",
         "@types/hast": "3.0.5",
         "@types/node": "24.19.2",
         "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
-        "knip": "6.45.1",
-        "playwright-core": "1.65.2",
+        "knip": "6.59.0",
+        "playwright-core": "1.66.1",
         "remark-parse": "11.0.0",
         "typescript": "6.0.3",
         "unified": "11.0.5",
