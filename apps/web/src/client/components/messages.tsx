@@ -19,6 +19,7 @@ import type { ImageChoice } from "../view-models/draft.ts";
 import { copyAnswer, renderAnswer, StreamingAnswer } from "./answer.ts";
 import { modelLabel, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
+import { useSelected } from "./utils/use-selected.ts";
 
 export function FileChip({
     file,
@@ -221,12 +222,28 @@ function Sources({
     );
 }
 
+// 短等待不显示数字。超过十秒才说明已用时间，让人知道仍在处理。
+function Elapsed({ since }: { readonly since: number }) {
+    const [now, tick] = useState(() => Date.now());
+    useEffect(() => {
+        const timer = setInterval(() => tick(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, []);
+    const seconds = Math.floor((now - since) / 1000);
+    return seconds < 10 ? null : (
+        <span className="elapsed" aria-hidden="true">
+            {zh.elapsed(seconds)}
+        </span>
+    );
+}
+
 export const Messages = memo(function Messages({
     image,
     turn,
     streaming = false,
     showModel = false,
     activity,
+    since,
     onUse,
     canEdit = false,
     fresh = false,
@@ -236,16 +253,20 @@ export const Messages = memo(function Messages({
     readonly turn: Turn;
     readonly streaming?: boolean;
     readonly showModel?: boolean;
-    readonly activity?: string;
+    readonly activity?: string | undefined;
+    readonly since?: number | undefined;
     readonly fresh?: boolean;
     readonly onRevise?: (() => void) | undefined;
     readonly onRegenerate?: (() => Promise<void>) | undefined;
 }) {
     const sourceGroup = useId();
     const waiting = streaming && !turn.answer;
+    const body = useRef<HTMLDivElement>(null);
+    const preview = useSelected(body, streaming) || streaming;
     const model = showModel ? turn.model : undefined;
     return (
         <article className={fresh ? "exchange fresh" : "exchange"}>
+            <h2 className="spoken">{zh.asked}</h2>
             <div className="uploads">
                 {turn.files?.map((f) => (
                     <FileChip key={f.name} file={f} />
@@ -259,23 +280,25 @@ export const Messages = memo(function Messages({
                 )}
                 <Question text={turn.question} />
             </div>
-            <section className="reply" aria-label={zh.assistant}>
+            <div className="reply">
+                <h2 className="spoken">{zh.replied}</h2>
                 <div className="answer">
                     {waiting ? (
                         <div className="thinking">
                             <img width="36" height="24" src="/gull.webp" alt="" />
                             {activity || zh.typing}
+                            {since !== undefined && <Elapsed since={since} />}
                         </div>
                     ) : (
-                        <div className={streaming ? "prose live" : "prose"} aria-busy={streaming}>
-                            {streaming ? (
+                        <div ref={body} className={streaming ? "prose live" : "prose"} aria-busy={streaming}>
+                            {preview ? (
                                 <StreamingAnswer text={turn.answer} />
                             ) : (
                                 renderAnswer(turn.answer, turn.sources, turn.citations, turn.references)
                             )}
                         </div>
                     )}
-                    {streaming && activity && turn.answer && <small role="status">{activity}</small>}
+                    {streaming && activity && turn.answer && <small>{activity}</small>}
                     {turn.image && (
                         <GeneratedImage
                             key={turn.image}
@@ -309,7 +332,7 @@ export const Messages = memo(function Messages({
                         </div>
                     )}
                 </div>
-            </section>
+            </div>
         </article>
     );
 });

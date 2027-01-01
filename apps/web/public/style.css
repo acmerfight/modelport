@@ -121,6 +121,20 @@
 }
 body {
     font: var(--type-body);
+    text-autospace: normal;
+}
+code,
+pre {
+    text-autospace: no-autospace;
+}
+/* 只给读屏使用的标题和状态。 */
+.spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 * {
     box-sizing: border-box;
@@ -766,12 +780,28 @@ aside nav small {
     display: block;
     padding: 12px 12px 4px;
 }
-.chat :where(nav) button {
-    width: 100%;
-    text-align: left;
+aside nav a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--control-size);
     padding: 8px 12px;
+    border-radius: 8px;
     color: var(--secondary);
     font: var(--type-ui);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        background-color var(--duration),
+        color var(--duration);
+}
+aside nav a:hover {
+    background: var(--hover);
+}
+aside nav a[aria-disabled="true"] {
+    background: none;
+    cursor: default;
+    opacity: 0.55;
 }
 aside nav span {
     display: block;
@@ -784,7 +814,7 @@ aside nav i {
     border-radius: 50%;
     background: var(--sun);
 }
-.chat :where(nav) button[aria-current="true"] {
+aside nav a[aria-current="page"] {
     background: var(--active);
     color: var(--ink);
     font: var(--type-label);
@@ -1137,6 +1167,13 @@ aside nav i {
 .send:where([type="submit"]:enabled:is(:hover, :focus-visible)) svg {
     transform: translateY(-2px);
 }
+.send.halt {
+    color: var(--secondary);
+    background: var(--idle);
+}
+.send.halt:enabled:hover {
+    background: var(--active);
+}
 .send:disabled {
     background: var(--idle);
     color: var(--idle-ink);
@@ -1298,6 +1335,9 @@ aside nav i {
         min-height: var(--control-size);
     }
 }
+.exchange {
+    position: relative;
+}
 .exchange + .exchange {
     margin-top: 32px;
 }
@@ -1322,6 +1362,22 @@ aside nav i {
     gap: 8px;
     color: var(--muted);
     font: var(--type-ui);
+}
+.elapsed {
+    font-variant-numeric: tabular-nums;
+}
+/* 打开很快时不显示加载状态，避免闪一下。 */
+.opening :is(.content, .ideas) {
+    opacity: 0.45;
+    transition: opacity var(--duration) 300ms;
+}
+.late {
+    animation: appear var(--duration) 300ms backwards;
+}
+@keyframes appear {
+    from {
+        opacity: 0;
+    }
 }
 .prose > :where(p, ul, ol, blockquote) {
     max-width: var(--reading-width);
@@ -1743,6 +1799,10 @@ aside nav i {
     }
     .toolbar {
         gap: 4px;
+    }
+    /* 生成中不能添加附件。窄屏把位置让给排队和停止。 */
+    .toolbar:has(.halt) .attach {
+        display: none;
     }
     .ideas {
         gap: 8px;

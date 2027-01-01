@@ -2,6 +2,7 @@ import { Search } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ListState } from "../view-models/threads.ts";
+import { findKeys } from "./navigation.ts";
 
 type Props = ListState & {
     readonly find: (value: string) => void;
@@ -17,12 +18,12 @@ export function ThreadList({ groups, listStatus, unread, search, find, field, id
     // 整个列表只占一个 Tab 停靠点，方向键在对话间移动。
     const stop = [cursor, id].find((key) => open.some((item) => item.id === key)) ?? open[0]?.id;
     function move(event: KeyboardEvent) {
-        const buttons = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? [])];
-        const index = buttons.findIndex((button) => button === document.activeElement);
-        const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
+        const links = [...(nav.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [])];
+        const index = links.findIndex((link) => link === document.activeElement);
+        const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: links.length - 1 }[event.key];
         if (next !== undefined) {
             event.preventDefault();
-            buttons[Math.min(buttons.length - 1, Math.max(0, next))]?.focus();
+            links[Math.min(links.length - 1, Math.max(0, next))]?.focus();
         }
     }
     return (
@@ -36,7 +37,7 @@ export function ThreadList({ groups, listStatus, unread, search, find, field, id
                     aria-label={zh.find}
                     aria-description={zh.searchHint}
                     aria-keyshortcuts="Control+K Meta+K"
-                    title={zh.find + " · Ctrl / ⌘ K"}
+                    title={zh.find + " · " + findKeys}
                     placeholder={zh.find}
                     value={search}
                     onChange={(e) => {
@@ -52,18 +53,27 @@ export function ThreadList({ groups, listStatus, unread, search, find, field, id
                     <section key={group.label} aria-label={group.label}>
                         <small aria-hidden="true">{group.label}</small>
                         {group.items.map((t) => (
-                            <button
-                                type="button"
+                            <a
                                 key={t.id}
-                                disabled={t.blocked}
+                                href={t.blocked ? undefined : t.address}
+                                aria-disabled={t.blocked}
                                 tabIndex={t.id === stop ? 0 : -1}
-                                aria-current={id === t.id}
+                                aria-current={id === t.id ? "page" : undefined}
                                 onFocus={() => setCursor(t.id)}
-                                onClick={() => navigate(t.id)}
+                                onClick={(event) => {
+                                    // 按住修饰键时交给浏览器，在新标签页或窗口打开。
+                                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                                        return;
+                                    }
+                                    event.preventDefault();
+                                    if (!t.blocked) {
+                                        navigate(t.id);
+                                    }
+                                }}
                             >
                                 <span title={t.title}>{t.pending ? zh.generating(t.title) : t.title}</span>
                                 {unread.has(t.id) && <i role="img" aria-label={zh.unread} title={zh.unread} />}
-                            </button>
+                            </a>
                         ))}
                     </section>
                 ))}
