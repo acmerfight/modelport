@@ -90,7 +90,15 @@ export async function verifyDelivery(
         // Every deletion is scoped to the exact random email, ID and committed suspension.
         const match = "SELECT name FROM members WHERE email=? AND name=? AND access='disabled'";
         const args = [email, member.name];
-        const tables = ["sessions", "delivery_receipts", "generation_claims", "turns", "model_selection", "model_efforts"];
+        const tables = [
+            "sessions",
+            "delivery_receipts",
+            "generation_claims",
+            "chat_titles",
+            "turns",
+            "model_selection",
+            "model_efforts",
+        ];
         for (const table of tables) {
             const field = table === "sessions" ? "name" : "owner";
             await query("DELETE FROM " + table + " WHERE " + field + " IN (" + match + ")", args);

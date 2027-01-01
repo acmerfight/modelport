@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Ban, Ellipsis, KeyRound, Plus, RotateCcwKey, Search, UserCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { zh } from "../../shared/locale/zh.ts";
@@ -7,6 +7,7 @@ import type { MemberAction } from "../view-models/member-actions.ts";
 import type { Profile } from "../view-models/session.ts";
 import { Brand, Logout, useConfirmation, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
+import { ActionMenu } from "./menu.tsx";
 
 function Receipt({ data, close }: { readonly data: Result; readonly close: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null);
@@ -104,42 +105,45 @@ function Member({ user, busy, details, update, toggleBalance, toggleKey }: Membe
                     <strong>{label}</strong>
                 </div>
                 <span className={user.active ? "badge" : "inactive"}>{user.status}</span>
+                {user.active && (
+                    <button
+                        type="button"
+                        className="memberBalance"
+                        disabled={busy}
+                        onClick={() => toggleBalance(user.name)}
+                        aria-expanded={Boolean(details)}
+                    >
+                        {zh.choose}
+                    </button>
+                )}
+                <ActionMenu
+                    label={zh.memberActions(label)}
+                    className="icon"
+                    disabled={busy}
+                    items={[
+                        ...(user.active
+                            ? [
+                                  { label: zh.apiKey, icon: <KeyRound />, run: () => toggleKey(user.name) },
+                                  {
+                                      label: zh.reset,
+                                      icon: <RotateCcwKey />,
+                                      run: () => update(user, "resetPassword"),
+                                  },
+                              ]
+                            : []),
+                        {
+                            label: user.accessLabel,
+                            icon: user.disabling ? <Ban /> : <UserCheck />,
+                            danger: user.disabling,
+                            run: () => update(user, "toggleAccess"),
+                        },
+                    ]}
+                >
+                    <Ellipsis />
+                </ActionMenu>
             </div>
             {user.pending &&
                 (user.delayed ? <Warning message={zh.delayedDisable} /> : <p role="status">{user.progress}</p>)}
-            <div className="actions">
-                {user.active && (
-                    <>
-                        <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => toggleBalance(user.name)}
-                            aria-expanded={Boolean(details)}
-                        >
-                            {zh.choose}
-                        </button>
-                        <button type="button" disabled={busy} onClick={() => update(user, "resetPassword")}>
-                            {zh.reset}
-                        </button>
-                        <button
-                            type="button"
-                            disabled={busy}
-                            aria-expanded={Boolean(keys)}
-                            onClick={() => toggleKey(user.name)}
-                        >
-                            {zh.apiKey}
-                        </button>
-                    </>
-                )}
-                <button
-                    type="button"
-                    disabled={busy}
-                    className={user.disabling ? "danger" : ""}
-                    onClick={() => update(user, "toggleAccess")}
-                >
-                    {user.accessLabel}
-                </button>
-            </div>
             {keys && user.active && (
                 <KeyActions state={keys} busy={busy} change={(operation) => update(user, operation)} />
             )}
@@ -157,7 +161,7 @@ type Props = {
     readonly balance: (name: string) => ReactNode;
 };
 export function Admin({ name, profile, data, suspended, actions, balance }: Props) {
-    const { users, feedback: result, receipt, busy, link, verifiedEmail, listError } = data;
+    const { users, total, query, feedback: result, receipt, busy, link, verifiedEmail, listError } = data;
     const error = result?.kind === "error" ? result.message : "";
     const info = result?.kind === "success" ? result.message : "";
     const { verify } = actions;
@@ -180,7 +184,7 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
                 <section className="pageTitle">
                     <div className="row">
                         <h1>{zh.users}</h1>
-                        {users && users.length > 0 && (
+                        {Boolean(total) && (
                             <button
                                 type="button"
                                 className="addMember"
@@ -278,8 +282,21 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
                     </form>
                     <section className="card">
                         <h2>
-                            {zh.accountList} <span className="count">{users?.length}</span>
+                            {zh.accountList} <span className="count">{total}</span>
                         </h2>
+                        {total !== undefined && total > 5 && (
+                            <label className="search">
+                                <Search aria-hidden="true" />
+                                <input
+                                    type="search"
+                                    maxLength={254}
+                                    aria-label={zh.findMember}
+                                    placeholder={zh.findMember}
+                                    value={query}
+                                    onChange={(e) => actions.find(e.target.value)}
+                                />
+                            </label>
+                        )}
                         {listError ? (
                             <>
                                 <Warning message={listError} />
@@ -289,7 +306,7 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
                             </>
                         ) : users ? (
                             users.length === 0 ? (
-                                <p>{zh.empty}</p>
+                                <p role="status">{total ? zh.noMember : zh.empty}</p>
                             ) : (
                                 users.map((u) => (
                                     <Member

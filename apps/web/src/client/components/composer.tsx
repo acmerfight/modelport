@@ -41,6 +41,7 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
         revisingHint,
     } = state;
     const { write, chooseIntent, chooseTool } = actions;
+    const intentHint = needsPhoto && text.trim() ? zh.addPhoto : (intent?.prompt ?? "");
     const [drag, over] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     return (
@@ -67,7 +68,7 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         className="intent"
                         type="button"
                         disabled={locked}
-                        aria-label={zh.keepOriginal}
+                        aria-label={revisingHint + " · " + zh.keepOriginal}
                         title={zh.keepOriginal}
                         onClick={() => {
                             actions.keepOriginal();
@@ -111,14 +112,14 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         className="intent"
                         type="button"
                         disabled={locked}
-                        aria-label={zh.clearAction + " · " + intent.title}
+                        aria-label={intentHint + " · " + zh.clearAction}
                         onClick={() => {
                             chooseIntent(undefined);
                             field.current?.focus();
                         }}
                     >
                         <img src={"/" + intent.kind + ".svg"} alt="" width="22" height="22" />
-                        <span>{needsPhoto && text.trim() ? zh.addPhoto : intent.prompt}</span>
+                        <span>{intentHint}</span>
                         <X />
                     </button>
                 )}

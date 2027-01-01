@@ -38,7 +38,7 @@ type Submission =
     | { readonly kind: "error"; readonly message: string; readonly pendingMember: string | undefined }
     | { readonly kind: "success"; readonly message: string; readonly receipt: Receipt | undefined };
 type Invite = { readonly mode: "open" | "link"; readonly verifiedEmail: string | undefined };
-type AdminState = { readonly submission: Submission; readonly invite: Invite };
+type AdminState = { readonly submission: Submission; readonly invite: Invite; readonly query: string };
 const empty: Invite = { mode: "open", verifiedEmail: undefined };
 
 type Command = Edit | z.infer<typeof enrollment>;
@@ -63,7 +63,7 @@ function invitation(data: FormData, invite: Invite) {
     });
 }
 export function createAdmin(name: string) {
-    const state = createStore<AdminState>(() => ({ submission: { kind: "idle" }, invite: empty }));
+    const state = createStore<AdminState>(() => ({ submission: { kind: "idle" }, invite: empty, query: "" }));
     const { getState: get, setState: set } = state;
     const lifetime = new AbortController();
     const { signal } = lifetime;
@@ -169,12 +169,14 @@ export function createAdmin(name: string) {
                 set({ submission: { ...submission, receipt: undefined } });
             }
         },
+        find: (query: string) => set({ query }),
         verify: (verifiedEmail: string | undefined) => set(({ invite }) => ({ invite: { ...invite, verifiedEmail } })),
         link: (link: boolean) => set({ invite: { mode: link ? "link" : "open", verifiedEmail: undefined } }),
     };
 }
 export type Admin = ReturnType<typeof createAdmin>;
-export function adminView({ submission, invite }: AdminState, { list, keys }: Directory) {
+export function adminView({ submission, invite, query }: AdminState, { list, keys }: Directory) {
+    const term = query.trim().toLowerCase();
     return {
         feedback: submission.kind === "error" || submission.kind === "success" ? submission : undefined,
         receipt: submission.kind === "success" ? submission.receipt : undefined,
@@ -182,9 +184,13 @@ export function adminView({ submission, invite }: AdminState, { list, keys }: Di
         link: invite.mode === "link",
         verifiedEmail: invite.verifiedEmail,
         listError: list.kind === "failed" ? list.message : "",
+        query,
+        total: list.kind === "ready" ? list.value.length : undefined,
         users:
             list.kind === "ready"
-                ? list.value.map((user) => ({ ...user, ...accessView(user), keys: keys.get(user.name) }))
+                ? list.value
+                      .filter((user) => user.email.includes(term))
+                      .map((user) => ({ ...user, ...accessView(user), keys: keys.get(user.name) }))
                 : undefined,
     };
 }

@@ -75,6 +75,7 @@ export type Store = {
         }[]
     >;
     readonly turns: (actor: Actor, id: string) => Promise<readonly Turn[]>;
+    readonly rename: (actor: Actor, id: string, title: string) => Promise<boolean>;
     readonly remove: (actor: Actor, id: string, revision?: number) => Promise<"deleted" | "changed" | "missing">;
     readonly claim: (actor: Actor, input: Attempt) => Promise<boolean>;
     readonly receipts: (

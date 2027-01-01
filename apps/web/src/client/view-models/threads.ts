@@ -6,35 +6,62 @@ import { notice, read } from "../services/api.ts";
 
 import { type Query, snapshot } from "./state.ts";
 
-type Search = { readonly search: string; readonly result: Query<z.infer<typeof threads>> };
+type Listing = { readonly at: number; readonly items: z.infer<typeof threads> };
+type Search = {
+    readonly search: string;
+    readonly result: Query<Listing>;
+    // 搜索结果不含当前对话时，顶栏仍要显示自定义标题。
+    readonly names: ReadonlyMap<string, string>;
+};
 type Running = readonly { readonly id: string; readonly title: string }[];
-export function threadView({ search, result }: Search, running: Running) {
-    const saved = result.kind === "ready" ? result.value : [];
+const day = 86400000;
+
+function period(updated: number, now: number) {
+    const midnight = new Date(now).setHours(0, 0, 0, 0);
+    if (updated >= midnight) {
+        return zh.today;
+    }
+    if (updated >= midnight - day) {
+        return zh.yesterday;
+    }
+    if (updated >= midnight - 7 * day) {
+        return zh.week;
+    }
+    return updated >= midnight - 30 * day ? zh.month : zh.earlier;
+}
+export function threadView({ search, result, names }: Search, running: Running, hidden: ReadonlySet<string>) {
+    const listing = result.kind === "ready" ? result.value : { at: 0, items: [] };
+    const saved = listing.items.filter((item) => !hidden.has(item.id));
     const local = new Set(running.map((item) => item.id));
+    const term = search.trim();
     // 本页发起的首轮回答尚未入库，也要能从列表回到这段对话。
-    const fresh = search.trim() ? [] : running.filter((item) => !saved.some((t) => t.id === item.id));
+    const fresh = term ? [] : running.filter((item) => !saved.some((t) => t.id === item.id));
+    const entries = [
+        ...fresh.map((item) => ({ ...item, pending: true, blocked: false, label: zh.today })),
+        ...saved.map(({ id, title, updated, pending }) => ({
+            id,
+            title: names.get(id) ?? title,
+            pending: pending || local.has(id),
+            blocked: Boolean(pending) && !local.has(id),
+            label: term ? zh.results : local.has(id) ? zh.today : period(updated, listing.at),
+        })),
+    ];
     return {
         search,
-        list: [
-            ...fresh.map((item) => ({ ...item, pending: true, blocked: false })),
-            ...saved.map((t) => {
-                const pending = t.pending || local.has(t.id);
-                return { id: t.id, title: t.title, pending, blocked: pending && !local.has(t.id) };
-            }),
-        ],
+        groups: [...Map.groupBy(entries, (item) => item.label)].map(([label, items]) => ({ label, items })),
         listStatus:
             result.kind === "failed"
                 ? result.message
                 : result.kind === "loading"
-                  ? search.trim()
+                  ? term
                       ? zh.searching
                       : zh.wait
                   : "",
     };
 }
 export type ListState = ReturnType<typeof threadView>;
-export function createThreads(name: string) {
-    const state = createStore<Search>(() => ({ search: "", result: { kind: "loading" } }));
+export function createThreads(account: string) {
+    const state = createStore<Search>(() => ({ search: "", result: { kind: "loading" }, names: new Map() }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     let current: AbortController | undefined;
     function stop() {
@@ -53,14 +80,17 @@ export function createThreads(name: string) {
         async function load() {
             try {
                 const list = await read(
-                    name,
+                    account,
                     term ? "/chats/search" : "/chats",
                     threads,
                     c.signal,
                     term ? { q: term } : undefined,
                 );
                 if (!c.signal.aborted) {
-                    state.setState({ result: { kind: "ready", value: list } });
+                    state.setState(({ names }) => ({
+                        result: { kind: "ready", value: { at: Date.now(), items: list } },
+                        names: new Map([...names, ...list.map((t) => [t.id, t.title] as const)]),
+                    }));
                     if (list.some((t) => t.pending)) {
                         timer = setTimeout(() => void load(), 3500);
                     }
@@ -77,5 +107,8 @@ export function createThreads(name: string) {
             void load();
         }
     }
-    return { state: snapshot(state), find, reload: () => find(state.getState().search), stop };
+    function name(id: string, title: string) {
+        state.setState(({ names }) => ({ names: new Map(names).set(id, title) }));
+    }
+    return { state: snapshot(state), find, name, reload: () => find(state.getState().search), stop };
 }

@@ -9,13 +9,15 @@ import {
     offeredEffort,
     stopped as stoppedResult,
     type Turn,
+    titleLimit,
     turnLimit,
 } from "../../shared/contracts/api.ts";
-import { conversationTitle, zh } from "../../shared/locale/zh.ts";
+import { conversationTitle, errors, zh } from "../../shared/locale/zh.ts";
 import { hasCode, notice, read, receive, request } from "../services/api.ts";
 import { draftStorage } from "../services/drafts.ts";
 import { prepare } from "../services/media.ts";
 import { MediaError } from "../services/media-error.ts";
+import { sidebarPreference } from "../services/preferences.ts";
 import { balanceView, createBalance } from "./balance.ts";
 import { type Draft, describeDraft, emptyDraft, type ImageChoice, suggestions } from "./draft.ts";
 import { createModels, type ModelState, modelView, selectedModel } from "./models.ts";
@@ -32,10 +34,7 @@ type Work =
           readonly pending: Turn;
           readonly activity: string;
       };
-type Recovery =
-    | "changed"
-    | "delete"
-    | { readonly question: string; readonly text: string; readonly draft: Draft["draft"] };
+type Recovery = "changed" | { readonly question: string; readonly text: string; readonly draft: Draft["draft"] };
 type ChatState = Draft & {
     readonly id: string;
     readonly rows: readonly Turn[];
@@ -51,7 +50,13 @@ type Desk = {
     readonly active: string;
     readonly chats: ReadonlyMap<string, ChatState>;
     readonly opening: AbortController | undefined;
+    readonly collapsed: boolean;
+    // 已从列表移除的对话。可撤销期间还没有通知服务端。
+    readonly removed: ReadonlySet<string>;
+    readonly removal: Removal | undefined;
 };
+type Removal = { readonly id: string; readonly title: string; readonly revision: number };
+const undoMs = 10000;
 type Message = {
     readonly question: string;
     readonly files: readonly Attachment[];
@@ -120,7 +125,14 @@ function describe(desk: Desk, models: ModelState, inactive: string) {
     };
 }
 export function createChat(name: string) {
-    const state = createStore<Desk>(() => ({ active: "", chats: new Map(), opening: undefined }));
+    const state = createStore<Desk>(() => ({
+        active: "",
+        chats: new Map(),
+        opening: undefined,
+        collapsed: false,
+        removed: new Set(),
+        removal: undefined,
+    }));
     const models = createModels(name);
     const balance = createBalance(name, "/usage");
     const threads = createThreads(name);
@@ -128,6 +140,7 @@ export function createChat(name: string) {
     const lifetime = new AbortController();
     const { getState: get, setState: set } = state;
     let texts: ReadonlyMap<string, string> = new Map();
+    let undoTimer: ReturnType<typeof setTimeout> | undefined;
     const current = () => activeChat(get());
     function refresh() {
         balance.reload();
@@ -186,6 +199,7 @@ export function createChat(name: string) {
     }
     function start() {
         texts = storage.read();
+        set({ collapsed: sidebarPreference.read() });
         const target = chatAt(window.location.pathname);
         put(emptyChat(crypto.randomUUID(), texts.get("")));
         set(({ chats }) => ({ active: [...chats.keys()][0] ?? "" }));
@@ -206,6 +220,10 @@ export function createChat(name: string) {
     }
     function stop(reason: "session" | "unload") {
         window.removeEventListener("popstate", travel);
+        if (reason === "unload") {
+            void settleRemoval(true);
+        }
+        clearTimeout(undoTimer);
         lifetime.abort();
         get().opening?.abort();
         for (const { work } of get().chats.values()) {
@@ -247,6 +265,11 @@ export function createChat(name: string) {
             }
             const origin = get().active;
             const syncing = target === origin && Boolean(parked?.recovery);
+            if (get().removed.has(target)) {
+                address(false);
+                update(origin, (chat) => ({ ...chat, error: errors.missing }));
+                return;
+            }
             try {
                 const turns = await read(name, "/chats/" + target, history, signal);
                 signal.throwIfAborted();
@@ -316,37 +339,85 @@ export function createChat(name: string) {
         persist();
         address(false);
     }
+    // 先从界面移除，撤销期过后再永久删除。服务端不留回收站副本。
     function remove() {
-        const { id, rows, text, draft, intent, selection, work } = current();
-        if (work.kind !== "idle") {
+        const chat = current();
+        const { id, rows, text, draft, intent, selection, work } = chat;
+        if (work.kind !== "idle" || !rows.length) {
             return;
         }
-        return navigate(async (signal) => {
-            try {
-                await request(name, "/chats/" + id + "?revision=" + rows.length, undefined, signal, { remove: true });
-                signal.throwIfAborted();
-            } catch (e) {
-                if (!signal.aborted) {
-                    update(id, (chat) => ({
-                        ...chat,
-                        ...(hasCode(e, "changed") ? { error: "", recovery: "delete" } : { error: notice(e) }),
-                    }));
-                }
-                return;
+        void settleRemoval();
+        const blank = [...get().chats.values()].find(unsent) ?? emptyChat(crypto.randomUUID());
+        const keep = !chat.shelved && !drafted(blank) && drafted(chat);
+        const next = keep ? { ...blank, text, draft, intent, selection } : blank;
+        const title = threads.state.getState().names.get(id) ?? named(chat) ?? zh.newChat;
+        set(({ chats, removed }) => ({
+            active: next.id,
+            chats: new Map([...chats].filter(([key]) => key !== id)).set(next.id, next),
+            removed: new Set(removed).add(id),
+            removal: { id, title, revision: rows.length },
+        }));
+        texts = new Map([...texts].filter(([key]) => key !== id));
+        persist();
+        address(false);
+        undoTimer = setTimeout(() => void settleRemoval(), undoMs);
+    }
+    function restore(id: string) {
+        set(({ removed }) => ({ removed: new Set([...removed].filter((item) => item !== id)) }));
+    }
+    function undo() {
+        const { removal } = get();
+        if (removal) {
+            clearTimeout(undoTimer);
+            set({ removal: undefined });
+            restore(removal.id);
+            void open(removal.id);
+        }
+    }
+    async function settleRemoval(keepalive = false) {
+        const { removal } = get();
+        clearTimeout(undoTimer);
+        if (!removal) {
+            return;
+        }
+        set({ removal: undefined });
+        const { id, title, revision } = removal;
+        const signal = keepalive ? AbortSignal.timeout(5000) : lifetime.signal;
+        try {
+            await request(name, "/chats/" + id + "?revision=" + revision, undefined, signal, {
+                remove: true,
+                keepalive,
+            });
+        } catch (e) {
+            if (!lifetime.signal.aborted && !hasCode(e, "missing")) {
+                restore(id);
+                const error = hasCode(e, "changed") ? zh.deleteConflict(title) : notice(e);
+                update(get().active, (chat) => ({ ...chat, error }));
+                threads.reload();
             }
-            const blank = [...get().chats.values()].find(unsent) ?? emptyChat(crypto.randomUUID());
-            const keep = !drafted(blank) && Boolean(text.trim() || draft.length);
-            const next = keep ? { ...blank, text, draft, intent, selection } : blank;
-            set(({ chats }) => ({
-                active: next.id,
-                chats: new Map([...chats].filter(([key]) => key !== id)).set(next.id, next),
-            }));
-            texts = new Map([...texts].filter(([key]) => key !== id));
-            persist();
-            address(false);
-            refresh();
-            return [];
-        });
+        }
+    }
+    async function rename(title: string) {
+        const chat = current();
+        const automatic = named(chat);
+        if (!chat.rows.length || !automatic) {
+            return;
+        }
+        const previous = threads.state.getState().names.get(chat.id) ?? automatic;
+        const next = title.trim() || automatic;
+        threads.name(chat.id, next);
+        try {
+            await request(name, "/chats/" + chat.id, { title: next === automatic ? "" : next }, lifetime.signal);
+        } catch (e) {
+            if (!lifetime.signal.aborted) {
+                threads.name(chat.id, previous);
+                update(chat.id, (item) => ({ ...item, error: notice(e) }));
+            }
+        }
+    }
+    function collapse(collapsed: boolean) {
+        set({ collapsed });
+        sidebarPreference.write(collapsed);
     }
     async function add(items: readonly File[], reference?: ImageChoice) {
         const { id, draft, work } = current();
@@ -636,6 +707,13 @@ export function createChat(name: string) {
         newChat: () => newChat(),
         open: (target: string) => open(target),
         remove,
+        undo,
+        rename,
+        collapse,
+        // 退出前完成删除和偏好保存，避免已删除的对话重新出现。
+        afterSave(leave: () => void) {
+            void settleRemoval().then(() => models.afterSave(leave));
+        },
         cancel,
         ask,
         regenerate,
@@ -662,7 +740,13 @@ export function createChat(name: string) {
     };
 }
 export type Chat = ReturnType<typeof createChat>;
-export function chatView(chat: Chat, desk: Desk, catalogue: ModelState, balance: ReturnType<typeof balanceView>) {
+export function chatView(
+    chat: Chat,
+    desk: Desk,
+    catalogue: ModelState,
+    balance: ReturnType<typeof balanceView>,
+    names: ReadonlyMap<string, string>,
+) {
     const data = activeChat(desk);
     const view = describe(desk, catalogue, balance.inactive);
     const { catalog, modelError, preferenceError } = modelView(catalogue);
@@ -693,14 +777,13 @@ export function chatView(chat: Chat, desk: Desk, catalogue: ModelState, balance:
         models,
         suggestions,
         id: data.id,
+        title: names.get(data.id) ?? view.title,
+        titleLimit,
+        collapsed: desk.collapsed,
+        removed: desk.removed,
+        removal: desk.removal ? zh.removed(desk.removal.title) : "",
         showReplyModels: view.rows.some((turn) => turn.model !== view.selected),
-        recovery: data.recovery
-            ? data.recovery === "changed"
-                ? zh.changedDraft
-                : data.recovery === "delete"
-                  ? zh.deleteConflict
-                  : zh.uncertainReply
-            : "",
+        recovery: data.recovery ? (data.recovery === "changed" ? zh.changedDraft : zh.uncertainReply) : "",
         revisingHint: data.rows.at(-1)?.files?.length ? zh.revisingFiles : zh.revising,
         stopped: data.stopped && !data.error && !data.recovery,
         warning: view.tooLong
@@ -719,12 +802,6 @@ export function chatView(chat: Chat, desk: Desk, catalogue: ModelState, balance:
                   destructive: true,
               }
             : undefined,
-        deletion: {
-            title: zh.remove,
-            detail: zh.confirmDelete(view.title) + (view.modified ? zh.keepDraft : ""),
-            action: zh.confirmRemove,
-            destructive: true,
-        },
         balance,
     };
 }
@@ -733,6 +810,10 @@ export type ChatActions = Pick<
     Chat,
     | "open"
     | "remove"
+    | "undo"
+    | "rename"
+    | "collapse"
+    | "afterSave"
     | "ask"
     | "regenerate"
     | "revise"
@@ -747,5 +828,4 @@ export type ChatActions = Pick<
     | "removeFile"
 > & {
     readonly find: Chat["threads"]["find"];
-    readonly afterSave: Chat["models"]["afterSave"];
 };

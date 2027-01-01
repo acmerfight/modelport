@@ -32,6 +32,18 @@ export function balanceView(state: Balance, reload: () => void) {
         reload,
     };
 }
+const points = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
+// 套餐只能由管理员更新。给出可以直接转发的说明，省去来回询问。
+export function planRequest(account: string, { info, inactive }: BalanceView) {
+    return info
+        ? zh.planRequest(
+              account,
+              inactive,
+              points.format(info.used_points) + " / " + points.format(info.included_points),
+              new Date(info.expires_at).toLocaleDateString("zh-CN"),
+          )
+        : "";
+}
 export type BalanceView = ReturnType<typeof balanceView>;
 export function createBalance(name: string, path: string) {
     const state = createStore<Balance>(() => ({ kind: "loading" }));

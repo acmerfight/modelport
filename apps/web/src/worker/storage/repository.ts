@@ -27,7 +27,11 @@ export type Database<S extends Statement = Statement> = {
 const row = z.object({ name: z.string(), email: z.string().nullable(), version: z.number() });
 // D1 连续存放两组链接，拆分后由历史契约分别校验数量和内容。
 const storedLinks = z.array(z.unknown()).max(2 * sourceGroupLimit);
-const summary = threads.element.extend({ file: z.string().nullable(), drawing: z.number() });
+const summary = threads.element.extend({
+    file: z.string().nullable(),
+    drawing: z.number(),
+    named: z.string().nullable(),
+});
 const login = row.extend({ password: z.string() });
 const live = `EXISTS(SELECT 1 FROM sessions s LEFT JOIN members u ON u.name=s.name
 WHERE s.token=? AND s.name=? AND s.expires>? AND (s.name='admin' OR (u.email IS NOT NULL AND u.access='active' AND u.version=s.version)))`;
@@ -267,7 +271,8 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             // 在分组后筛选，匹配追问时仍保留首轮标题和最后更新时间。
             const filter = keyword
                 ? `HAVING max(instr(lower(question),lower(?))>0 OR instr(lower(answer),lower(?))>0 OR
- EXISTS(SELECT 1 FROM json_each(attachments) f WHERE instr(lower(json_extract(f.value,'$.name')),lower(?))>0))`
+ EXISTS(SELECT 1 FROM json_each(attachments) f WHERE instr(lower(json_extract(f.value,'$.name')),lower(?))>0)
+ OR instr(lower(coalesce(named,'')),lower(?))>0)`
                 : "";
             const data = await stmt(
                 `WITH visible AS (
@@ -277,23 +282,25 @@ export function repository<S extends Statement>(db: Database<S>): Store {
  WHERE c.owner=? AND c.model IS NOT NULL AND c.started>? AND s.expires>? AND s.version=?
 )
  SELECT chat id,substr(max(CASE WHEN seq=0 THEN question END),1,128) title,
- max(CASE WHEN seq=0 THEN json_extract(attachments,'$[0].name') END) file,max(started) updated,max(drawing) drawing FROM visible
+ max(CASE WHEN seq=0 THEN json_extract(attachments,'$[0].name') END) file,max(started) updated,max(drawing) drawing,
+ (SELECT title FROM chat_titles n WHERE n.owner=? AND n.chat=visible.chat) named FROM visible
  WHERE ${live} GROUP BY chat ${filter} ORDER BY updated DESC LIMIT 200`,
                 a.name,
                 a.name,
                 Date.now() - claimMs,
                 Date.now(),
                 a.version,
+                a.name,
                 ...auth(a),
-                ...(keyword ? [keyword, keyword, keyword] : []),
+                ...(keyword ? [keyword, keyword, keyword, keyword] : []),
             ).all();
             return summary
                 .array()
                 .parse(data.results)
-                .map(({ id, title, file, updated, drawing }) => ({
+                .map(({ id, title, file, updated, drawing, named }) => ({
                     ...(drawing ? { pending: true } : {}),
                     id,
-                    title: conversationTitle(title, file),
+                    title: named ?? conversationTitle(title, file),
                     updated,
                 }));
         },
@@ -337,9 +344,43 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 }),
             );
         },
+        async rename(a, id, title) {
+            const owned = `${live} AND EXISTS(SELECT 1 FROM turns WHERE owner=? AND chat=?)`;
+            if (title) {
+                return changed(
+                    stmt(
+                        `INSERT INTO chat_titles(owner,chat,title) SELECT ?,?,? WHERE ${owned}
+ ON CONFLICT(owner,chat) DO UPDATE SET title=excluded.title`,
+                        a.name,
+                        id,
+                        title,
+                        ...auth(a),
+                        a.name,
+                        id,
+                    ),
+                );
+            }
+            await stmt(
+                `DELETE FROM chat_titles WHERE owner=? AND chat=? AND ${owned}`,
+                a.name,
+                id,
+                ...auth(a),
+                a.name,
+                id,
+            ).run();
+            return (await stmt(`SELECT 1 WHERE ${owned}`, ...auth(a), a.name, id).first()) !== null;
+        },
         async remove(a, id, revision) {
+            // 标题随对话一起删除。对话仍在时保留。
+            const untitle = stmt(
+                "DELETE FROM chat_titles WHERE owner=? AND chat=? AND NOT EXISTS(SELECT 1 FROM turns WHERE owner=? AND chat=?)",
+                a.name,
+                id,
+                a.name,
+                id,
+            );
             if (revision !== undefined) {
-                const removed = await changed(
+                const [removed] = await db.batch([
                     stmt(
                         `DELETE FROM turns WHERE owner=? AND chat=? AND ${live}
  AND (SELECT count(*) FROM turns WHERE owner=? AND chat=?)=?
@@ -353,8 +394,9 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                         a.name,
                         id,
                     ),
-                );
-                if (removed) {
+                    untitle,
+                ]);
+                if (removed?.meta.changes) {
                     return "deleted";
                 }
                 const exists = await stmt(
@@ -368,8 +410,9 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             const results = await db.batch([
                 stmt(`DELETE FROM generation_claims WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
                 stmt(`DELETE FROM turns WHERE owner=? AND chat=? AND ${live}`, a.name, id, ...auth(a)),
+                untitle,
             ]);
-            return results.some((result) => result.meta.changes > 0) ? "deleted" : "missing";
+            return results.slice(0, 2).some((result) => result.meta.changes > 0) ? "deleted" : "missing";
         },
         claim(a, t) {
             const now = Date.now();

@@ -1,4 +1,4 @@
-import { ArrowDown, PanelLeft, Plus, SquarePen, Trash2 } from "lucide-react";
+import { ArrowDown, Ellipsis, PanelLeft, Pencil, Plus, SquarePen, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Turn } from "../../shared/contracts/api.ts";
@@ -8,6 +8,8 @@ import type { Profile } from "../view-models/session.ts";
 import type { ListState } from "../view-models/threads.ts";
 import { Balance, Brand, Logout, useConfirmation, Warning } from "./common.tsx";
 import { Composer } from "./composer.tsx";
+import { CopyAction } from "./copy.ts";
+import { ActionMenu } from "./menu.tsx";
 import { Messages } from "./messages.tsx";
 import { warnBeforeLeaving } from "./navigation.ts";
 import { ThreadList } from "./thread-list.tsx";
@@ -16,23 +18,71 @@ import { Matches } from "./utils/matches.tsx";
 import { useTranscript } from "./utils/use-transcript.ts";
 
 const compact = matchMedia("(width < 1024px)");
+// 触屏自动聚焦会弹出键盘，遮住大半页面。
+const precise = matchMedia("(pointer: fine)");
+function RenameDialog({
+    title,
+    limit,
+    close,
+    rename,
+}: {
+    readonly title: string;
+    readonly limit: number;
+    readonly close: () => void;
+    readonly rename: (title: string) => Promise<void>;
+}) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        dialog.current?.showModal();
+        dialog.current?.querySelector("input")?.select();
+    }, []);
+    return (
+        <dialog ref={dialog} className="decision secrets" aria-label={zh.renameTitle} onClose={close}>
+            <h2>{zh.renameTitle}</h2>
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    void rename(String(new FormData(e.currentTarget).get("title") ?? ""));
+                    dialog.current?.close();
+                }}
+            >
+                <label>
+                    {zh.renameHint}
+                    <input name="title" defaultValue={title} maxLength={limit} autoComplete="off" />
+                </label>
+                <div className="actions">
+                    <button type="button" onClick={() => dialog.current?.close()}>
+                        {zh.cancel}
+                    </button>
+                    <button type="submit" value="apply">
+                        {zh.save}
+                    </button>
+                </div>
+            </form>
+        </dialog>
+    );
+}
 type Props = {
     readonly data: ChatView;
     readonly threads: ListState;
     readonly profile: Profile;
     readonly label: string;
+    readonly planRequest: string;
     readonly actions: ChatActions;
 };
-export function Chat({ data, threads, profile, label, actions }: Props) {
+export function Chat({ data, threads, profile, label, planRequest, actions }: Props) {
     const { id, rows, pending, activity, busy, empty, dirty, locked, title, ready, recovery, balance, tools } = data;
     const { unsaved } = data;
 
     const { search } = threads;
     const { find } = actions;
     const [menu, toggle] = useState(false);
+    const [narrow, setNarrow] = useState(compact.matches);
+    const [renaming, setRenaming] = useState(false);
+    const searchField = useRef<HTMLInputElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const { confirm, dialog } = useConfirmation();
-    const drawer = menu && compact.matches;
+    const drawer = menu && narrow;
     const { away, match, fresh, locate, log, content, position, latest, begin, seekTo } = useTranscript(rows, pending);
     const panelButton = useRef<HTMLButtonElement>(null),
         closeButton = useRef<HTMLButtonElement>(null);
@@ -49,12 +99,46 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
         };
     }, [title]);
     useEffect(() => {
-        const restore = () => toggle(false);
+        const restore = () => {
+            toggle(false);
+            setNarrow(compact.matches);
+        };
         compact.addEventListener("change", restore);
         return () => {
             compact.removeEventListener("change", restore);
         };
     }, []);
+    useEffect(() => {
+        if (precise.matches && !compact.matches) {
+            field.current?.focus();
+        }
+    }, []);
+    const { newChat, collapse } = actions;
+    useEffect(() => {
+        function shortcut(event: KeyboardEvent) {
+            const key = event.key.toLowerCase();
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector("dialog[open]")) {
+                return;
+            }
+            if (key === "k" && !event.shiftKey) {
+                event.preventDefault();
+                if (compact.matches) {
+                    toggle(true);
+                } else {
+                    collapse(false);
+                }
+                // 侧栏展开后输入框才能获得焦点。
+                requestAnimationFrame(() => searchField.current?.focus());
+            } else if (key === "o" && event.shiftKey) {
+                event.preventDefault();
+                newChat();
+                toggle(false);
+                field.current?.focus();
+            }
+        }
+        document.addEventListener("keydown", shortcut);
+        return () => document.removeEventListener("keydown", shortcut);
+    }, [newChat, collapse]);
     useEffect(() => {
         if (!drawer || dialog) {
             return;
@@ -85,9 +169,15 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
             focused(turns);
         }
     }
-    async function remove() {
-        if (await actions.remove()) {
-            focused([]);
+    function remove() {
+        actions.remove();
+        focused([]);
+    }
+    function togglePanel() {
+        if (narrow) {
+            toggle((x) => !x);
+        } else {
+            collapse(!data.collapsed);
         }
     }
     async function ask() {
@@ -130,7 +220,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
             focused([]);
         }
     }
-    const split = menu ? "chat expanded" : "chat";
+    const split = (narrow ? menu : data.collapsed) ? "chat expanded" : "chat";
     return (
         <div className={empty ? split + " empty" : split}>
             {drawer && (
@@ -151,17 +241,24 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                         ref={closeButton}
                         aria-label={zh.hide}
                         title={zh.hide}
-                        onClick={() => toggle((x) => !x)}
+                        onClick={togglePanel}
                     >
                         <PanelLeft />
                     </button>
                 </div>
-                <button type="button" className="new" onClick={() => navigate()}>
+                <button
+                    type="button"
+                    className="new"
+                    aria-keyshortcuts="Control+Shift+O Meta+Shift+O"
+                    title={zh.newChat + " · Ctrl / ⌘ Shift O"}
+                    onClick={() => navigate()}
+                >
                     <SquarePen />
                     {zh.newChat}
                 </button>
                 <ThreadList
-                    list={threads.list}
+                    groups={threads.groups}
+                    field={searchField}
                     listStatus={threads.listStatus}
                     search={search}
                     find={(value) => {
@@ -180,11 +277,11 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                         className="icon sideToggle"
                         ref={panelButton}
                         aria-controls="conversations"
-                        aria-expanded={drawer}
+                        aria-expanded={narrow ? drawer : !data.collapsed}
                         type="button"
                         aria-label={zh.menu}
                         title={zh.menu}
-                        onClick={() => toggle((x) => !x)}
+                        onClick={togglePanel}
                     >
                         <PanelLeft />
                     </button>
@@ -194,21 +291,21 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                         <>
                             {empty ? <Brand /> : <h1>{title ?? zh.newChat}</h1>}
                             {rows.length > 0 && (
-                                <button
-                                    type="button"
-                                    className="icon danger"
-                                    aria-label={zh.remove}
-                                    title={zh.remove}
+                                <ActionMenu
+                                    label={zh.chatActions}
+                                    className="icon"
                                     disabled={locked}
-                                    onClick={() => {
-                                        confirm({
-                                            ...data.deletion,
-                                            apply: () => void remove(),
-                                        });
-                                    }}
+                                    items={[
+                                        {
+                                            label: zh.rename,
+                                            icon: <Pencil />,
+                                            run: () => setRenaming(true),
+                                        },
+                                        { label: zh.remove, icon: <Trash2 />, danger: true, run: remove },
+                                    ]}
                                 >
-                                    <Trash2 />
-                                </button>
+                                    <Ellipsis />
+                                </ActionMenu>
                             )}
                             <button
                                 type="button"
@@ -254,6 +351,14 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                         </div>
                     )}
                 </div>
+                {data.removal && (
+                    <div className="undo" role="status">
+                        <span>{data.removal}</span>
+                        <button type="button" onClick={actions.undo}>
+                            {zh.undo}
+                        </button>
+                    </div>
+                )}
                 <section className="compose" aria-label={zh.newChat}>
                     {!empty && away && (
                         <button
@@ -275,6 +380,7 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                     {balance.inactive && (
                         <div className="error limit" role="status">
                             <span>{balance.error ? zh.refreshFailed : balance.inactive + "，" + zh.help}</span>
+                            {!balance.error && <CopyAction label={zh.askAdmin} read={() => planRequest} />}
                             <button type="button" disabled={balance.busy} onClick={balance.reload}>
                                 {balance.busy ? zh.updating : zh.refresh}
                             </button>
@@ -310,6 +416,14 @@ export function Chat({ data, threads, profile, label, actions }: Props) {
                 <small className="disclaimer">{zh.disclaimer}</small>
             </main>
             {dialog}
+            {renaming && (
+                <RenameDialog
+                    limit={data.titleLimit}
+                    title={title ?? ""}
+                    rename={actions.rename}
+                    close={() => setRenaming(false)}
+                />
+            )}
         </div>
     );
 }

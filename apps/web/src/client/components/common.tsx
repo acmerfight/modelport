@@ -1,9 +1,11 @@
-import { ChevronDown, CircleAlert, KeyRound, LogOut, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronsUpDown, CircleAlert, KeyRound, LogOut, RefreshCw } from "lucide-react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { zh } from "../../shared/locale/zh.ts";
 import type { BalanceView } from "../view-models/balance.ts";
 import type { Profile } from "../view-models/session.ts";
+import { ActionMenu } from "./menu.tsx";
+
 export function Brand() {
     return (
         <div className="brand" title={zh.brand}>
@@ -19,68 +21,70 @@ export function modelLabel(id: string) {
     );
 }
 
-function Password({ profile, dirty }: { readonly profile: Profile; readonly dirty: boolean }) {
-    const dialog = useRef<HTMLDialogElement>(null);
-    const trigger = useRef<HTMLButtonElement>(null);
+function Password({
+    profile,
+    dirty,
+    dialog,
+    trigger,
+}: {
+    readonly profile: Profile;
+    readonly dirty: boolean;
+    readonly dialog: RefObject<HTMLDialogElement | null>;
+    readonly trigger: RefObject<HTMLButtonElement | null>;
+}) {
     const { passwordError: error, submitting: busy, clearPassword } = profile;
     return (
-        <>
-            <button ref={trigger} type="button" className="accountAction" onClick={() => dialog.current?.showModal()}>
-                <KeyRound />
-                {zh.changePassword}
-            </button>
-            <dialog
-                ref={dialog}
-                className="decision secrets"
-                aria-label={zh.changePassword}
-                onClose={(e) => {
-                    clearPassword();
-                    e.currentTarget.querySelector("form")?.reset();
-                    trigger.current?.focus();
+        <dialog
+            ref={dialog}
+            className="decision secrets"
+            aria-label={zh.changePassword}
+            onClose={(e) => {
+                clearPassword();
+                e.currentTarget.querySelector("form")?.reset();
+                trigger.current?.focus();
+            }}
+        >
+            <h2>{zh.changePassword}</h2>
+            <p>
+                {zh.changeHint} {dirty ? zh.exitDraft : ""}
+            </p>
+            <form
+                onInput={() => clearPassword()}
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    profile.password(new FormData(e.currentTarget));
                 }}
             >
-                <h2>{zh.changePassword}</h2>
-                <p>
-                    {zh.changeHint} {dirty ? zh.exitDraft : ""}
-                </p>
-                <form
-                    onInput={() => clearPassword()}
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        profile.password(new FormData(e.currentTarget));
-                    }}
-                >
-                    <label>
-                        {zh.original}
-                        <input type="password" name="password" autoComplete="current-password" required />
-                    </label>
-                    <label>
-                        {zh.choosePassword} <small>{zh.passRule}</small>
-                        <input
-                            type="password"
-                            name="newPassword"
-                            minLength={12}
-                            maxLength={128}
-                            autoComplete="new-password"
-                            required
-                        />
-                    </label>
-                    <label>
-                        {zh.confirmPassword}
-                        <input type="password" name="confirm" autoComplete="new-password" required />
-                    </label>
-                    <Warning message={error} />
-                    <div className="actions">
-                        <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>
-                            {zh.cancel}
-                        </button>
-                        <button type="submit" value="apply" disabled={busy}>
-                            {zh.save}
-                        </button>
-                    </div>
-                </form>
-            </dialog>
-        </>
+                <label>
+                    {zh.original}
+                    <input type="password" name="password" autoComplete="current-password" required />
+                </label>
+                <label>
+                    {zh.choosePassword} <small>{zh.passRule}</small>
+                    <input
+                        type="password"
+                        name="newPassword"
+                        minLength={12}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        required
+                    />
+                </label>
+                <label>
+                    {zh.confirmPassword}
+                    <input type="password" name="confirm" autoComplete="new-password" required />
+                </label>
+                <Warning message={error} />
+                <div className="actions">
+                    <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>
+                        {zh.cancel}
+                    </button>
+                    <button type="submit" value="apply" disabled={busy}>
+                        {zh.save}
+                    </button>
+                </div>
+            </form>
+        </dialog>
     );
 }
 
@@ -96,37 +100,67 @@ export function Logout({
     readonly beforeExit?: (leave: () => void) => void;
 }) {
     const { logout, logoutError: error } = profile;
+    const passwordDialog = useRef<HTMLDialogElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
     const at = label.lastIndexOf("@");
+    const identity = (
+        <>
+            <span className="avatar" aria-hidden="true">
+                {label[0]?.toUpperCase()}
+            </span>
+            <strong>
+                {at > 0 ? (
+                    <>
+                        {label.slice(0, at)}
+                        <wbr />
+                        {label.slice(at)}
+                    </>
+                ) : (
+                    label
+                )}
+            </strong>
+        </>
+    );
     return (
         <div className="profile">
-            <div className="row">
-                <div className="identity">
-                    <span className="avatar">{label[0]?.toUpperCase()}</span>
-                    <strong>
-                        {at > 0 ? (
-                            <>
-                                {label.slice(0, at)}
-                                <wbr />
-                                {label.slice(at)}
-                            </>
-                        ) : (
-                            label
-                        )}
-                    </strong>
+            {beforeExit ? (
+                <>
+                    <ActionMenu
+                        label={zh.account + " · " + label}
+                        className="identity accountMenu"
+                        side="top"
+                        align="start"
+                        trigger={trigger}
+                        disabled={profile.submitting}
+                        items={[
+                            {
+                                label: zh.changePassword,
+                                icon: <KeyRound />,
+                                run: () => passwordDialog.current?.showModal(),
+                            },
+                            { label: zh.signout, icon: <LogOut />, run: () => beforeExit(logout) },
+                        ]}
+                    >
+                        {identity}
+                        <ChevronsUpDown />
+                    </ActionMenu>
+                    <Password profile={profile} dirty={dirty} dialog={passwordDialog} trigger={trigger} />
+                </>
+            ) : (
+                <div className="row">
+                    <div className="identity">{identity}</div>
+                    <button
+                        type="button"
+                        className="icon"
+                        title={zh.signout}
+                        aria-label={zh.signout}
+                        disabled={profile.submitting}
+                        onClick={() => void logout()}
+                    >
+                        <LogOut />
+                    </button>
                 </div>
-                {beforeExit && <Password profile={profile} dirty={dirty} />}
-                <button
-                    type="button"
-                    className={beforeExit ? "accountAction" : "icon"}
-                    title={beforeExit ? undefined : zh.signout}
-                    aria-label={zh.signout}
-                    disabled={profile.submitting}
-                    onClick={() => (beforeExit ? beforeExit(logout) : void logout())}
-                >
-                    <LogOut />
-                    {beforeExit && zh.signout}
-                </button>
-            </div>
+            )}
             <Warning message={error} />
         </div>
     );

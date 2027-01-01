@@ -29,3 +29,26 @@ export function preferenceDrafts(account: string) {
         },
     };
 }
+
+const sidebar = "modelport.sidebar";
+// 侧栏状态属于这台设备，不含账号内容。
+export const sidebarPreference = {
+    read() {
+        try {
+            return localStorage.getItem(sidebar) === "collapsed";
+        } catch {
+            return false;
+        }
+    },
+    write(collapsed: boolean) {
+        try {
+            if (collapsed) {
+                localStorage.setItem(sidebar, "collapsed");
+            } else {
+                localStorage.removeItem(sidebar);
+            }
+        } catch {
+            // 禁用本地存储时，只在当前页面生效。
+        }
+    },
+};

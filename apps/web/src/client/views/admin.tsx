@@ -18,7 +18,7 @@ export function AdminView({ model, ...props }: Props) {
     const state = useStore(model.state);
     const directory = useStore(model.directory);
     const data = adminView(state, directory);
-    const { load, update, create, toggleBalance, toggleKey, verify, link, close } = model;
+    const { load, update, create, toggleBalance, toggleKey, verify, link, close, find } = model;
     function balance(name: string) {
         const item = directory.balances.get(name);
         return item ? <MemberBalance model={item} /> : null;
@@ -27,7 +27,7 @@ export function AdminView({ model, ...props }: Props) {
         <Admin
             {...props}
             data={data}
-            actions={{ load, update, create, toggleBalance, toggleKey, verify, link, close }}
+            actions={{ load, update, create, toggleBalance, toggleKey, verify, link, close, find }}
             balance={balance}
         />
     );

@@ -20,14 +20,20 @@ export function ToolPicker({ autoTools, tool, tools, locked, hasFiles, unavailab
     if (!tools.visible) {
         return null;
     }
-    const Icon = icons[tool];
+    // 有附件时自动工具不生效，实际效果就是仅对话。直接显示结果，不再出现含义不明的档位。
+    const shown = tool === "auto" && hasFiles ? "chat" : tool;
+    const Icon = icons[shown];
     const options = modes
-        .filter((mode) => mode === "auto" || mode === "chat" || mode === tool || tools[mode])
+        .filter((mode) =>
+            mode === "chat" ? !hasFiles || mode === tool : mode === "auto" || mode === tool || tools[mode],
+        )
+        .filter((mode) => !(mode === "auto" && hasFiles && tool === "chat"))
         .map((mode) => {
-            const ModeIcon = icons[mode];
+            const label = mode === "auto" && hasFiles ? "chat" : mode;
+            const ModeIcon = icons[label];
             return {
                 value: mode,
-                label: mode === "auto" && hasFiles ? zh.manualTools : zh.modes[mode],
+                label: zh.modes[label],
                 icon: <ModeIcon />,
                 disabled: mode === tool && unavailable,
             };
@@ -43,8 +49,8 @@ export function ToolPicker({ autoTools, tool, tools, locked, hasFiles, unavailab
             onChange={onChange}
         >
             <Icon />
-            <span className="fullLabel">{autoTools && hasFiles ? zh.manualTools : zh.modes[tool]}</span>
-            <span className="shortLabel">{autoTools && hasFiles ? zh.manualTools : zh.shortModes[tool]}</span>
+            <span className="fullLabel">{shown === "auto" ? zh.autoTools : zh.modes[shown]}</span>
+            <span className="shortLabel">{zh.shortModes[shown]}</span>
         </Choice>
     );
 }

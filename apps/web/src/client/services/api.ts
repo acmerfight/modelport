@@ -32,7 +32,7 @@ export async function request(
     path: string,
     body: object | undefined,
     signal: AbortSignal,
-    options: { readonly remove?: boolean; readonly requestId?: string } = {},
+    options: { readonly remove?: boolean; readonly keepalive?: boolean; readonly requestId?: string } = {},
 ) {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(options.requestId ? responseMs : 30000)]);
     const res = await fetch("/api" + path, {
@@ -40,7 +40,7 @@ export async function request(
         credentials: "same-origin",
         redirect: "error",
         cache: "no-store",
-        keepalive: path === "/preferences",
+        keepalive: options.keepalive ?? path === "/preferences",
         headers: {
             ...(options.requestId ? { "X-Request-ID": options.requestId } : {}),
             "X-Chat": "1",

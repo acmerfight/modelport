@@ -665,6 +665,38 @@ scenario(
     },
 );
 scenario(
+    "Given a member with a long history, When they rename a conversation, Then only their list and search use the new title until it is cleared or deleted",
+    async (t) => {
+        const { admin, create, call } = setup(t);
+        const owner = await admin();
+        const a = await create(owner, "alice", first);
+        const b = await create(owner, "bob", second);
+        const id = crypto.randomUUID();
+        const titles = async (term?: string) =>
+            threads
+                .parse(await (await call(a, term ? "/chats/search" : "/chats", term ? { q: term } : undefined)).json())
+                .map((item) => item.title);
+        const rename = async (session: Session, title: string) =>
+            (await call(session, "/chats/" + id, { title })).status;
+        assert.equal(await rename(a, "Too early"), 404);
+        assert.match(await (await call(a, "/chats", { id, revision: 0, text: "hello" })).text(), /done/);
+        assert.equal(await rename(a, " Trip budget "), 204);
+        assert.equal(await rename(b, "Taken over"), 404);
+        assert.deepEqual(await titles(), ["Trip budget"]);
+        assert.deepEqual(await titles("BUDGET"), ["Trip budget"]);
+        assert.deepEqual(await titles("hello"), ["Trip budget"]);
+        for (const title of ["x".repeat(53), "line\nbreak"]) {
+            assert.equal(await rename(a, title), 400);
+        }
+        assert.equal(await rename(a, ""), 204);
+        assert.deepEqual(await titles(), ["hello"]);
+        assert.equal(await rename(a, "Private"), 204);
+        assert.equal((await call(a, "/chats/" + id + "?revision=1", undefined, {}, "DELETE")).status, 204);
+        assert.match(await (await call(a, "/chats", { id, revision: 0, text: "again" })).text(), /done/);
+        assert.deepEqual(await titles(), ["again"]);
+    },
+);
+scenario(
     "Given repeated writing and summary shortcuts, When reopening history, Then titles identify the draft or file and preserve the original message",
     async (t) => {
         const { call, create, admin } = setup(t);
