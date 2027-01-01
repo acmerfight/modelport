@@ -10,9 +10,8 @@ export function ChatView({ model, profile, label }: Props) {
     const state = useStore(model.state);
     const models = useStore(model.models.state);
     const balance = useStore(model.balance.state);
-    const threads = threadView(useStore(model.threads.state));
     const data = chatView(model, state, models, balanceView(balance, model.balance.reload));
-    const { open, ask, add, cancel, write, chooseTool, chooseIntent, image, newChat, removeFile } = model;
+    const threads = threadView(useStore(model.threads.state), data.running);
     return (
         <Chat
             label={label}
@@ -20,16 +19,7 @@ export function ChatView({ model, profile, label }: Props) {
             threads={threads}
             profile={profile}
             actions={{
-                open,
-                ask,
-                add,
-                cancel,
-                write,
-                chooseTool,
-                chooseIntent,
-                image,
-                newChat,
-                removeFile,
+                ...model,
                 find: model.threads.find,
                 afterSave: model.models.afterSave,
             }}

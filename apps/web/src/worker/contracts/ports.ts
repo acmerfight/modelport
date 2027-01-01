@@ -27,6 +27,7 @@ type Attempt = {
     readonly id: string;
     readonly text: string;
     readonly revision: number;
+    readonly replace: boolean;
     readonly unique: string;
     readonly requestId: string;
 };
@@ -102,9 +103,8 @@ export type Store = {
     readonly release: (input: Attempt) => Promise<void>;
     readonly cancel: (
         actor: Actor,
-        id: string,
-        revision: number,
-        requestId: string,
+        attempt: { readonly id: string; readonly revision: number; readonly request_id: string },
+        answer: string | undefined,
     ) => Promise<"committed" | "cancelled" | "absent" | { readonly attempt: string }>;
     readonly clean: () => Promise<void>;
 };

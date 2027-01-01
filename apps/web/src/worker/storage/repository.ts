@@ -40,7 +40,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
     async function saved(a: Actor, attempt: string) {
         return (
             (await stmt(
-                `SELECT 1 FROM turns WHERE owner=? AND attempt=? AND ${live}`,
+                `SELECT 1 FROM turns WHERE owner=? AND attempt=? AND stopped=0 AND ${live}`,
                 a.name,
                 attempt,
                 ...auth(a),
@@ -299,7 +299,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
         },
         async turns(a, id) {
             const data = await stmt(
-                `SELECT t.seq,t.question,t.answer,t.model,t.attachments,
+                `SELECT t.seq,t.question,t.answer,t.model,t.attachments,t.stopped,
                    CASE WHEN t.jpeg IS NOT NULL THEN t.attempt END image,
                    (SELECT json_group_array(json_object('url',url,'title',title)) FROM
                       (SELECT url,title FROM turn_sources WHERE attempt=t.attempt ORDER BY slot)) links,
@@ -318,6 +318,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                             links: z.string(),
                             anchors: z.string(),
                             image: z.string().nullable(),
+                            stopped: z.int(),
                         })
                         .passthrough()
                         .parse(item);
@@ -327,6 +328,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     return {
                         ...row,
                         image: row.image ?? undefined,
+                        stopped: row.stopped ? true : undefined,
                         sources: cited ? links.slice(0, cited) : undefined,
                         references: links.length > cited ? links.slice(cited) : undefined,
                         citations: anchors.length ? anchors : undefined,
@@ -390,7 +392,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     ...auth(a),
                     a.name,
                     t.id,
-                    t.revision,
+                    t.revision + (t.replace ? 1 : 0),
                     now - claimMs,
                     a.version,
                     now,
@@ -438,7 +440,8 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             const now = Date.now();
             const [written] = await db.batch([
                 stmt(
-                    `INSERT INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,jpeg)
+                    // 序号只会与正在替换的末轮重合。级联删除旧回答的来源和引用。
+                    `INSERT OR REPLACE INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,jpeg)
  SELECT c.owner,c.chat,c.seq,c.attempt,c.started,c.question,?,c.model,c.files,NULLIF(?,'')
  FROM generation_claims c JOIN members m ON m.name=c.owner JOIN sessions s ON s.token=c.session AND s.name=c.owner
  WHERE c.owner=? AND c.attempt=? AND m.digest=? AND m.access='active' AND m.version=s.version
@@ -492,7 +495,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             // 并发恢复与正常流提交可能同时完成。
             return (
                 (await stmt(
-                    `SELECT 1 FROM turns t JOIN members m ON t.owner=m.name WHERE t.owner=? AND t.attempt=? AND coalesce(t.jpeg,'')=? AND m.digest=? AND m.access='active'`,
+                    `SELECT 1 FROM turns t JOIN members m ON t.owner=m.name WHERE t.owner=? AND t.attempt=? AND t.stopped=0 AND coalesce(t.jpeg,'')=? AND m.digest=? AND m.access='active'`,
                     owner,
                     attempt,
                     result.jpeg ?? "",
@@ -536,20 +539,30 @@ export function repository<S extends Statement>(db: Database<S>): Store {
             ).first();
             return z.object({ jpeg: z.string() }).nullable().parse(row)?.jpeg ?? null;
         },
-        async cancel(a, id, revision, requestId) {
-            const deleted = await stmt(
-                `DELETE FROM generation_claims WHERE owner=? AND chat=? AND seq=? AND session=? AND request=? AND ${live}
-                RETURNING CASE WHEN model IS NOT NULL THEN attempt END AS drawing`,
+        async cancel(a, { id, revision, request_id }, answer) {
+            const claimed = await stmt(
+                `SELECT attempt,model FROM generation_claims WHERE owner=? AND chat=? AND seq=? AND session=? AND request=? AND ${live}`,
                 a.name,
                 id,
                 revision,
                 a.token,
-                requestId,
+                request_id,
                 ...auth(a),
             ).first();
-            if (deleted) {
-                const { drawing } = z.object({ drawing: z.uuid().nullable() }).parse(deleted);
-                return drawing ? { attempt: drawing } : "cancelled";
+            if (claimed) {
+                const { attempt, model } = z.object({ attempt: z.uuid(), model: z.string().nullable() }).parse(claimed);
+                const release = stmt("DELETE FROM generation_claims WHERE attempt=?", attempt);
+                // 占用与已读正文在同一事务里交接，迟到的完整结果不能再写入。
+                const keep = stmt(
+                    `INSERT OR REPLACE INTO turns(owner,chat,seq,attempt,started,question,answer,model,attachments,stopped)
+ SELECT owner,chat,seq,attempt,started,question,?,model,files,1 FROM generation_claims WHERE attempt=? AND model IS NOT NULL`,
+                    answer ?? "",
+                    attempt,
+                );
+                const results = await db.batch(answer ? [keep, release] : [release]);
+                if (results.at(-1)?.meta.changes === 1) {
+                    return model ? { attempt } : "cancelled";
+                }
             }
             const saved = await stmt(
                 `SELECT 1 FROM turns WHERE owner=? AND chat=? AND seq=? AND ${live}`,

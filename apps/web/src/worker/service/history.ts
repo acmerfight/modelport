@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cancellation, turnLimit } from "../../shared/contracts/api.ts";
+import { stopping, turnLimit } from "../../shared/contracts/api.ts";
 import type { Actor, Store } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
 
@@ -63,14 +63,15 @@ export function history(
         },
         async cancel(a: Actor, body: unknown) {
             role(a, false);
-            const { id, revision, request_id } = parse(cancellation, body);
-            const result = await store.cancel(a, id, revision, request_id);
+            const { answer, ...attempt } = parse(stopping, body);
+            const result = await store.cancel(a, attempt, answer?.trim() ? answer : undefined);
             if (typeof result === "object") {
                 cancelDelivery(a, result.attempt);
             }
             if (result === "committed") {
                 throw new Fault(409, "changed");
             }
+            return answer === undefined ? undefined : { kept: typeof result === "object" && Boolean(answer.trim()) };
         },
     };
 }

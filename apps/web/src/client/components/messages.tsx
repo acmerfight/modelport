@@ -9,6 +9,7 @@ import {
     Music2,
     Pencil,
     Image as Photo,
+    RotateCcw,
     X,
 } from "lucide-react";
 import { memo, useEffect, useId, useRef, useState } from "react";
@@ -209,23 +210,36 @@ export const Messages = memo(function Messages({
     activity,
     onUse,
     canEdit = false,
+    fresh = false,
+    onRevise,
+    onRegenerate,
 }: ImageActions & {
     readonly turn: Turn;
     readonly streaming?: boolean;
     readonly showModel?: boolean;
     readonly activity?: string;
+    readonly fresh?: boolean;
+    readonly onRevise?: (() => void) | undefined;
+    readonly onRegenerate?: (() => Promise<void>) | undefined;
 }) {
     const sourceGroup = useId();
     const waiting = streaming && !turn.answer;
     const model = showModel ? turn.model : undefined;
     return (
-        <article className="exchange">
+        <article className={fresh ? "exchange fresh" : "exchange"}>
             <div className="uploads">
                 {turn.files?.map((f) => (
                     <FileChip key={f.name} file={f} />
                 ))}
             </div>
-            <div className="question">{turn.question}</div>
+            <div className="asked">
+                {onRevise && (
+                    <button type="button" className="icon" aria-label={zh.revise} title={zh.revise} onClick={onRevise}>
+                        <Pencil />
+                    </button>
+                )}
+                <div className="question">{turn.question}</div>
+            </div>
             <section className="reply" aria-label={zh.assistant}>
                 <div className="answer">
                     {waiting ? (
@@ -253,9 +267,21 @@ export const Messages = memo(function Messages({
                             canEdit={canEdit}
                         />
                     )}
-                    {!streaming && Boolean(turn.answer || model || turn.sources?.length || turn.references?.length) && (
+                    {!streaming && (
                         <div className="answerActions">
                             {turn.answer && <CopyAction label={zh.copy} read={() => copyAnswer(turn)} compact />}
+                            {onRegenerate && (
+                                <button
+                                    type="button"
+                                    className="icon"
+                                    aria-label={zh.regenerate}
+                                    title={zh.regenerateHint}
+                                    onClick={() => void onRegenerate()}
+                                >
+                                    <RotateCcw />
+                                </button>
+                            )}
+                            {turn.stopped && <small>{zh.stoppedReply}</small>}
                             {model && <small title={model}>{modelLabel(model)}</small>}
                             {turn.sources?.length ? <Sources group={sourceGroup} sources={turn.sources} /> : null}
                             {turn.references?.length ? (

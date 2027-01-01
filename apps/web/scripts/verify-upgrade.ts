@@ -63,6 +63,10 @@ try {
             .get()?.["n"],
         0,
     );
+    // 旧版 Worker 不写停止标记，已有回答和后续写入都应视为完整回答。
+    apply("0015_stopped_turns.sql");
+    assert.equal(db.prepare("SELECT stopped FROM turns WHERE attempt='turn'").get()?.["stopped"], 0);
+    assert.throws(() => db.exec("UPDATE turns SET stopped=2"), { errcode: 275 });
     db.exec("COMMIT");
     assert.equal(
         db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],

@@ -51,9 +51,15 @@ export function createSession() {
             screen.workspace.stop(reason);
         }
     }
+    // 主动退出时清除本页草稿。登录过期后仍可找回。
+    function discard() {
+        const { screen } = get();
+        if (screen.kind === "chat") {
+            screen.workspace.forget();
+        }
+    }
     function end(message: string) {
         clear();
-        window.history.replaceState(null, "");
         set({ ...initial, screen: { kind: "login", message } });
     }
     function expired() {
@@ -63,7 +69,6 @@ export function createSession() {
     function enter(user: Account) {
         clear();
         if (user.admin) {
-            window.history.replaceState(null, "");
             const workspace = createAdmin(user.name);
             set({ ...initial, screen: { kind: "admin", user, workspace } });
             workspace.load();
@@ -112,6 +117,7 @@ export function createSession() {
             const body = form ? { password: form.get("password"), newPassword: form.get("newPassword") } : {};
             await request(screen.user.name, form ? "/password" : "/logout", body, c.signal);
             if (!c.signal.aborted) {
+                discard();
                 end(form ? zh.passwordChanged : "");
                 channel?.postMessage("logout");
             }
@@ -159,6 +165,7 @@ export function createSession() {
             if (event.data === "session-ended") {
                 end(zh.sessionEnded);
             } else if (event.data === "login" || event.data === "logout") {
+                discard();
                 clear();
                 reload();
             }

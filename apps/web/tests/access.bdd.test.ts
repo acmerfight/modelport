@@ -255,6 +255,79 @@ scenario(
     },
 );
 scenario(
+    "Given a partly streamed answer, When the member stops it, Then the text they read is kept undelivered and the conversation can continue",
+    async (t) => {
+        const { admin, create, call, peer } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const other = await signIn(call, "alice", a.password);
+        const id = crypto.randomUUID();
+        const attempt = { id, revision: 0, request_id: crypto.randomUUID() };
+        const hit = Promise.withResolvers<void>(),
+            resume = Promise.withResolvers<void>();
+        peer.streamPause = { hit: hit.resolve, resume: resume.promise };
+        const slow = await call(
+            a,
+            "/chats",
+            { id, revision: 0, text: "hello" },
+            { "X-Request-ID": attempt.request_id },
+        );
+        await hit.promise;
+        peer.streamPause = undefined;
+        const stop = async (session: Session, answer: string) =>
+            (await call(session, "/chats/cancel", { ...attempt, answer })).json();
+        assert.deepEqual(await stop(other, "forged"), { kept: false });
+        assert.equal((await call(a, "/chats/" + id)).status, 404);
+        assert.deepEqual(await stop(a, "intro"), { kept: true });
+        resume.resolve();
+        assert.match(await slow.text(), /error/);
+        const kept = history.parse(await (await call(a, "/chats/" + id)).json());
+        assert.deepEqual(
+            kept.map(({ question, answer, stopped }) => ({ question, answer, stopped })),
+            [{ question: "hello", answer: "intro", stopped: true }],
+        );
+        assert.equal(peer.delivered.size, 0);
+        assert.match(await (await call(a, "/chats", { id, revision: 1, text: "go on" })).text(), /done/);
+        const saved = history.parse(await (await call(a, "/chats/" + id)).json());
+        assert.deepEqual(
+            saved.map((turn) => turn.stopped),
+            [true, undefined],
+        );
+        assert.equal(peer.delivered.size, 1);
+    },
+);
+scenario(
+    "Given two answered questions, When the member edits or regenerates the last one, Then it is replaced only after a new answer completes",
+    async (t) => {
+        const { admin, create, call, peer } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const read = async () => history.parse(await (await call(a, "/chats/" + id)).json());
+        assert.match(await (await call(a, "/chats", { id, revision: 0, text: "hello" })).text(), /done/);
+        const lookup = { id, revision: 1, text: "lookup", mode: "search" };
+        assert.match(await (await call(a, "/chats", lookup)).text(), /done/);
+        const before = await read();
+        assert.ok(before[1]?.sources?.length);
+        const edited = { id, revision: 1, replace: true, text: "edited" };
+        for (const revision of [0, 2]) {
+            assert.equal((await call(a, "/chats", { ...edited, revision })).status, 409);
+        }
+        peer.interrupt = true;
+        assert.match(await (await call(a, "/chats", edited)).text(), /error/);
+        assert.deepEqual(await read(), before);
+        peer.interrupt = false;
+        assert.match(await (await call(a, "/chats", edited)).text(), /done/);
+        const after = await read();
+        assert.deepEqual(
+            after.map(({ seq, question, sources }) => ({ seq, question, sources })),
+            [
+                { seq: 0, question: "hello", sources: undefined },
+                { seq: 1, question: "edited", sources: undefined },
+            ],
+        );
+        assert.match(await (await call(a, "/chats", { id, revision: 2, text: "next" })).text(), /done/);
+    },
+);
+scenario(
     "Given a paused follow-up, When its owner deletes the conversation, Then the missing request is never charged",
     async (t) => {
         const { admin, create, call, peer } = setup(t);
