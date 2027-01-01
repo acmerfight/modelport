@@ -9,6 +9,7 @@ import {
     mode,
     offeredEffort,
     stopped as stoppedResult,
+    suggestedTitle,
     type Turn,
     titleLimit,
     turnLimit,
@@ -177,6 +178,8 @@ export function createChat(name: string) {
     const { getState: get, setState: set } = state;
     let texts: ReadonlyMap<string, string> = new Map();
     let undoTimer: ReturnType<typeof setTimeout> | undefined;
+    // 成员改过名的对话不再采用自动标题，晚到的结果也不能覆盖。
+    const chosen = new Set<string>();
     const current = () => activeChat(get());
     function refresh() {
         balance.reload();
@@ -457,15 +460,40 @@ export function createChat(name: string) {
             return;
         }
         const previous = threads.state.getState().names.get(chat.id) ?? automatic;
-        const next = title.trim() || automatic;
-        threads.name(chat.id, next);
+        const next = title.trim();
+        if (next === previous) {
+            return;
+        }
+        const renamed = chosen.has(chat.id);
+        chosen.add(chat.id);
+        threads.name(chat.id, next || automatic);
         try {
-            await request(name, "/chats/" + chat.id, { title: next === automatic ? "" : next }, lifetime.signal);
+            await request(name, "/chats/" + chat.id, { title: next }, lifetime.signal);
+            if (!next) {
+                // 自动标题由服务端保存，清空后重新读取。
+                chosen.delete(chat.id);
+                threads.reload();
+            }
         } catch (e) {
             if (!lifetime.signal.aborted) {
+                if (!renamed) {
+                    chosen.delete(chat.id);
+                }
                 threads.name(chat.id, previous);
                 update(chat.id, (item) => ({ ...item, error: notice(e) }));
             }
+        }
+    }
+    // 只为第一条完整回答请求标题。服务端保证同一问题只生成并扣费一次。
+    async function entitle(id: string) {
+        const rows = get().chats.get(id)?.rows ?? [];
+        if (chosen.has(id) || rows.at(-1)?.stopped || rows.filter((row) => !row.stopped).length !== 1) {
+            return;
+        }
+        const reply = await read(name, `/chats/${id}/title`, suggestedTitle, lifetime.signal, {}).catch(() => null);
+        if (reply?.title && !chosen.has(id) && !lifetime.signal.aborted) {
+            threads.name(id, reply.title);
+            refresh();
         }
     }
     function collapse(collapsed: boolean) {
@@ -601,6 +629,7 @@ export function createChat(name: string) {
         let answer = "";
         let frozen = false;
         let next = false;
+        let completed = false;
         function preview(activity: string) {
             if (!signal.aborted) {
                 const work = { kind: "sending", stop: halt, pending: { ...base, answer }, activity, since } as const;
@@ -618,6 +647,7 @@ export function createChat(name: string) {
         function complete(rows: readonly Turn[]) {
             const chat = get().chats.get(id);
             next = Boolean(!frozen && chat && queued(chat));
+            completed = true;
             update(id, (chat) => ({
                 ...chat,
                 rows,
@@ -753,6 +783,9 @@ export function createChat(name: string) {
             if (!lifetime.signal.aborted) {
                 refresh();
             }
+        }
+        if (completed) {
+            void entitle(id);
         }
         if (next) {
             await ask(id);

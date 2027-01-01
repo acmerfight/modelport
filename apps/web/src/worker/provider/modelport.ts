@@ -3,6 +3,7 @@ import { z } from "zod";
 import { effort, grant, hostedTool, modelDetails, models, usage } from "../../shared/contracts/api.ts";
 import type { Provider } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
+import { titleInstructions, titleModel } from "../domain/title.ts";
 
 import { decodeOutput, responses } from "./responses.ts";
 export function modelPort(base: string, request: (r: Request) => Promise<Response>, managementKey?: string): Provider {
@@ -276,6 +277,34 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
         async cancelDelivery(key, attempt, signal) {
             const res = await deliveryRequest(key, attempt, "DELETE", signal);
             await res.body?.cancel();
+        },
+        async title(key, text, signal, { requestId, attempt }) {
+            const res = await call(
+                key,
+                signal,
+                {
+                    model: titleModel,
+                    input: [{ role: "user", content: text }],
+                    stream: true,
+                    store: false,
+                    max_output_tokens: 1024,
+                    reasoning: { effort: "low" },
+                    instructions: titleInstructions,
+                    tools: [],
+                    parallel_tool_calls: false,
+                    tool_choice: "auto",
+                },
+                "responses",
+                requestId,
+                attempt,
+            );
+            const source = responses(res, "chat", false, false, signal);
+            for (;;) {
+                const item = await source.next();
+                if (item.done) {
+                    return item.value.answer;
+                }
+            }
         },
         async send(key, model, files, turns, question, signal, options) {
             const { search, image, mode, effort, requestId } = options;

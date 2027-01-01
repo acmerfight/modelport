@@ -82,7 +82,7 @@ export const usage = z.object({
 });
 const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/);
 export const models = z.array(modelId).max(128);
-export const effort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
+export const effort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 export type Effort = Value<z.infer<typeof effort>>;
 export const preference = z.strictObject({
     model: modelId,
@@ -225,6 +225,7 @@ export const rename = z.strictObject({
         .max(titleLimit)
         .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value)),
 });
+export const suggestedTitle = z.object({ title: z.string().nullable() });
 export const threads = z.array(
     z.object({ id: z.uuid(), title: z.string(), updated: z.number(), pending: z.boolean().optional() }),
 );

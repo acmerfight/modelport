@@ -70,6 +70,11 @@ try {
     apply("0016_chat_titles.sql");
     assert.equal(db.prepare("SELECT count(*) AS n FROM chat_titles").get()?.["n"], 0);
     assert.throws(() => db.exec("INSERT INTO chat_titles VALUES('m-1','chat','')"), { errcode: 275 });
+    apply("0017_generated_titles.sql");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM generated_titles").get()?.["n"], 0);
+    assert.throws(() => db.exec("INSERT INTO generated_titles VALUES('m-1','chat','question','attempt','')"), {
+        errcode: 275,
+    });
     db.exec("COMMIT");
     assert.equal(
         db.prepare("SELECT request FROM generation_claims WHERE session='session'").get()?.["request"],
