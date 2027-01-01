@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import type { Effort, ModelDetails } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 
@@ -11,6 +13,7 @@ type Props = {
 };
 
 export function EffortPicker({ model, level, locked, onChange }: Props) {
+    const horizon = useId();
     const current = level ?? model.default_effort;
     const label = current ? zh.effortLabels[current] : zh.defaultEffort;
     const levels = model.reasoning_efforts;
@@ -25,20 +28,22 @@ export function EffortPicker({ model, level, locked, onChange }: Props) {
         <Choice
             kind="effort"
             name={zh.effortTitle}
+            hint={zh.effortHint}
             value={current ?? ""}
             options={model.default_effort ? options : [{ value: "", label: zh.defaultEffort }, ...options]}
             disabled={locked}
             onChange={onChange}
         >
             <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle fill="var(--sun)" cx="12" cy={13 - 6 * height} r={5 + height} />
-                <path fill="var(--white)" d="M1 13q3-2 7-1t8 0q4-1 7 .5V24H1Z" />
+                <clipPath id={horizon}>
+                    <path d="M0 0h24v14H0Z" />
+                </clipPath>
+                <circle fill="var(--sun)" cx="12" cy={13 - 6 * height} r={5 + height} clipPath={`url(#${horizon})`} />
                 <path
                     fill="currentColor"
                     d="M1 14q3-2 7-1t8 0q4-1 7 .5l-.2 2q-3-1.5-7-.4t-8 0q-3.4-1-6.5.8Zm3 4q2-1 5-.2t6-.1q3-.9 5-.1l-.6 1.9q-2-.6-4.6.2t-6.4 0q-2.3-.6-4 .1Z"
                 />
             </svg>
-            <span>{zh.reasoning}</span>
             <span>{label}</span>
         </Choice>
     );

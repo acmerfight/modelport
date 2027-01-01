@@ -14,6 +14,7 @@ type Props = {
     readonly kind: "tool" | "model" | "effort";
     readonly name: string;
     readonly description?: string | undefined;
+    readonly hint?: string;
     readonly value: string;
     readonly options: readonly Option[];
     readonly disabled: boolean;
@@ -21,7 +22,7 @@ type Props = {
     readonly children: ReactNode;
 };
 
-export function Choice({ kind, name, description, value, options, disabled, onChange, children }: Props) {
+export function Choice({ kind, name, description, hint, value, options, disabled, onChange, children }: Props) {
     return (
         <Select.Root
             modal={false}
@@ -49,7 +50,12 @@ export function Choice({ kind, name, description, value, options, disabled, onCh
                     collisionPadding={10}
                 >
                     <Select.Popup className="choiceMenu" data-kind={kind}>
-                        <Select.List className="choiceList" aria-label={name}>
+                        {hint && (
+                            <p className="choiceHint" aria-hidden="true">
+                                {hint}
+                            </p>
+                        )}
+                        <Select.List className="choiceList" aria-label={name} aria-description={hint}>
                             {options.map((option) => (
                                 <Select.Item
                                     key={option.value}

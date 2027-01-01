@@ -1085,6 +1085,15 @@ aside nav a[aria-current="page"] {
     scroll-padding-block: 5px;
     outline: none;
 }
+.choiceHint {
+    margin: 0;
+    padding: 10px 17px 4px;
+    color: var(--muted);
+    font: var(--type-caption);
+}
+.choiceHint + .choiceList {
+    max-height: min(480px, var(--available-height) - 36px);
+}
 .choiceOption {
     position: relative;
     display: flex;
@@ -2382,13 +2391,15 @@ input[hidden] {
     .sources summary svg:first-child {
         display: none;
     }
-    .choice[data-kind="effort"] svg:first-child {
-        display: none;
-    }
 }
 @container (max-width: 24rem) {
-    .choice > :where(span) > svg {
+    .choice:where(:not([data-kind="effort"])) > :where(span) > svg {
         display: none;
+    }
+    .choice[data-kind="effort"] svg:first-child {
+        width: 16px;
+        height: 16px;
+        margin-right: 2px;
     }
     .choice {
         padding-inline: 2px;
@@ -2399,12 +2410,20 @@ input[hidden] {
         width: 12px;
     }
 }
+@container (max-width: 20rem) {
+    .choice[data-kind="effort"] svg:first-child {
+        display: none;
+    }
+}
 @container (max-width: 19rem) {
     .choice[data-kind="model"] {
         padding-inline: 0;
     }
-    .choice[data-kind="effort"] span > span:first-of-type {
-        display: none;
+    .choice[data-kind="effort"] > span {
+        width: min-content;
+        line-height: 16px;
+        text-align: left;
+        white-space: normal;
     }
 }
 @container (width < 16rem) {
