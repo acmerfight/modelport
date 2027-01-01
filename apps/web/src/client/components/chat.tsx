@@ -138,6 +138,16 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
             field.current?.focus();
         }
     }, []);
+    // 焦点在撤销按钮上时提示到期，焦点回到输入框，不会丢失。
+    const undoing = useRef(false);
+    useEffect(() => {
+        if (!data.removal && undoing.current) {
+            undoing.current = false;
+            if (precise.matches) {
+                field.current?.focus({ preventScroll: true });
+            }
+        }
+    }, [data.removal]);
     const { newChat, collapse } = actions;
     const [drag, over] = useState(false);
     const { add: attach } = actions;
@@ -446,16 +456,22 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                 </div>
                 {!busy && <QuoteSelection log={log} quote={quote} />}
                 {data.removal && (
-                    <div
-                        className="undo"
-                        role="status"
-                        onPointerEnter={() => actions.holdRemoval(true)}
-                        onPointerLeave={() => actions.holdRemoval(false)}
-                        onFocus={() => actions.holdRemoval(true)}
-                        onBlur={() => actions.holdRemoval(false)}
-                    >
+                    <div className="undo" role="status">
                         <span>{data.removal}</span>
-                        <button type="button" onClick={() => void undo()}>
+                        <button
+                            type="button"
+                            onClick={() => void undo()}
+                            onPointerEnter={() => actions.holdRemoval(true)}
+                            onPointerLeave={() => actions.holdRemoval(false)}
+                            onFocus={() => {
+                                undoing.current = true;
+                                actions.holdRemoval(true);
+                            }}
+                            onBlur={() => {
+                                undoing.current = false;
+                                actions.holdRemoval(false);
+                            }}
+                        >
                             {zh.undo}
                         </button>
                     </div>

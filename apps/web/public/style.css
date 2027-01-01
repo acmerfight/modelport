@@ -931,7 +931,7 @@ aside nav a[aria-current="page"] {
     display: flex;
     align-items: center;
     gap: 8px;
-    max-width: calc(100% - 32px);
+    max-width: min(calc(100% - 32px), 400px);
     padding: 4px 6px 4px 16px;
     border-radius: 12px;
     background: var(--ink);
