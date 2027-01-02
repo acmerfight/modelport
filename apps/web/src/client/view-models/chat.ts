@@ -3,6 +3,7 @@ import {
     type Attachment,
     attachmentLimit,
     attachments,
+    type EarlierFiles,
     history,
     type Mode,
     messageLimit,
@@ -17,7 +18,7 @@ import {
 import { conversationTitle, errors, zh } from "../../shared/locale/zh.ts";
 import { hasCode, notice, online, read, receive, request } from "../services/api.ts";
 import { draftStorage } from "../services/drafts.ts";
-import { prepare } from "../services/media.ts";
+import { measured, prepare } from "../services/media.ts";
 import { MediaError } from "../services/media-error.ts";
 import { sidebarPreference } from "../services/preferences.ts";
 import { type ReadingPlace, readingPlaces } from "../services/reading.ts";
@@ -27,6 +28,18 @@ import { createModels, type ModelState, modelView, selectedModel } from "./model
 import { chatAddress, chatAt } from "./route.ts";
 import { snapshot } from "./state.ts";
 import { createThreads } from "./threads.ts";
+import {
+    agree,
+    carry,
+    choose,
+    earlierFiles,
+    forgetChat,
+    joined,
+    keep,
+    type Shelf,
+    type Upload,
+    uploadsOf,
+} from "./uploads.ts";
 
 type Work =
     | { readonly kind: "idle" }
@@ -35,6 +48,7 @@ type Work =
           readonly kind: "sending";
           readonly stop: () => void;
           readonly pending: Turn;
+          readonly uploads: readonly Upload[];
           readonly activity: string;
           readonly since: number;
           // 输入框里的下一条。回答完成后自动发送，继续编辑或停止就取消。
@@ -49,8 +63,6 @@ type ChatState = Draft & {
     readonly recovery: Recovery | undefined;
     // 修改末轮提问时暂存原草稿。取消修改后放回输入框。
     readonly shelved: Draft | undefined;
-    // 末轮提问的原附件。只在本页保留，修改或重新生成时不必再选一次。
-    readonly attached: Draft["draft"];
     readonly stopped: boolean;
     readonly error: string;
 };
@@ -65,6 +77,8 @@ type Desk = {
     // 已从列表移除的对话。可撤销期间还没有通知服务端。
     readonly removed: ReadonlySet<string>;
     readonly removal: Removal | undefined;
+    // 已发送附件的内容。只在本页保留，用于查看、追问、修改和重新生成。
+    readonly shelf: Shelf;
     // 读屏只播报这句结果，不朗读生成中的正文。编号让相同的结果也能再次提醒。
     readonly finished: { readonly count: number; readonly message: string };
 };
@@ -85,10 +99,10 @@ function uniqueName(name: string, taken: readonly string[]) {
 }
 type Message = {
     readonly question: string;
-    readonly files: readonly Attachment[];
+    readonly uploads: readonly Upload[];
+    readonly earlier: EarlierFiles;
     readonly tool: Mode;
     readonly draft: Draft | undefined;
-    readonly attached: Draft["draft"];
     readonly replace: boolean;
 };
 
@@ -101,7 +115,6 @@ function emptyChat(id: string, text = ""): ChatState {
         work: { kind: "idle" },
         recovery: undefined,
         shelved: undefined,
-        attached: [],
         stopped: false,
         error: "",
     };
@@ -130,7 +143,17 @@ function describe(desk: Desk, models: ModelState, inactive: string) {
     const last = chat.rows.at(-1);
     const title = named(chat);
     const selection = selectedModel(models, last?.model ?? undefined);
-    const draft = describeDraft(chat, context, selection.model, !title);
+    const uploads = uploadsOf(desk.shelf, chat.id);
+    const draft =
+        work.kind === "sending"
+            ? describeDraft(
+                  chat,
+                  [...chat.rows.slice(0, work.pending.seq), work.pending],
+                  joined(uploads, work.pending.seq, work.uploads),
+                  selection.model,
+                  !title,
+              )
+            : describeDraft(chat, context, uploads, selection.model, !title);
     const busy = Boolean(desk.opening);
     const locked = busy || work.kind !== "idle";
     const allowed = Boolean(selection.selected && !inactive && !recovery && !busy);
@@ -142,6 +165,8 @@ function describe(desk: Desk, models: ModelState, inactive: string) {
         // 替换末轮时先隐藏旧回答。新回答未完成就恢复显示。
         rows: pending ? chat.rows.slice(0, pending.seq) : chat.rows,
         pending,
+        uploads,
+        sending: work.kind === "sending" ? work.uploads : [],
         title,
         modified: drafted(chat),
         locked,
@@ -149,7 +174,7 @@ function describe(desk: Desk, models: ModelState, inactive: string) {
         busy,
         editing: Boolean(chat.shelved),
         revisable: Boolean(last && sendable && !chat.shelved),
-        regenerable: Boolean(last && sendable && !chat.shelved && (chat.attached.length || !last.files?.length)),
+        regenerable: Boolean(last && sendable && !chat.shelved && (uploads.has(last.seq) || !last.files?.length)),
         processing: work.kind === "reading" ? work.message : "",
         activity: work.kind === "sending" ? work.activity : "",
         since: work.kind === "sending" ? work.since : undefined,
@@ -171,6 +196,7 @@ export function createChat(name: string) {
         unread: new Set(),
         removed: new Set(),
         removal: undefined,
+        shelf: new Map(),
         finished: { count: 0, message: "" },
     }));
     const models = createModels(name);
@@ -238,10 +264,7 @@ export function createChat(name: string) {
             finished: { ...finished, message: "" },
             unread: new Set([...unread].filter((key) => key !== id)),
             chats: new Map(
-                [...chats].filter(
-                    ([key, chat]) =>
-                        key === id || chat.work.kind !== "idle" || drafted(chat) || chat.attached.length > 0,
-                ),
+                [...chats].filter(([key, chat]) => key === id || chat.work.kind !== "idle" || drafted(chat)),
             ),
         }));
         address(push);
@@ -284,6 +307,7 @@ export function createChat(name: string) {
         threads.stop();
         models.stop(reason);
         balance.stop();
+        set({ shelf: new Map() });
     }
     function newChat(push = true) {
         const { opening, chats } = get();
@@ -361,13 +385,15 @@ export function createChat(name: string) {
             recovery.question === last?.question &&
             (!rows.length || (shelved !== undefined && last.answer !== rows.at(-1)?.answer));
         const unchanged = turns.length === rows.length && last?.answer === rows.at(-1)?.answer;
+        set(({ shelf }) => ({
+            shelf: agree(answered && last ? keep(shelf, target, last.seq, chat.draft) : shelf, target, turns),
+        }));
         put({
             ...chat,
             ...(answered ? (shelved ?? emptyDraft()) : {}),
             shelved: answered ? undefined : shelved,
             rows: turns,
             recovery: undefined,
-            attached: unchanged ? chat.attached : [],
             stopped: false,
             error: syncing && unchanged ? zh.noNewReply : "",
         });
@@ -384,9 +410,10 @@ export function createChat(name: string) {
             selection: chat.selection,
             error: chat.rows.length ? zh.deletedDraft : zh.noNewReply,
         };
-        set(({ chats }) => ({
+        set(({ chats, shelf }) => ({
             active: id,
             chats: new Map([...chats].filter(([key, item]) => key !== chat.id && !unsent(item))).set(id, next),
+            shelf: forgetChat(shelf, chat.id),
         }));
         persist();
         address(false);
@@ -450,6 +477,7 @@ export function createChat(name: string) {
                 remove: true,
                 keepalive,
             });
+            set(({ shelf }) => ({ shelf: forgetChat(shelf, id) }));
         } catch (e) {
             if (!lifetime.signal.aborted && !hasCode(e, "missing")) {
                 restore(id);
@@ -530,9 +558,10 @@ export function createChat(name: string) {
         try {
             const all = [...draft];
             for (const item of items) {
-                const file = await prepare(item, c.signal, progress);
+                const { file, detail } = await prepare(item, c.signal, progress);
                 const names = all.map((other) => other.file.name);
-                all.push({ file: { ...file, name: uniqueName(file.name, names) }, imageId: reference?.id });
+                const named = { ...file, name: uniqueName(file.name, names) };
+                all.push({ ...measured(named, detail), imageId: reference?.id });
                 c.signal.throwIfAborted();
             }
             if (!attachments.safeParse(all.map((item) => item.file)).success) {
@@ -578,17 +607,17 @@ export function createChat(name: string) {
         return online();
     }
     async function ask(id = get().active) {
-        const { ready, question, files, tool, editing } = eligible(id);
+        const { ready, question, carried, tool, editing } = eligible(id);
         const chat = get().chats.get(id);
         if (chat && ready && reachable(id)) {
             const { text, draft, intent, selection } = chat;
             await generate(chat, {
                 question,
-                files,
+                uploads: draft,
+                earlier: earlierFiles(carried),
                 tool,
                 replace: editing,
                 draft: { text, draft, intent, selection },
-                attached: draft,
             });
         }
     }
@@ -602,22 +631,25 @@ export function createChat(name: string) {
     }
     async function regenerate() {
         const chat = current();
-        const { rows, attached } = chat;
+        const { rows } = chat;
         const last = rows.at(-1);
-        if (last && eligible().regenerable && reachable()) {
+        const { regenerable, model } = eligible();
+        if (last && regenerable && reachable()) {
             const searched = last.sources?.length || last.references?.length;
             const tool = last.image ? "image" : searched ? "search" : "auto";
+            const sent = uploadsOf(get().shelf, chat.id);
+            const uploads = sent.get(last.seq)?.items ?? [];
             await generate(chat, {
                 question: last.question,
-                files: attached.map((item) => item.file),
+                uploads,
+                earlier: earlierFiles(carry(sent, rows.slice(0, -1), uploads, model?.images !== false)),
                 tool,
                 replace: true,
                 draft: undefined,
-                attached,
             });
         }
     }
-    async function generate(origin: ChatState, { question, files, tool, replace, draft, attached }: Message) {
+    async function generate(origin: ChatState, { question, uploads, earlier, tool, replace, draft }: Message) {
         const { selected, level } = eligible(origin.id);
         const since = Date.now();
         const { id, shelved } = origin;
@@ -625,6 +657,7 @@ export function createChat(name: string) {
         const transport = new AbortController();
         const signal = AbortSignal.any([transport.signal, lifetime.signal]);
         const halted = Promise.withResolvers<"stopped">();
+        const files = uploads.map((item) => item.file);
         const attempt = { id, revision: kept.length, request_id: crypto.randomUUID() };
         const base = {
             seq: kept.length,
@@ -642,6 +675,7 @@ export function createChat(name: string) {
                     kind: "sending",
                     stop: halt,
                     pending: { ...base, answer },
+                    uploads,
                     activity,
                     since,
                     regenerating: replace && !draft,
@@ -661,10 +695,10 @@ export function createChat(name: string) {
             const chat = get().chats.get(id);
             next = Boolean(!frozen && chat && queued(chat));
             completed = true;
+            set(({ shelf }) => ({ shelf: agree(keep(shelf, id, kept.length, uploads), id, rows) }));
             update(id, (chat) => ({
                 ...chat,
                 rows,
-                attached,
                 work: { kind: "idle" },
                 recovery: undefined,
                 error: "",
@@ -754,6 +788,7 @@ export function createChat(name: string) {
                     model: selected,
                     reasoning_effort: level,
                     files,
+                    earlier: earlier.length ? earlier : undefined,
                 },
                 signal,
                 (delta) => {
@@ -808,7 +843,8 @@ export function createChat(name: string) {
         const chat = current();
         const last = chat.rows.at(-1);
         if (last && eligible().revisable) {
-            const { text, draft, intent, selection, attached } = chat;
+            const { text, draft, intent, selection } = chat;
+            const attached = uploadsOf(get().shelf, chat.id).get(last.seq)?.items ?? [];
             const imageId = attached.find((item) => item.imageId)?.imageId;
             const tool = last.image ? "image" : "auto";
             put({
@@ -904,6 +940,11 @@ export function createChat(name: string) {
                 put({ ...chat, selection: selection.data, error: "" });
             }
         },
+        carry(seq: number, file: string, used: boolean) {
+            const { id } = current();
+            put(unqueue(current()));
+            set(({ shelf }) => ({ shelf: choose(shelf, id, seq, file, used) }));
+        },
         removeFile(file: Attachment) {
             const chat = current();
             if (chat.work.kind === "idle") {
@@ -922,6 +963,7 @@ export function chatView(
 ) {
     const data = activeChat(desk);
     const view = describe(desk, catalogue, balance.inactive);
+    const last = data.rows.at(-1);
     const { catalog, modelError, preferenceError } = modelView(catalogue);
     const models = {
         catalog,
@@ -962,7 +1004,7 @@ export function chatView(
         removal: desk.removal ? zh.removed(desk.removal.title) : "",
         showReplyModels: view.rows.some((turn) => turn.model !== view.selected),
         recovery: data.recovery ? (data.recovery === "changed" ? zh.changedDraft : zh.uncertainReply) : "",
-        revisingHint: data.rows.at(-1)?.files?.length && !data.attached.length ? zh.revisingFiles : zh.revising,
+        revisingHint: last?.files?.length && !view.uploads.has(last.seq) ? zh.revisingFiles : zh.revising,
         stopped: data.stopped && !data.error && !data.recovery,
         warning: view.tooLong
             ? zh.fullDraft
@@ -1011,6 +1053,7 @@ export type ChatActions = Pick<
     | "image"
     | "newChat"
     | "removeFile"
+    | "carry"
 > & {
     readonly find: Chat["threads"]["find"];
 };

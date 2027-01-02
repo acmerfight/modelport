@@ -437,12 +437,13 @@ scenario(
             items: [
                 {
                     id: "test-model",
+                    images: false,
                     hosted_tools: ["web_search", "image_generation"],
                     reasoning_efforts: peer.efforts,
                     default_effort: "low",
                     preferred_effort: "high",
                 },
-                { id: "vision", reasoning_efforts: ["low", "high", "max"], default_effort: "low" },
+                { id: "vision", images: true, reasoning_efforts: ["low", "high", "max"], default_effort: "low" },
             ],
         });
         const turn = { model: "vision", id: crypto.randomUUID(), revision: 0, text: "walk" };
@@ -465,13 +466,17 @@ scenario(
         const details = async (user: Session) => (await call(user, "/models?details=1")).json();
         const base = {
             id: "test-model",
+            images: false,
             hosted_tools: ["web_search", "image_generation"],
             reasoning_efforts: ["low", "medium", "high"],
             default_effort: "low",
         };
         assert.deepEqual(await details(a), {
             selected: null,
-            items: [base, { id: "vision", reasoning_efforts: ["low", "high", "max"], default_effort: "low" }],
+            items: [
+                base,
+                { id: "vision", images: true, reasoning_efforts: ["low", "high", "max"], default_effort: "low" },
+            ],
         });
         assert.deepEqual(await details(b), { selected: null, items: [base] });
         assert.deepEqual(await (await call(a, "/models")).json(), ["test-model", "vision"]);
@@ -522,11 +527,12 @@ scenario(
         const next = await signIn(call, "alice", a.password);
         const one = {
             id: "test-model",
+            images: false,
             hosted_tools: ["web_search", "image_generation"],
             reasoning_efforts: peer.efforts,
             default_effort: "low",
         };
-        const two = { id: "vision", reasoning_efforts: ["low", "high", "max"], default_effort: "low" };
+        const two = { id: "vision", images: true, reasoning_efforts: ["low", "high", "max"], default_effort: "low" };
         assert.deepEqual(await details(next), {
             selected: "vision",
             items: [
@@ -587,6 +593,35 @@ scenario(
         assert.doesNotMatch(saved, /base64|image_url/);
         const followUp = await call(a, "/chats", { ...req, revision: 1, text: "read the original file again" });
         assert.match(await followUp.text(), /"type":"done"/);
+    },
+);
+scenario(
+    "Given a file sent earlier, When the page includes it with a follow-up, Then the model reads it next to its own question and history still keeps only its name",
+    async (t) => {
+        const { admin, create, call, peer } = setup(t);
+        const a = await create(await admin(), "alice", first);
+        const req = { id: crypto.randomUUID(), text: "describe", model: "vision" };
+        const images = ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=="];
+        const photo = { name: "sample.jpg", kind: "image", images, text: "" };
+        const doc = { name: "file.txt", kind: "document", text: "orchid", images: [] };
+        assert.match(await (await call(a, "/chats", { ...req, revision: 0, files: [doc, photo] })).text(), /done/);
+        const ask = (earlier: object[], files: object[] = []) =>
+            call(a, "/chats", { ...req, revision: 1, text: "look at the files again", files, earlier });
+        for (const [earlier, files, status] of [
+            [[{ seq: 1, files: [doc] }], [], 409],
+            [[{ seq: 0, files: [{ ...doc, name: "other.txt" }] }], [], 409],
+            [[{ seq: 0, files: [{ ...doc, text: "x".repeat(30000) }] }], [{ ...doc, text: "x".repeat(30000) }], 400],
+        ] as const) {
+            assert.equal((await ask([...earlier], [...files])).status, status);
+        }
+        assert.equal(peer.requests, 1);
+        assert.match(await (await ask([{ seq: 0, files: [doc, photo] }])).text(), /vision:orchid:1/);
+        const saved = await (await call(a, "/chats/" + req.id)).text();
+        assert.deepEqual(
+            history.parse(JSON.parse(saved)).map((turn) => turn.files?.length),
+            [2, 0],
+        );
+        assert.doesNotMatch(saved, /base64|image_url/);
     },
 );
 scenario(
@@ -808,7 +843,7 @@ scenario(
         const { admin, create, call } = setup(t);
         const member = await create(await admin(), "alice", first);
         const id = crypto.randomUUID();
-        const example = `**${zh.audio}：**${zh.silent}`;
+        const example = `**${zh.transcript}：**${zh.fileKinds.image}`;
         const tasks = "- [x] Review\n- [ ] Publish";
         const text = `**${zh.doc}：**5\n\n${example} \`${example}\` <img src=x> ![photo](https://example.invalid/pixel)\n\n${tasks}`;
         assert.match(await (await call(member, "/chats", { id, revision: 0, text })).text(), /done/);
@@ -816,7 +851,7 @@ scenario(
         assert.ok(turn);
         const html = renderToStaticMarkup(renderAnswer(turn.answer));
         assert.ok(html.includes(`<strong>${zh.doc}：</strong>5`));
-        assert.ok(html.includes(`<strong>${zh.audio}：</strong>${zh.silent}`));
+        assert.ok(html.includes(`<strong>${zh.transcript}：</strong>${zh.fileKinds.image}`));
         assert.ok(html.includes(`<code>${example}</code>`));
         assert.ok(html.includes(`aria-label="${zh.taskDone}"`));
         assert.ok(html.includes(`aria-label="${zh.taskPending}"`));

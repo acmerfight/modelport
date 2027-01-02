@@ -4,7 +4,7 @@ import { type RefObject, useRef } from "react";
 import { accepted } from "../../shared/contracts/accepted.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ChatActions, ChatView } from "../view-models/chat.ts";
-import { FileChip } from "./messages.tsx";
+import { CarriedFiles, DraftFiles } from "./attachments.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { ToolPicker } from "./tool-picker.tsx";
 
@@ -28,7 +28,9 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
         text,
         intent,
         processing,
-        files,
+        staged,
+        carried,
+        faded,
         tool,
         tools,
         unavailable,
@@ -90,18 +92,20 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
                         <X />
                     </button>
                 )}
-                {files.length > 0 && (
-                    <div className="uploads">
-                        {files.map((f) => (
-                            <FileChip
-                                key={f.name}
-                                file={f}
-                                remove={() => {
-                                    actions.removeFile(f);
-                                }}
-                            />
-                        ))}
-                    </div>
+                <CarriedFiles
+                    key={`${state.id}/${state.rows.length}`}
+                    carried={carried}
+                    locked={locked}
+                    change={actions.carry}
+                />
+                {staged.length > 0 && (
+                    <DraftFiles
+                        uploads={staged}
+                        remove={({ file }) => {
+                            actions.removeFile(file);
+                            field.current?.focus();
+                        }}
+                    />
                 )}
                 {processing && (
                     <div role="status" className="working">
@@ -239,7 +243,7 @@ export function Composer({ state, actions, add, field, ask, pending, empty, busy
             {!pending && tool === "search" && <small className="fileHint">{zh.searchWarning}</small>}
             {hasFiles && !pending && (
                 <small className="fileHint">
-                    {files.length ? `${files.length} ${zh.draftFiles} · ${zh.fileHint}` : zh.fileFollowUp}
+                    {faded ? zh.fileFollowUp : zh.fileHint}
                     {autoTools && zh.privateHint}
                 </small>
             )}

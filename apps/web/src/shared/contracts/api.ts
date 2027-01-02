@@ -107,6 +107,8 @@ export const modelDetails = z
         z.object({
             id: modelId,
             hosted_tools: z.array(hostedTool).optional(),
+            // 网关没有说明时留空，不能当作看不了图片。
+            images: z.boolean().optional(),
             reasoning_efforts: z.array(effort).max(32),
             default_effort: effort.nullable(),
             preferred_effort: effort.optional(),
@@ -171,6 +173,15 @@ export const generationMs = 600000;
 const cleanupMs = 30000;
 export const responseMs = generationMs + cleanupMs;
 export const claimMs = responseMs + cleanupMs;
+// 一次请求能带的附件总量，本轮和沿用的附件合并计算。
+export const attachmentBudget = { images: 10, text: 48000, size: 5200000 } as const;
+function affordable(files: readonly { readonly text: string; readonly images: readonly string[] }[]) {
+    return (
+        files.reduce((n, f) => n + f.images.length, 0) <= attachmentBudget.images &&
+        files.reduce((n, f) => n + f.text.length, 0) <= attachmentBudget.text &&
+        JSON.stringify(files).length <= attachmentBudget.size
+    );
+}
 export const attachments = z
     .array(
         label.extend({ text: z.string().trim().max(48000), images: z.array(jpeg).max(8) }).refine((f) => {
@@ -187,12 +198,7 @@ export const attachments = z
         }),
     )
     .max(attachmentLimit)
-    .refine(
-        (list) =>
-            list.flatMap((f) => f.images).length <= 10 &&
-            list.reduce((n, f) => n + f.text.length, 0) <= 48000 &&
-            JSON.stringify(list).length <= 5200000,
-    );
+    .refine(affordable);
 export type Attachment = Value<z.infer<typeof attachments>[number]>;
 export const labels = z.array(label).max(attachmentLimit);
 export const messageLimit = 12000;
@@ -208,14 +214,24 @@ export const answerLimit = 200000;
 // 停止时附上页面已显示的正文。旧页面不带正文，仍只撤销生成。
 export const stopping = cancellation.extend({ answer: z.string().max(answerLimit).optional() });
 export const stopped = z.object({ kept: z.boolean() });
-export const entry = cancellation.omit({ request_id: true }).extend({
-    replace: z.boolean().default(false),
-    files: attachments.default([]),
-    mode: mode.default("chat"),
-    model: modelId.optional(),
-    reasoning_effort: effort.optional(),
-    text: z.string().trim().min(1).max(messageLimit),
-});
+const earlierFiles = z.array(z.strictObject({ seq: cancellation.shape.revision, files: attachments }));
+export type EarlierFiles = Value<z.infer<typeof earlierFiles>>;
+export const entry = cancellation
+    .omit({ request_id: true })
+    .extend({
+        replace: z.boolean().default(false),
+        files: attachments.default([]),
+        // 页面里还留着的前几轮附件。只随本次请求转发，不写入历史。
+        earlier: earlierFiles
+            .max(turnLimit)
+            .refine((list) => new Set(list.map(({ seq }) => seq)).size === list.length)
+            .default([]),
+        mode: mode.default("chat"),
+        model: modelId.optional(),
+        reasoning_effort: effort.optional(),
+        text: z.string().trim().min(1).max(messageLimit),
+    })
+    .refine(({ files, earlier }) => affordable([...files, ...earlier.flatMap((turn) => turn.files)]));
 export const titleLimit = 52;
 // 空标题恢复为自动标题。
 export const rename = z.strictObject({

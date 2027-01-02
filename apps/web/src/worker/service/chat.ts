@@ -50,6 +50,13 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
             if (turns.reduce((n, t) => n + t.answer.length + t.question.length, 0) > 180000) {
                 throw new Fault(413, "context");
             }
+            // 附件只能回到它原来的那一轮。对话在别处改过时，页面里的内容已经对不上。
+            const misplaced = input.earlier.some(({ seq, files }) =>
+                files.some(({ name, kind }) => !turns[seq]?.files?.some((f) => f.name === name && f.kind === kind)),
+            );
+            if (misplaced) {
+                throw new Fault(409, "changed");
+            }
             stop.throwIfAborted();
             const claim = store.claim(a, input);
             const controller = new AbortController();
@@ -123,6 +130,7 @@ export function chatService(store: Store, port: Provider, config: Settings, wait
                         mode: input.mode,
                         search,
                         image,
+                        earlier: input.earlier,
                     });
                 // 仅当网关明确在预留阶段拒绝时，去掉可选生图。沿用幂等键，绝不重放已开始的生成。
                 const source = await send(image).catch(async (error: unknown) => {

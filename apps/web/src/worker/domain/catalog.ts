@@ -12,6 +12,7 @@ export function availableModels(info: Usage, listed: readonly string[], profiles
         const preferred = info.default_effort ?? profile?.default_effort;
         return {
             id,
+            images: profile?.images,
             hosted_tools: profile?.hosted_tools,
             reasoning_efforts: levels,
             default_effort: offeredEffort(levels, preferred) ?? null,

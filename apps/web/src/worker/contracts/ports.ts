@@ -3,6 +3,7 @@ import type {
     Account,
     Attachment,
     Citation,
+    EarlierFiles,
     Effort,
     EventData,
     Member,
@@ -153,6 +154,7 @@ export type Provider = {
             readonly search: boolean;
             readonly image: boolean;
             readonly effort: Effort | undefined;
+            readonly earlier: EarlierFiles;
         },
     ) => Promise<AsyncGenerator<Progress, Result>>;
 };
