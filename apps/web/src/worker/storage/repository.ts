@@ -91,7 +91,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                 ),
             );
         },
-        open(user, token, stamp) {
+        open(user, token, stamp, expiresAt) {
             const admin = user.name === "admin";
             return changed(
                 stmt(
@@ -100,7 +100,7 @@ export function repository<S extends Statement>(db: Database<S>): Store {
                     user.name,
                     user.version,
                     stamp,
-                    Date.now() + (admin ? 8 : 168) * 3600000,
+                    expiresAt,
                     Number(admin),
                     user.name,
                     user.version,

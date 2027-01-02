@@ -18,6 +18,28 @@ scenario(
     },
 );
 scenario(
+    "Given a member and an administrator, When signing in, Then only the member gets a persistent cookie and neither session renews on use",
+    async (t, clock) => {
+        const { call, admin, create } = setup(t);
+        const owner = await admin();
+        const member = await create(owner, "alice", first);
+        const expiry = (attribute: string) => /^(Max-Age|Expires)=/i.test(attribute);
+        assert.deepEqual(owner.attributes.filter(expiry), []);
+        assert.deepEqual(member.attributes.filter(expiry), ["Max-Age=604800"]);
+        const hour = 3_600_000;
+        clock.tick(8 * hour - 1);
+        assert.equal((await call(owner, "/me")).status, 200);
+        clock.tick(1);
+        assert.equal((await call(owner, "/me")).status, 401);
+        clock.tick((7 * 24 - 8) * hour - 1);
+        const restored = await call(member, "/me");
+        assert.equal(restored.status, 200);
+        assert.equal(restored.headers.has("set-cookie"), false);
+        clock.tick(1);
+        assert.equal((await call(member, "/me")).status, 401);
+    },
+);
+scenario(
     "Given an administrator, When assigning keys, Then members cannot claim another plan or see credentials",
     async (t) => {
         const { call, admin, create } = setup(t);
@@ -38,7 +60,9 @@ scenario(
             assert.equal(r.status, 200);
             assert.doesNotMatch(await r.text(), /sk-month-|password|cipher|digest/i);
         }
-        assert.equal((await call(a, "/logout", {})).status, 204);
+        const logout = await call(a, "/logout", {});
+        assert.equal(logout.status, 204);
+        assert.ok(logout.headers.get("set-cookie")?.includes("Max-Age=0"));
         assert.equal((await call(a, "/me")).status, 401);
     },
 );
@@ -57,7 +81,9 @@ scenario(
         const current = await signIn(call, name, issued);
         const secondDevice = await signIn(call, name, issued);
         assert.equal((await call(current, "/password", { password: a.password, newPassword: password })).status, 400);
-        assert.equal((await call(current, "/password", { password: issued, newPassword: password })).status, 204);
+        const change = await call(current, "/password", { password: issued, newPassword: password });
+        assert.equal(change.status, 204);
+        assert.ok(change.headers.get("set-cookie")?.includes("Max-Age=0"));
         assert.equal((await call(current, "/me")).status, 401);
         assert.equal((await call(secondDevice, "/me")).status, 401);
         assert.equal((await call(null, "/login", { name, password: issued })).status, 401);

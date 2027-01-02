@@ -30,12 +30,10 @@ async function body(r: Request, max = 65536) {
         throw new Fault(400, "invalid");
     }
 }
-const session = (value: string, secure: boolean) =>
-    "mpchat=" +
-    value +
-    "; HttpOnly; SameSite=Strict; Path=/" +
+const sessionCookie = (value: string, secure: boolean, maxAgeSeconds: number | null) =>
+    `mpchat=${value}; HttpOnly; SameSite=Strict; Path=/` +
     (secure ? "; Secure" : "") +
-    (!value ? "; Max-Age=0" : "");
+    (maxAgeSeconds === null ? "" : `; Max-Age=${maxAgeSeconds}`);
 async function route(r: Request, api: Service) {
     const url = new URL(r.url);
     const secure = url.protocol === "https:";
@@ -45,13 +43,18 @@ async function route(r: Request, api: Service) {
     const signal = r.signal;
     signal.throwIfAborted();
     const noContent = () => new Response(null, { status: 204 });
+    const signedOut = () =>
+        new Response(null, { status: 204, headers: { "Set-Cookie": sessionCookie("", secure, 0) } });
     const origin = r.headers.get("Origin");
     if ((origin && origin !== url.origin) || (!get && (origin !== url.origin || r.headers.get("X-Chat") !== "1"))) {
         throw new Fault(403, "forbidden");
     }
     if (path === "/login" && post) {
-        const sessionData = await api.login(await body(r), r.headers.get("cf-connecting-ip") ?? "local");
-        return Response.json(sessionData.account, { headers: { "Set-Cookie": session(sessionData.value, secure) } });
+        const { account, value, maxAgeSeconds } = await api.login(
+            await body(r),
+            r.headers.get("cf-connecting-ip") ?? "local",
+        );
+        return Response.json(account, { headers: { "Set-Cookie": sessionCookie(value, secure, maxAgeSeconds) } });
     }
     const cookie = r.headers.get("Cookie")?.match(/(?:^|;\s*)mpchat=([a-f0-9]{64})(?:;|$)/)?.[1] ?? "";
     const expected = r.headers.get("X-Account");
@@ -76,11 +79,11 @@ async function route(r: Request, api: Service) {
     }
     if (path === "/password" && post) {
         await api.password(a, await body(r, 1024));
-        return new Response(null, { status: 204, headers: { "Set-Cookie": session("", secure) } });
+        return signedOut();
     }
     if (path === "/logout" && post) {
         await api.logout(a);
-        return new Response(null, { status: 204, headers: { "Set-Cookie": session("", secure) } });
+        return signedOut();
     }
     if (path === "/members") {
         if (get) {

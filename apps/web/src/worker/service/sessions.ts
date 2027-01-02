@@ -26,10 +26,16 @@ export function sessions(store: Store, config: Settings, { limit, stamp }: Acces
                 throw new Fault(401, "bad_login");
             }
             const value = token();
-            if (!(await store.open(user, await digest(value), admin ? await stamp() : ""))) {
+            const lifetimeSeconds = (admin ? 8 : 7 * 24) * 3600;
+            const expiresAt = Date.now() + lifetimeSeconds * 1000;
+            if (!(await store.open(user, await digest(value), admin ? await stamp() : "", expiresAt))) {
                 throw new Fault(401, "bad_login");
             }
-            return { account: { name: user.name, admin, email: user.email }, value };
+            return {
+                account: { name: user.name, admin, email: user.email },
+                value,
+                maxAgeSeconds: admin ? null : lifetimeSeconds,
+            };
         },
         async password(a: Actor, body: unknown) {
             role(a, false);
