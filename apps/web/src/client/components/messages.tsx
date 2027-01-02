@@ -12,7 +12,7 @@ import {
     RotateCcw,
     X,
 } from "lucide-react";
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Attachment, Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ImageChoice } from "../view-models/draft.ts";
@@ -278,6 +278,11 @@ export const Messages = memo(function Messages({
     const body = useRef<HTMLDivElement>(null);
     const preview = useSelected(body, streaming) || streaming;
     const model = showModel ? turn.model : undefined;
+    // 重新渲染会重建代码块，丢掉复制结果和焦点。回答不变时沿用同一份内容。
+    const settled = useMemo(
+        () => (preview ? null : renderAnswer(turn.answer, turn.sources, turn.citations, turn.references)),
+        [preview, turn],
+    );
     return (
         <article className={fresh ? "exchange fresh" : "exchange"}>
             <h2 className="spoken">{zh.asked}</h2>
@@ -305,11 +310,7 @@ export const Messages = memo(function Messages({
                         </div>
                     ) : (
                         <div ref={body} className={streaming ? "prose live" : "prose"} aria-busy={streaming}>
-                            {preview ? (
-                                <StreamingAnswer text={turn.answer} />
-                            ) : (
-                                renderAnswer(turn.answer, turn.sources, turn.citations, turn.references)
-                            )}
+                            {settled ?? <StreamingAnswer text={turn.answer} />}
                         </div>
                     )}
                     {streaming && activity && turn.answer && <small>{activity}</small>}

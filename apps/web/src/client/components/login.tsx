@@ -1,8 +1,8 @@
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { setupText, zh } from "../../shared/locale/zh.ts";
-import { Brand } from "./common.tsx";
+import { Brand, PasswordField } from "./common.tsx";
 
 type Props = {
     readonly message: string;
@@ -58,27 +58,19 @@ export function Login({ admin, message, busy, error, clear, enter }: Props) {
                         />
                     </div>
                     <label htmlFor="password">{zh.password}</label>
-                    <div className="control">
-                        <input
-                            ref={password}
-                            id="password"
-                            name="password"
-                            aria-describedby={error ? "login-help" : undefined}
-                            type={visible ? "text" : "password"}
-                            required
-                            maxLength={128}
-                            autoComplete="current-password"
-                            placeholder={zh.passPrompt}
-                        />
-                        <button
-                            type="button"
-                            className="icon"
-                            aria-label={visible ? zh.hidePass : zh.showPass}
-                            onClick={() => reveal((x) => !x)}
-                        >
-                            {visible ? <EyeOff /> : <Eye />}
-                        </button>
-                    </div>
+                    <PasswordField
+                        label={zh.password}
+                        visible={visible}
+                        toggle={() => reveal((x) => !x)}
+                        ref={password}
+                        id="password"
+                        name="password"
+                        aria-describedby={error ? "login-help" : undefined}
+                        required
+                        maxLength={128}
+                        autoComplete="current-password"
+                        placeholder={zh.passPrompt}
+                    />
                     <button className="solid" disabled={busy} type="submit">
                         {busy ? zh.signing : zh.login}
                         <ArrowRight />

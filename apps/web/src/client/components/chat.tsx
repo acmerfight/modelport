@@ -483,6 +483,9 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                 <p className="spoken" role="status">
                     {data.announcement}
                 </p>
+                <p className="spoken" role="status">
+                    {{ ready: "", copied: zh.copied, failed: zh.copyChatFailed }[copied]}
+                </p>
                 <section className="compose" aria-label={zh.newChat}>
                     {!empty && away && (
                         <button
@@ -490,7 +493,12 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                             type="button"
                             aria-label={zh.latest}
                             title={zh.latest}
-                            onClick={latest}
+                            onClick={(event) => {
+                                latest();
+                                if (document.activeElement === event.currentTarget) {
+                                    settleFocus();
+                                }
+                            }}
                         >
                             <ArrowDown />
                         </button>
@@ -515,6 +523,11 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                             <button type="button" disabled={locked} onClick={() => void open(id)}>
                                 {busy ? zh.updating : zh.syncChat}
                             </button>
+                        </div>
+                    )}
+                    {data.regenerating && (
+                        <div role="status" className="stopNotice">
+                            {zh.regenerating}
                         </div>
                     )}
                     {data.stopped && (

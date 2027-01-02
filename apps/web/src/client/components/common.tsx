@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronsUpDown, CircleAlert, KeyRound, LogOut, RefreshCw } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronsUpDown, CircleAlert, Eye, EyeOff, KeyRound, LogOut, RefreshCw } from "lucide-react";
+import { type ComponentProps, Fragment, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { zh } from "../../shared/locale/zh.ts";
 import type { BalanceView } from "../view-models/balance.ts";
@@ -21,6 +21,43 @@ export function modelLabel(id: string) {
     );
 }
 
+export function PasswordField({
+    label,
+    visible,
+    toggle,
+    ...input
+}: Omit<ComponentProps<"input">, "type"> & {
+    readonly label: string;
+    readonly visible: boolean;
+    readonly toggle: () => void;
+}) {
+    return (
+        <div className="control">
+            <input {...input} type={visible ? "text" : "password"} />
+            <button
+                type="button"
+                className="icon"
+                aria-label={visible ? zh.hidePass(label) : zh.showPass(label)}
+                onClick={toggle}
+            >
+                {visible ? <EyeOff /> : <Eye />}
+            </button>
+        </div>
+    );
+}
+
+const passwordFields = [
+    { name: "password", label: zh.original, autoComplete: "current-password" },
+    {
+        name: "newPassword",
+        label: zh.choosePassword,
+        rule: zh.passRule,
+        autoComplete: "new-password",
+        minLength: 12,
+        maxLength: 128,
+    },
+    { name: "confirm", label: zh.confirmPassword, autoComplete: "new-password" },
+] as const;
 function Password({
     profile,
     dirty,
@@ -31,6 +68,9 @@ function Password({
     readonly dialog: RefObject<HTMLDialogElement | null>;
 }) {
     const { passwordError: error, submitting: busy, clearPassword } = profile;
+    const fieldId = useId();
+    // 一次只显示一个，减少旁人看到的机会。
+    const [shown, show] = useState("");
     return (
         <dialog
             ref={dialog}
@@ -38,6 +78,7 @@ function Password({
             aria-label={zh.changePassword}
             onClose={(e) => {
                 clearPassword();
+                show("");
                 e.currentTarget.querySelector("form")?.reset();
             }}
         >
@@ -49,28 +90,29 @@ function Password({
                 onInput={() => clearPassword()}
                 onSubmit={(e) => {
                     e.preventDefault();
+                    show("");
                     profile.password(new FormData(e.currentTarget));
                 }}
             >
-                <label>
-                    {zh.original}
-                    <input type="password" name="password" autoComplete="current-password" required />
-                </label>
-                <label>
-                    {zh.choosePassword} <small>{zh.passRule}</small>
-                    <input
-                        type="password"
-                        name="newPassword"
-                        minLength={12}
-                        maxLength={128}
-                        autoComplete="new-password"
-                        required
-                    />
-                </label>
-                <label>
-                    {zh.confirmPassword}
-                    <input type="password" name="confirm" autoComplete="new-password" required />
-                </label>
+                {passwordFields.map(({ label, name, ...field }) => {
+                    const { rule, ...input } = { rule: "", ...field };
+                    return (
+                        <Fragment key={name}>
+                            <label htmlFor={fieldId + name}>
+                                {label} {rule && <small>{rule}</small>}
+                            </label>
+                            <PasswordField
+                                {...input}
+                                id={fieldId + name}
+                                name={name}
+                                label={label}
+                                visible={shown === name}
+                                toggle={() => show(shown === name ? "" : name)}
+                                required
+                            />
+                        </Fragment>
+                    );
+                })}
                 <Warning message={error} />
                 <div className="actions">
                     <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>

@@ -1,6 +1,6 @@
 import { useStore } from "zustand";
 import { setupText as text } from "../../shared/locale/zh.ts";
-import { Brand } from "../components/common.tsx";
+import { Brand, Warning } from "../components/common.tsx";
 import { CopyAction } from "../components/copy.ts";
 import { platforms, type Setup, setupView } from "../view-models/setup.ts";
 
@@ -33,12 +33,12 @@ export function SetupView({ model }: { readonly model: Setup }) {
                             <p>{text.open[platform]}</p>
                             {command.kind === "loading" && <p role="status">{text.loading}</p>}
                             {command.kind === "failed" && (
-                                <div role="alert">
-                                    <p>{command.message}</p>
+                                <>
+                                    <Warning message={command.message} />
                                     <button type="button" className="solid" onClick={model.load}>
                                         {text.retry}
                                     </button>
-                                </div>
+                                </>
                             )}
                             {command.kind === "ready" && (
                                 <>
