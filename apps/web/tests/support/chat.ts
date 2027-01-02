@@ -511,9 +511,11 @@ export async function signIn(call: Call, name: string, pass: string) {
         password: pass,
     });
     assert.equal(r.status, 200);
-    const raw = r.headers.get("set-cookie") ?? "";
-    assert.match(raw, /HttpOnly; SameSite=Strict/);
-    return { name: z.object({ name: z.string() }).parse(await r.json()).name, cookie: raw.split(";")[0] ?? "" };
+    const [cookie = "", ...attributes] = (r.headers.get("set-cookie") ?? "").split(/;\s*/);
+    for (const flag of ["Secure", "HttpOnly", "SameSite=Strict", "Path=/"]) {
+        assert.ok(attributes.includes(flag));
+    }
+    return { name: z.object({ name: z.string() }).parse(await r.json()).name, cookie, attributes };
 }
 export function setup(t: TestContext, management = manager) {
     const peer = new Gateway();

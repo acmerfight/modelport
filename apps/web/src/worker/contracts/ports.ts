@@ -44,7 +44,7 @@ export type Store = {
 
     readonly login: (email: string) => Promise<Login | null>;
     readonly replacePassword: (user: Login, password: string, actor: Actor) => Promise<boolean>;
-    readonly open: (login: Login, token: string, stamp: string) => Promise<boolean>;
+    readonly open: (login: Login, token: string, stamp: string, expiresAt: number) => Promise<boolean>;
     readonly auth: (token: string, stamp: string) => Promise<Actor | null>;
     readonly close: (token: string) => Promise<void>;
     readonly members: (actor: Actor) => Promise<readonly Member[]>;
