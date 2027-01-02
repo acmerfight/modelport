@@ -93,8 +93,9 @@ type MemberProps = {
     readonly update: (user: MemberData, operation: MemberAction) => void;
     readonly toggleKey: (name: string) => void;
     readonly toggleBalance: (name: string) => void;
+    readonly entry: (node: HTMLButtonElement | null) => void;
 };
-function Member({ user, busy, details, update, toggleBalance, toggleKey }: MemberProps) {
+function Member({ user, busy, details, update, toggleBalance, toggleKey, entry }: MemberProps) {
     const { keys } = user;
     const label = user.email;
     return (
@@ -120,6 +121,7 @@ function Member({ user, busy, details, update, toggleBalance, toggleKey }: Membe
                     label={zh.memberActions(label)}
                     className="icon"
                     disabled={busy}
+                    trigger={entry}
                     items={[
                         ...(user.active
                             ? [
@@ -167,6 +169,21 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
     const { verify } = actions;
     const address = useRef<HTMLInputElement>(null);
     const { confirm, dialog } = useConfirmation();
+    // 提交时按钮停用，列表也会重新载入，浏览器留不住焦点。结果处理完后回到发起操作的位置。
+    const invite = useRef<HTMLButtonElement>(null);
+    const entries = useRef(new Map<string, HTMLButtonElement>());
+    const origin = useRef<{ readonly member: string | undefined }>(undefined);
+    useEffect(() => {
+        if (!origin.current || busy || receipt || !users) {
+            return;
+        }
+        const { member } = origin.current;
+        origin.current = undefined;
+        if (document.activeElement === document.body) {
+            const target = member === undefined ? invite.current : entries.current.get(member);
+            target?.focus({ preventScroll: true });
+        }
+    }, [busy, receipt, users]);
     const feedback = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (error || info) {
@@ -212,6 +229,7 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
                         onSubmit={(e) => {
                             e.preventDefault();
                             const form = e.currentTarget;
+                            origin.current = { member: undefined };
                             actions.create(new FormData(form), () => form.reset());
                         }}
                     >
@@ -275,7 +293,7 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
                             />
                             {zh.verified}
                         </label>
-                        <button className="solid" disabled={busy} type="submit">
+                        <button className="solid" ref={invite} disabled={busy} type="submit">
                             <Plus />
                             {link ? zh.linkExisting : zh.issue}
                         </button>
@@ -316,10 +334,23 @@ export function Admin({ name, profile, data, suspended, actions, balance }: Prop
                                         toggleBalance={actions.toggleBalance}
                                         toggleKey={actions.toggleKey}
                                         busy={busy}
+                                        entry={(node) => {
+                                            if (node) {
+                                                entries.current.set(u.name, node);
+                                            } else {
+                                                entries.current.delete(u.name);
+                                            }
+                                        }}
                                         update={(user, operation) => {
                                             const decision = actions.update(user, operation);
                                             if (decision) {
-                                                confirm(decision);
+                                                confirm({
+                                                    ...decision,
+                                                    apply: () => {
+                                                        origin.current = { member: user.name };
+                                                        decision.apply();
+                                                    },
+                                                });
                                             }
                                         }}
                                     />

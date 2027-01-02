@@ -33,7 +33,7 @@ scenario(
         assert.match(markup, /\(<a [^>]*>2<\/a>\)/);
         assert.match(markup, />\[1\]<\/a>/);
         assert.match(markup, /href="https:\/\/example.org\/beijing"[^>]*>weather<\/a>/);
-        assert.doesNotMatch(markup, /javascript:|<img|evil.invalid/);
+        assert.doesNotMatch(markup, /javascript:|<img|href="https:\/\/evil.invalid/);
         const path = "/images/" + picture.image;
         const image = await call(a, path);
         assert.equal(image.headers.get("content-type"), "image/jpeg");
@@ -45,6 +45,45 @@ scenario(
         assert.equal(peer.used(second), 0);
         assert.equal((await call(a, "/chats/" + id, undefined, {}, "DELETE")).status, 204);
         assert.equal((await call(a, path)).status, 404);
+    },
+);
+scenario(
+    "Given a reply with addresses outside its sources, When reopening it, Then every address is readable as text and only verified sources can be opened",
+    async (t) => {
+        const { call, admin, create, peer } = setup(t);
+        const member = await create(await admin(), "alice", first);
+        const id = crypto.randomUUID();
+        const verified = "https://example.org/verified";
+        const text = [
+            "www.auto.example.org, [Tutorial](https://docs.example.org/zh/3/?page=2#start), **[Bold](http://plain.example.org/a)**, [Team](mailto:team@example.org)",
+            `[Verified](${verified}), <https://auto.example.org/x>, [same.example.org/](https://same.example.org)`,
+            "![Harbor](https://images.example.org/a.png), [Script](javascript:alert(1)), [Section](#notes)",
+        ].join("\n\n");
+        const citation = { type: "url_citation", url: verified, title: "Verified", start_index: 0, end_index: 1 };
+        peer.replyBody = { chunks: [text], output: [action, responseMessage(text, [citation])] };
+        assert.match(
+            await (await call(member, "/chats", { id, revision: 0, text: "links", mode: "search" })).text(),
+            /"done"/,
+        );
+        const [turn] = history.parse(await (await call(member, "/chats/" + id)).json());
+        assert.ok(turn);
+        const html = renderToStaticMarkup(renderAnswer(turn.answer, turn.sources, [], turn.references));
+        const visible = html.replace(/<[^>]*>/g, "");
+        for (const words of [
+            "www.auto.example.org, Tutorial" + zh.linkAddress("docs.example.org/zh/3/?page=2#start"),
+            "Bold" + zh.linkAddress("http://plain.example.org/a"),
+            "Team" + zh.linkAddress("team@example.org"),
+            "Harbor" + zh.linkAddress("images.example.org/a.png"),
+            "Verified, https://auto.example.org/x, same.example.org/\n",
+            "Script, Section",
+        ]) {
+            assert.ok(visible.includes(words), words);
+        }
+        assert.deepEqual(
+            [...html.matchAll(/(?:href|src)="([^"]*)"/g)].map((match) => match[1]),
+            [verified],
+        );
+        assert.doesNotMatch(html, /javascript:|<img/);
     },
 );
 scenario(

@@ -819,7 +819,8 @@ scenario(
         assert.ok(html.includes(`<code>${example}</code>`));
         assert.ok(html.includes(`aria-label="${zh.taskDone}"`));
         assert.ok(html.includes(`aria-label="${zh.taskPending}"`));
-        assert.doesNotMatch(html, /<input|<img|example.invalid/);
+        assert.ok(html.includes("photo"));
+        assert.doesNotMatch(html, /<input|<img|(?:href|src)=/);
     },
 );
 

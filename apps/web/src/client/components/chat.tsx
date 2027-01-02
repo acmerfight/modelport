@@ -138,16 +138,18 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
             field.current?.focus();
         }
     }, []);
+    // 操作让按钮消失后，焦点落到输入框。触屏改用列表按钮，避免弹出键盘。
+    const settleFocus = useCallback(() => {
+        (precise.matches ? field : panelButton).current?.focus({ preventScroll: true });
+    }, []);
     // 焦点在撤销按钮上时提示到期，焦点回到输入框，不会丢失。
     const undoing = useRef(false);
     useEffect(() => {
         if (!data.removal && undoing.current) {
             undoing.current = false;
-            if (precise.matches) {
-                field.current?.focus({ preventScroll: true });
-            }
+            settleFocus();
         }
-    }, [data.removal]);
+    }, [data.removal, settleFocus]);
     const { newChat, collapse } = actions;
     const [drag, over] = useState(false);
     const { add: attach } = actions;
@@ -231,6 +233,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
         if (!seek && !compact.matches) {
             field.current?.focus();
         }
+        return seek;
     }
     async function open(target: string) {
         const turns = await actions.open(target);
@@ -241,11 +244,12 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
     function remove() {
         actions.remove();
         focused([]);
+        settleFocus();
     }
     async function undo() {
         const turns = await actions.undo();
-        if (turns) {
-            focused(turns);
+        if (turns && !focused(turns)) {
+            settleFocus();
         }
     }
     function togglePanel() {

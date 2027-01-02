@@ -13,6 +13,7 @@ export const zh = {
     generating: (title: string) => "生成中 · " + title,
     sources: "引用来源",
     references: "参考资料",
+    linkAddress: (address: string) => `（${address}）`,
     referenceCount: (count: number) => `${count} 条参考资料`,
     sourceCount: (count: number) => `${count} 个来源`,
     generated: "生成的图片",

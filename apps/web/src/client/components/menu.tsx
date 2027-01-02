@@ -1,6 +1,6 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { Menu } from "@base-ui/react/menu";
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, useRef } from "react";
 
 type Item = {
     readonly label: string;
@@ -18,7 +18,7 @@ type Props = {
     readonly side?: "top" | "bottom";
     readonly align?: "start" | "end";
     readonly disabled?: boolean;
-    readonly trigger?: Ref<HTMLButtonElement>;
+    readonly trigger?: (entry: HTMLButtonElement | null) => void;
     readonly onOpen?: () => void;
     readonly children: ReactNode;
 };
@@ -34,9 +34,19 @@ export function ActionMenu({
     onOpen,
     children,
 }: Props) {
+    const entry = useRef<HTMLButtonElement>(null);
     return (
         <Menu.Root modal={false} onOpenChange={(open) => open && onOpen?.()}>
-            <Menu.Trigger ref={trigger} className={className} aria-label={label} title={label} disabled={disabled}>
+            <Menu.Trigger
+                ref={(node: HTMLButtonElement | null) => {
+                    entry.current = node;
+                    trigger?.(node);
+                }}
+                className={className}
+                aria-label={label}
+                title={label}
+                disabled={disabled}
+            >
                 {children}
             </Menu.Trigger>
             <CSPProvider disableStyleElements>
@@ -56,7 +66,13 @@ export function ActionMenu({
                                     closeOnClick={!item.stay}
                                     className={item.danger ? "choiceOption danger" : "choiceOption"}
                                     disabled={item.disabled}
-                                    onClick={item.run}
+                                    onClick={() => {
+                                        // 菜单项随后卸载。先把焦点交还入口，接着打开的弹窗关闭时才能回到这里。
+                                        if (!item.stay) {
+                                            entry.current?.focus({ preventScroll: true });
+                                        }
+                                        item.run();
+                                    }}
                                 >
                                     {item.icon}
                                     {item.label}
