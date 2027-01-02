@@ -2013,6 +2013,19 @@ aside nav a[aria-current="page"] {
         margin: 8px auto;
     }
 }
+/* 放大到 400% 时，固定的顶栏和输入区会占满视口。让主区整体滚动，阅读区占满一屏，底部露出输入框。 */
+@media (max-height: 320px) {
+    .chat:not(.empty) main {
+        overflow-y: auto;
+    }
+    .chat:not(.empty) main > * {
+        flex: none;
+    }
+    .chat .scroll {
+        height: calc(100dvh - 72px);
+        overscroll-behavior: auto;
+    }
+}
 .compose:has(> .latest) {
     padding-top: var(--control-size);
 }
@@ -2345,6 +2358,9 @@ input[hidden] {
 .prose a:hover {
     color: var(--ink);
     text-decoration-color: currentColor;
+}
+.address {
+    color: var(--muted);
 }
 .prose hr {
     border: 0;

@@ -83,6 +83,10 @@ export function useTranscript(
     useLayoutEffect(() => {
         const previous = shown.current;
         shown.current = { id, asked };
+        // 视口很矮时输入区排在阅读区下方。打开对话或发送后，先把阅读区带回视口。
+        if (previous?.id !== id || (asked !== undefined && asked !== previous.asked)) {
+            log.current?.scrollIntoView({ block: "end" });
+        }
         if (previous?.id !== id) {
             // 打开对话时回到上次读到的位置。定位搜索结果时由命中内容决定。
             if (!match) {
@@ -137,6 +141,7 @@ export function useTranscript(
         anchor.current = { end: 0, top: "latest" };
         setAway(false);
         align();
+        log.current?.scrollIntoView({ block: "end" });
     }
     // 发送后把问题放在视口顶部，从回答开头读起。下一次布局时再测量实际位置。
     function begin(seq: number) {

@@ -25,12 +25,10 @@ function Password({
     profile,
     dirty,
     dialog,
-    trigger,
 }: {
     readonly profile: Profile;
     readonly dirty: boolean;
     readonly dialog: RefObject<HTMLDialogElement | null>;
-    readonly trigger: RefObject<HTMLButtonElement | null>;
 }) {
     const { passwordError: error, submitting: busy, clearPassword } = profile;
     return (
@@ -41,7 +39,6 @@ function Password({
             onClose={(e) => {
                 clearPassword();
                 e.currentTarget.querySelector("form")?.reset();
-                trigger.current?.focus();
             }}
         >
             <h2>{zh.changePassword}</h2>
@@ -101,7 +98,6 @@ export function Logout({
 }) {
     const { logout, logoutError: error } = profile;
     const passwordDialog = useRef<HTMLDialogElement>(null);
-    const trigger = useRef<HTMLButtonElement>(null);
     const at = label.lastIndexOf("@");
     const identity = (
         <>
@@ -130,7 +126,6 @@ export function Logout({
                         className="identity accountMenu"
                         side="top"
                         align="start"
-                        trigger={trigger}
                         disabled={profile.submitting}
                         items={[
                             {
@@ -144,7 +139,7 @@ export function Logout({
                         {identity}
                         <ChevronsUpDown />
                     </ActionMenu>
-                    <Password profile={profile} dirty={dirty} dialog={passwordDialog} trigger={trigger} />
+                    <Password profile={profile} dirty={dirty} dialog={passwordDialog} />
                 </>
             ) : (
                 <div className="row">

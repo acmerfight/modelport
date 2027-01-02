@@ -1,6 +1,6 @@
 import remarkMath from "@ziloen/remark-math";
 import { Square, SquareCheck } from "lucide-react";
-import { createElement, memo, type ReactNode, useDeferredValue, useRef } from "react";
+import { createElement, Fragment, memo, type ReactNode, useDeferredValue, useRef } from "react";
 import Markdown from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkGfm from "remark-gfm";
@@ -96,12 +96,35 @@ export function copyConversation(title: string, turns: readonly Turn[]) {
     return ["# " + title, ...parts].join("\n\n");
 }
 
+const plain = (address: string) => address.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+
+// 未核实的地址只显示为文字，不能点击，也不会加载图片。
+function withAddress(label: ReactNode, href: string | undefined) {
+    const url = href ? URL.parse(href) : null;
+    if (!url || !["https:", "http:", "mailto:"].includes(url.protocol)) {
+        return label;
+    }
+    // 路径末尾的斜杠可能影响打开结果，只省略纯域名后的斜杠。
+    const address =
+        url.protocol === "mailto:" ? url.pathname : url.href.replace(/^https:\/\//, "").replace(/^([^/]+)\/$/, "$1");
+    if (typeof label === "string" && plain(label.trim()) === plain(address)) {
+        return label;
+    }
+    return createElement(
+        Fragment,
+        null,
+        label,
+        createElement("span", { className: "address" }, zh.linkAddress(address)),
+    );
+}
+
+type Preview = { readonly unfinished: boolean };
 export function renderAnswer(
     answer: string,
     sources: readonly Source[] = [],
     citations: readonly Citation[] = [],
     references: readonly Source[] = [],
-    unfinished = false,
+    preview?: Preview,
 ) {
     return createElement(
         Markdown,
@@ -111,7 +134,8 @@ export function renderAnswer(
             unwrapDisallowed: true,
             rehypePlugins: citations.length ? [citationLinks(answer, sources, citations)] : [],
             components: {
-                pre: ({ node, children }) => createElement(CodeBlock, { node, unfinished }, children),
+                pre: ({ node, children }) =>
+                    createElement(CodeBlock, { node, unfinished: preview?.unfinished ?? false }, children),
                 code: InlineCode,
                 input: ({ checked }) =>
                     createElement(checked ? SquareCheck : Square, {
@@ -120,13 +144,15 @@ export function renderAnswer(
                         "aria-label": checked ? zh.taskDone : zh.taskPending,
                     }),
                 table: Table,
+                img: ({ alt, src }) => (preview ? alt : withAddress(alt, src)),
                 a: ({ href, children, node }) => {
                     const index = href ? sources.findIndex((s) => sourceIdentity(s.url) === sourceIdentity(href)) : -1;
                     const source =
                         sources[index] ??
                         references.find((s) => href && sourceIdentity(s.url) === sourceIdentity(href));
                     if (!source) {
-                        return children;
+                        // 预览时还没有来源列表，无法判断地址是否已核实，等完成后再补。
+                        return preview ? children : withAddress(children, href);
                     }
                     const host = new URL(source.url).hostname;
                     // 保留正文里的地名等语义，域名式脚注按实际来源编号，避免把链接文字误当成目标地址。
@@ -156,6 +182,7 @@ export function renderAnswer(
             },
             allowedElements: [
                 "a",
+                "img",
                 "p",
                 "strong",
                 "em",
@@ -204,11 +231,11 @@ const Block = memo(function Block({ text, unfinished }: { readonly text: string;
             : text;
     // remend 补上的公式结束符只供解析，不能把半截 LaTeX 当成完整公式。
     const openMath = value.endsWith("$$") && !text.trimEnd().endsWith("$$");
-    return renderAnswer(value, [], [], [], openFence || openMath);
+    return renderAnswer(value, [], [], [], { unfinished: openFence || openMath });
 });
 
 // 分块只用于预览。最终引用位置相对于完整原文，不能用分块后的偏移量。
-const Preview = memo(function Preview({ text }: { readonly text: string }) {
+const LiveAnswer = memo(function LiveAnswer({ text }: { readonly text: string }) {
     const blocks = parseMarkdownIntoBlocks(text);
     let offset = 0;
     const preview: ReactNode[] = [];
@@ -222,5 +249,5 @@ const Preview = memo(function Preview({ text }: { readonly text: string }) {
 });
 
 export function StreamingAnswer({ text }: { readonly text: string }) {
-    return createElement(Preview, { text: useDeferredValue(text) });
+    return createElement(LiveAnswer, { text: useDeferredValue(text) });
 }
