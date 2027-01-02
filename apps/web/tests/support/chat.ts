@@ -263,11 +263,13 @@ class Gateway {
                           {
                               id: "test-model",
                               hosted_tools: ["web_search", "image_generation"],
+                              input: ["text"],
                               reasoning_efforts: this.efforts,
                               default_effort: "medium",
                           },
                           {
                               id: "vision",
+                              input: ["text", "image"],
                               reasoning_efforts: ["low", "high", "max", "ultra", "persistent"],
                               default_effort: "low",
                           },
@@ -367,6 +369,11 @@ class Gateway {
             );
             assert.match(data.instructions, /earlier attachments are unavailable/i);
             assert.match(data.instructions, /reattach/i);
+        }
+        if (latest === "look at the files again") {
+            assert.doesNotMatch(data.instructions, /attachments are unavailable/i);
+            assert.ok(Array.isArray(message));
+            assert.deepEqual(message.at(-1), { type: "input_text", text: "describe" });
         }
         const prompt = Array.isArray(latest) ? latest.at(-1) : undefined;
         const describe = prompt?.type === "input_text" && prompt.text === "describe drawing";

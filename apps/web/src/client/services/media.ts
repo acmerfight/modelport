@@ -3,6 +3,19 @@ import { type Attachment, attachments } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import { MediaError, speechTimeout } from "./media-error.ts";
 
+// 只供页面显示，不随附件发送。
+export type Detail =
+    | { readonly kind: "image"; readonly width: number; readonly height: number }
+    | { readonly kind: "pages"; readonly count: number }
+    | { readonly kind: "timed"; readonly seconds: number }
+    | { readonly kind: "text" };
+export type Prepared = { readonly file: Attachment; readonly detail: Detail; readonly size: number };
+// 编码只算一次。图片可达数 MB，不能在每次输入时重算。
+export const measured = (file: Attachment, detail: Detail): Prepared => ({
+    file,
+    detail,
+    size: JSON.stringify(file).length,
+});
 function canvas(width: number, height: number, limit: number) {
     if (!width || !height || width * height > 50000000) {
         throw new MediaError("cannotRead");
@@ -22,7 +35,7 @@ function canvas(width: number, height: number, limit: number) {
 function picture(source: CanvasImageSource, w: number, h: number, limit: number) {
     const { c, ctx } = canvas(w, h, limit);
     ctx.drawImage(source, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.82);
+    return { url: c.toDataURL("image/jpeg", 0.82), width: c.width, height: c.height };
 }
 async function image(file: File, signal: AbortSignal) {
     const bitmap = await createImageBitmap(file);
@@ -84,7 +97,7 @@ async function pdf(file: File, signal: AbortSignal) {
             }
             page.cleanup();
         }
-        return { images, text: text.join("\n") };
+        return { images, text: text.join("\n"), count: doc.numPages };
     } finally {
         signal.removeEventListener("abort", destroy);
         await (disposal ?? job.destroy());
@@ -227,10 +240,10 @@ async function inspect(file: File, video: boolean, signal: AbortSignal) {
                 const at = framesReady(v, "seeked", signal);
                 v.currentTime = v.duration * ((i + 0.5) / n);
                 await at;
-                images.push(picture(v, v.videoWidth, v.videoHeight, 768));
+                images.push(picture(v, v.videoWidth, v.videoHeight, 768).url);
             }
         }
-        return images;
+        return { images, seconds: v.duration };
     } finally {
         v.removeAttribute("src");
         v.load();
@@ -280,7 +293,7 @@ async function speech(file: File, video: boolean, signal: AbortSignal) {
         worker.terminate();
     }
 }
-export async function prepare(file: File, parent: AbortSignal, progress: (text: string) => void): Promise<Attachment> {
+export async function prepare(file: File, parent: AbortSignal, progress: (text: string) => void): Promise<Prepared> {
     const signal = AbortSignal.any([parent, AbortSignal.timeout(speechTimeout + 30000)]);
     signal.throwIfAborted();
     // Native codecs can finish after cancellation. Release the caller immediately and discard late output.
@@ -300,7 +313,7 @@ export async function prepare(file: File, parent: AbortSignal, progress: (text: 
         signal.removeEventListener("abort", cancel);
     }
 }
-async function decode(file: File, signal: AbortSignal, progress: (text: string) => void): Promise<Attachment> {
+async function decode(file: File, signal: AbortSignal, progress: (text: string) => void): Promise<Prepared> {
     const name = file.name,
         ext = name.split(".").pop()?.toLowerCase() ?? "";
     if (!file.size || file.size > 25 * 1024 * 1024 || name.length > 150) {
@@ -312,12 +325,17 @@ async function decode(file: File, signal: AbortSignal, progress: (text: string) 
     progress(zh.reading);
     let kind: Attachment["kind"] = "document",
         text = "",
-        images: string[] = [];
+        images: string[] = [],
+        detail: Detail = { kind: "text" };
     if (["jpg", "jpeg", "png", "webp", "gif"].includes(ext)) {
         kind = "image";
-        images = [await image(file, signal)];
+        const { url, ...extent } = await image(file, signal);
+        images = [url];
+        detail = { kind: "image", ...extent };
     } else if (ext === "pdf") {
-        ({ text, images } = await pdf(file, signal));
+        const pages = await pdf(file, signal);
+        ({ text, images } = pages);
+        detail = { kind: "pages", count: pages.count };
     } else if (["docx", "xlsx", "pptx"].includes(ext)) {
         text = await office(file, ext, signal);
     } else if (["txt", "csv", "json", "md", "tsv"].includes(ext)) {
@@ -331,7 +349,9 @@ async function decode(file: File, signal: AbortSignal, progress: (text: string) 
     } else {
         const video = ["mp4", "mov", "webm", "m4v"].includes(ext);
         kind = video ? "video" : "audio";
-        images = await inspect(file, video, signal);
+        const clip = await inspect(file, video, signal);
+        images = clip.images;
+        detail = { kind: "timed", seconds: clip.seconds };
         progress(zh.transcribing);
         text = await speech(file, video, signal);
         if (!video && !text) {
@@ -342,9 +362,9 @@ async function decode(file: File, signal: AbortSignal, progress: (text: string) 
     if (!text && !images.length) {
         throw new MediaError("cannotRead");
     }
-    const result = { name, kind, text, images };
-    if (!attachments.safeParse([result]).success) {
+    const [result] = attachments.safeParse([{ name, kind, text, images }]).data ?? [];
+    if (!result) {
         throw new MediaError("fileLimit");
     }
-    return result;
+    return measured(result, detail);
 }

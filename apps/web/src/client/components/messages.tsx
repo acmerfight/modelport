@@ -1,56 +1,15 @@
-import {
-    ArrowUpRight,
-    BookOpen,
-    ChevronDown,
-    Download,
-    FileText,
-    Film,
-    MessageCircle,
-    Music2,
-    Pencil,
-    Image as Photo,
-    RotateCcw,
-    X,
-} from "lucide-react";
+import { ArrowUpRight, BookOpen, ChevronDown, Download, MessageCircle, Pencil, RotateCcw, X } from "lucide-react";
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { Attachment, Source, Turn } from "../../shared/contracts/api.ts";
+import type { Source, Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import type { ImageChoice } from "../view-models/draft.ts";
+import type { Upload } from "../view-models/uploads.ts";
 import { copyAnswer, renderAnswer, StreamingAnswer } from "./answer.ts";
+import { SentFiles } from "./attachments.tsx";
 import { modelLabel, Warning } from "./common.tsx";
 import { CopyAction } from "./copy.ts";
 import { useSelected } from "./utils/use-selected.ts";
 
-export function FileChip({
-    file,
-    remove,
-}: {
-    readonly file: Pick<Attachment, "name" | "kind"> | Attachment;
-    readonly remove?: () => void;
-}) {
-    const Thumb = { image: Photo, video: Film, audio: Music2, document: FileText }[file.kind];
-    const thumb = "images" in file ? file.images[0] : undefined;
-    const detail =
-        "text" in file && file.kind === "video"
-            ? file.images.length + " " + zh.frames + " · " + (file.text ? zh.audio : zh.silent)
-            : file.kind === "audio"
-              ? zh.audio
-              : "";
-    return (
-        <span className="chip">
-            {thumb ? <img alt="" src={thumb} /> : <Thumb />}
-            <span>
-                <b>{file.name}</b>
-                {detail && <small>{detail}</small>}
-            </span>
-            {remove && (
-                <button className="icon" aria-label={zh.removeFile + " " + file.name} onClick={remove} type="button">
-                    <X />
-                </button>
-            )}
-        </span>
-    );
-}
 // 中文按一个字、其他字符按半个字估算。超过约八行的提问先收起，发送后能直接看到回答。
 function isLong(text: string) {
     const width = Array.from(text).reduce((sum, letter) => sum + (letter.charCodeAt(0) > 255 ? 1 : 0.5), 0);
@@ -254,6 +213,7 @@ function Elapsed({ since }: { readonly since: number }) {
 export const Messages = memo(function Messages({
     image,
     turn,
+    uploads,
     streaming = false,
     showModel = false,
     activity,
@@ -265,6 +225,7 @@ export const Messages = memo(function Messages({
     onRegenerate,
 }: ImageActions & {
     readonly turn: Turn;
+    readonly uploads: readonly Upload[] | undefined;
     readonly streaming?: boolean;
     readonly showModel?: boolean;
     readonly activity?: string | undefined;
@@ -286,11 +247,7 @@ export const Messages = memo(function Messages({
     return (
         <article className={fresh ? "exchange fresh" : "exchange"}>
             <h2 className="spoken">{zh.asked}</h2>
-            <div className="uploads">
-                {turn.files?.map((f) => (
-                    <FileChip key={f.name} file={f} />
-                ))}
-            </div>
+            <SentFiles files={turn.files ?? []} uploads={uploads} />
             <div className="asked">
                 {onRevise && (
                     <button type="button" className="icon" aria-label={zh.revise} title={zh.revise} onClick={onRevise}>

@@ -441,6 +441,7 @@ export function Chat({ data, threads, profile, label, planRequest, actions }: Pr
                                         image={actions.image}
                                         key={id + "-" + turn.seq}
                                         turn={turn}
+                                        uploads={turn === pending ? data.sending : data.uploads.get(turn.seq)?.items}
                                         streaming={turn === pending}
                                         activity={turn === pending ? activity : undefined}
                                         since={turn === pending ? data.since : undefined}

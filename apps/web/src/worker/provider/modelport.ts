@@ -1,11 +1,23 @@
 import { attemptHeader, deliveryPath, deliveryResponseLimit, managementPath } from "@modelport/contracts";
 import { z } from "zod";
-import { effort, grant, hostedTool, modelDetails, models, usage } from "../../shared/contracts/api.ts";
+import { type Attachment, effort, grant, hostedTool, modelDetails, models, usage } from "../../shared/contracts/api.ts";
 import type { Provider } from "../contracts/ports.ts";
 import { Fault } from "../domain/error.ts";
 import { titleInstructions, titleModel } from "../domain/title.ts";
 
 import { decodeOutput, responses } from "./responses.ts";
+
+function message(question: string, files: readonly Attachment[] = []) {
+    return files.length
+        ? [
+              ...files.flatMap((f) => [
+                  { type: "input_text", text: JSON.stringify({ attachment: f.name, type: f.kind, content: f.text }) },
+                  ...f.images.map((url) => ({ type: "input_image", image_url: url, detail: "auto" })),
+              ]),
+              { type: "input_text", text: question },
+          ]
+        : question;
+}
 export function modelPort(base: string, request: (r: Request) => Promise<Response>, managementKey?: string): Provider {
     const url = new URL(base);
     if (
@@ -202,6 +214,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                                         z.object({
                                             id: z.string(),
                                             hosted_tools: z.array(z.string()).optional(),
+                                            input: z.array(z.string()).optional(),
                                             reasoning_efforts: z.array(z.string()).max(32),
                                             default_effort: z.string().nullish(),
                                         }),
@@ -213,6 +226,7 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
                 return modelDetails.parse(
                     raw.map((item) => ({
                         id: item.id,
+                        images: item.input?.includes("image"),
                         hosted_tools: item.hosted_tools?.filter((t) => hostedTool.safeParse(t).success),
                         reasoning_efforts: item.reasoning_efforts.filter((level) => effort.safeParse(level).success),
                         default_effort: effort.safeParse(item.default_effort).data ?? null,
@@ -307,22 +321,21 @@ export function modelPort(base: string, request: (r: Request) => Promise<Respons
             }
         },
         async send(key, model, files, turns, question, signal, options) {
-            const { search, image, mode, effort, requestId } = options;
-            const attachmentContext = turns.some((turn) => turn.files?.length)
-                ? " Earlier attachments are unavailable. Only files attached to the current message can be read. If the user needs the original file or details not explicit in the conversation, ask them to reattach it or paste the relevant data instead of guessing."
+            const { search, image, mode, effort, requestId, earlier } = options;
+            const resent = new Map(earlier.map((turn) => [turn.seq, turn.files]));
+            const missing = turns.flatMap(({ seq, files = [] }) => {
+                const sent = new Set(resent.get(seq)?.map((file) => file.name));
+                return files.filter((file) => !sent.has(file.name));
+            });
+            const attachmentContext = missing.length
+                ? (resent.size ? " Some earlier" : " Earlier") +
+                  " attachments are unavailable. Only files included in this request can be read. If the user needs the original file or details not explicit in the conversation, ask them to reattach it or paste the relevant data instead of guessing."
                 : "";
             const past = turns.flatMap((t) => [
-                { role: "user", content: t.question },
+                { role: "user", content: message(t.question, resent.get(t.seq)) },
                 ...(t.answer ? [{ role: "assistant", content: t.answer }] : []),
             ]);
-            const parts = files.flatMap((f) => [
-                { type: "input_text", text: JSON.stringify({ attachment: f.name, type: f.kind, content: f.text }) },
-                ...f.images.map((url) => ({ type: "input_image", image_url: url, detail: "auto" })),
-            ]);
-            const input = [
-                ...past,
-                { role: "user", content: files.length ? [...parts, { type: "input_text", text: question }] : question },
-            ];
+            const input = [...past, { role: "user", content: message(question, files) }];
             const tools = [
                 ...(search ? [{ type: "web_search", external_web_access: true }] : []),
                 ...(image

@@ -1,6 +1,8 @@
-import { type Attachment, type Mode, type ModelDetails, messageLimit, type Turn } from "../../shared/contracts/api.ts";
+import { type Mode, type ModelDetails, messageLimit, type Turn } from "../../shared/contracts/api.ts";
 import { zh } from "../../shared/locale/zh.ts";
 import { toolPolicy } from "../../shared/tools.ts";
+import { carry, type Upload, type Uploads } from "./uploads.ts";
+
 export const suggestions = [
     { kind: "write", title: zh.compose, prompt: zh.writePrompt, hint: zh.pasteDraft },
     { kind: "summary", title: zh.summarize, prompt: zh.sumPrompt, hint: zh.pasteSource },
@@ -11,7 +13,7 @@ export const suggestions = [
 export type ImageChoice = { readonly id: string; readonly mode: "chat" | "image" };
 export type Draft = {
     readonly text: string;
-    readonly draft: readonly { readonly file: Attachment; readonly imageId?: string | undefined }[];
+    readonly draft: readonly Upload[];
     readonly selection: Mode | ImageChoice;
     readonly intent: (typeof suggestions)[number] | undefined;
 };
@@ -21,6 +23,7 @@ export function emptyDraft(): Draft {
 export function describeDraft(
     { text, draft, selection, intent }: Draft,
     rows: readonly Turn[],
+    uploads: Uploads,
     model: ModelDetails | undefined,
     empty: boolean,
 ) {
@@ -34,6 +37,7 @@ export function describeDraft(
               : "auto";
     const tools = model?.hosted_tools;
     const hasFiles = files.length > 0 || rows.some((t) => t.files?.length);
+    const carried = carry(uploads, rows, draft, model?.images !== false);
     const { search, image, unavailable, autoTools } = toolPolicy(tools, tool, hasFiles);
 
     const opening = autoTools && search && image ? zh.prompt : zh.chatHint;
@@ -51,7 +55,10 @@ export function describeDraft(
     return {
         text,
         intent,
-        files,
+        staged: draft,
+        carried,
+        // 刷新前发过的附件已经不在页面里，追问时 AI 看不到。
+        faded: rows.some((t) => t.files?.length && !uploads.has(t.seq)),
         tool,
         tools: { search, image, visible: Boolean(tools?.length || unavailable) },
         unavailable,

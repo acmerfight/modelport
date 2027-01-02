@@ -12,7 +12,18 @@ function locate(log: HTMLElement, term: string, index: number) {
     let count = 0;
     let hit: Range | undefined;
     // 只标记渲染后的正文，不改写 Markdown、代码或剪贴板内容。
-    for (const part of log.querySelectorAll(".question, .prose, .chip b")) {
+    for (const part of log.querySelectorAll<HTMLElement>(".question, .prose, [data-file]")) {
+        // 文件名中间有省略，图片也不显示文件名。命中时定位到整个附件。
+        if (part.dataset["file"] !== undefined) {
+            if (fold(part.dataset["file"]).includes(needle)) {
+                if (count === index) {
+                    hit = document.createRange();
+                    hit.selectNodeContents(part);
+                }
+                count++;
+            }
+            continue;
+        }
         const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
         for (let node = walk.nextNode(); node; node = walk.nextNode()) {
             if (node.parentElement?.closest("button, .diagramHead, .katex-mathml")) {
