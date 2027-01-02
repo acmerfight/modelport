@@ -1,3 +1,6 @@
+#[cfg(windows)]
+pub const PROMPT: &str = "请粘贴 ModelPort API Key，看到星号后按回车验证。留空回车退出。\n> ";
+#[cfg(not(windows))]
 pub const PROMPT: &str = "ModelPort API Key（输入隐藏） ";
 pub const CHECKING: &str = "正在验证 Key、可用模型和图片工具…";
 pub const RETRY: &str = "Key 无效或无权访问。请重新粘贴完整的个人 Key，直接回车可退出。";

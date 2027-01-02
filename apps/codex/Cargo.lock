@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "modelport"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service-keyring-store",
@@ -708,6 +708,7 @@ dependencies = [
  "toml_edit",
  "uuid",
  "windows-native-keyring-store",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

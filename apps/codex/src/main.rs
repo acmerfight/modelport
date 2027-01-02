@@ -28,7 +28,14 @@ fn home() -> Result<PathBuf> {
 
 fn read_key() -> Result<Key> {
     let input = if io::stdin().is_terminal() {
-        rpassword::prompt_password(locale::PROMPT).map_err(|_| "input_unavailable")?
+        let prompt = rpassword::ConfigBuilder::new();
+        // Rust's console stderr writes Unicode. Raw UTF-8 sent to CONOUT$ depends on the code page.
+        #[cfg(windows)]
+        let prompt = prompt
+            .output_writer(io::stderr())
+            .password_feedback_mask('*');
+        rpassword::prompt_password_with_config(locale::PROMPT, prompt.build())
+            .map_err(|_| "input_unavailable")?
     } else {
         let mut buf = String::new();
         io::stdin()
