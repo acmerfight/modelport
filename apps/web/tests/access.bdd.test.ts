@@ -774,6 +774,7 @@ scenario(
         assert.match(html, /<td[^>]*><strong>900<\/strong><\/td>/);
         assert.ok(html.includes(`aria-label="${zh.copyCode}"`));
         assert.ok(html.includes(`aria-label="${zh.copyTable}"`));
+        assert.equal(html.match(/<\/button><span class="spoken" role="status"><\/span>/g)?.length, 2);
         assert.match(html, /<pre tabindex="0"><code[^>]*>City,Seats\nDublin,900\nYork,780/);
     },
 );

@@ -39,6 +39,7 @@ type Work =
           readonly since: number;
           // 输入框里的下一条。回答完成后自动发送，继续编辑或停止就取消。
           readonly queued: boolean;
+          readonly regenerating: boolean;
       };
 type Recovery = "changed" | { readonly question: string; readonly text: string; readonly draft: Draft["draft"] };
 type ChatState = Draft & {
@@ -153,6 +154,7 @@ function describe(desk: Desk, models: ModelState, inactive: string) {
         activity: work.kind === "sending" ? work.activity : "",
         since: work.kind === "sending" ? work.since : undefined,
         queued: queued(chat),
+        regenerating: work.kind === "sending" && work.regenerating,
         queueable: Boolean(pending && allowed && !queued(chat) && pending.seq + 1 < turnLimit && draft.sendable),
         running: all.filter(sending).map((item) => ({ id: item.id, title: named(item) ?? zh.newChat })),
         unsaved: all.some((item) => item.draft.length > 0 || item.work.kind !== "idle"),
@@ -636,7 +638,14 @@ export function createChat(name: string) {
         let completed = false;
         function preview(activity: string) {
             if (!signal.aborted) {
-                const work = { kind: "sending", stop: halt, pending: { ...base, answer }, activity, since } as const;
+                const work = {
+                    kind: "sending",
+                    stop: halt,
+                    pending: { ...base, answer },
+                    activity,
+                    since,
+                    regenerating: replace && !draft,
+                } as const;
                 update(id, (chat) => ({ ...chat, work: { ...work, queued: !frozen && queued(chat) } }));
             }
         }

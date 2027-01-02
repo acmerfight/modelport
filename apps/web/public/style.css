@@ -280,7 +280,7 @@ textarea::placeholder {
 }
 .control,
 .card input:not([type="checkbox"]),
-.secrets input {
+.secrets :where(label) input {
     border: 1px solid var(--field-line);
     border-radius: var(--field-radius);
     background: var(--white);
@@ -291,12 +291,12 @@ textarea::placeholder {
     margin: 8px 0 20px;
 }
 .card input:not([type="checkbox"]),
-.secrets input {
+.secrets :where(label) input {
     padding: 10px 13px;
 }
 .control:focus-within,
 .card input:not([type="checkbox"]):focus,
-.secrets input:focus,
+.secrets :where(label) input:focus,
 .search:focus-within {
     border-color: transparent;
     outline: 2px solid var(--secondary);
@@ -403,6 +403,7 @@ textarea::placeholder {
     grid-row: 1 / span 2;
     border-radius: 14px;
     background: #fbeace url("/headland.webp") center 56% / cover no-repeat;
+    background-image: image-set(url("/headland.avif") type("image/avif"), url("/headland.webp") type("image/webp"));
 }
 .panel {
     display: grid;
@@ -540,7 +541,7 @@ progress::-webkit-progress-value {
 .decision form {
     justify-content: flex-end;
 }
-.decision button {
+.decision :where(:not(.control)) > button {
     border: 1px solid var(--border);
 }
 .decision button[value="apply"] {
@@ -815,9 +816,18 @@ aside nav i {
     background: var(--sun);
 }
 aside nav a[aria-current="page"] {
+    position: relative;
     background: var(--active);
     color: var(--ink);
     font: var(--type-label);
+}
+/* 底色与侧栏很接近，高对比模式还会去掉底色。用边框画竖线，两种情况下都能看出当前对话。 */
+aside nav a[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    inset: 8px auto 8px 0;
+    border-left: 3px solid var(--secondary);
+    border-radius: 2px;
 }
 .chat aside .balance {
     border-top: 1px solid var(--line);
@@ -1698,7 +1708,10 @@ aside nav a[aria-current="page"] {
     }
     .print {
         aspect-ratio: 1.45;
-        background-image: url("/headland-narrow.webp");
+        background-image: image-set(
+            url("/headland-narrow.avif") type("image/avif"),
+            url("/headland-narrow.webp") type("image/webp")
+        );
         max-height: 30svh;
         background-position: center 51%;
         border-radius: 11px;
@@ -1829,6 +1842,17 @@ aside nav a[aria-current="page"] {
     }
     .tableScroll :is(th, td):first-child {
         min-width: 7.25em;
+    }
+    /* 窄屏的表头放不下按钮。把它移到表格下方，横向滚动时仍留在右侧。 */
+    .tableScroll th:last-child {
+        padding-right: 6px;
+        min-width: 5.5em;
+    }
+    .tableScroll :is(.icon, .copyAction) {
+        grid-row: 2;
+        position: sticky;
+        right: 0;
+        justify-self: end;
     }
     .empty .compose {
         padding: clamp(10px, 12dvh - 60px, 42px) 0 clamp(14px, 15dvh - 70px, 55px);
@@ -2134,8 +2158,15 @@ input[hidden] {
 .secrets :where(form label) small {
     margin-left: 4px;
 }
-.decision.secrets input {
+.decision.secrets :where(label) input {
     margin-top: 6px;
+}
+.secrets .control {
+    width: 100%;
+    margin: 0 0 8px;
+}
+.secrets label:has(+ .control) {
+    margin: 0;
 }
 .secrets input[readonly] {
     font-family: var(--mono);
