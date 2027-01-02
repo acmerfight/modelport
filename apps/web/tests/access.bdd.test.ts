@@ -25,13 +25,18 @@ scenario(
         const member = await create(owner, "alice", first);
         const expiry = (attribute: string) => /^(Max-Age|Expires)=/i.test(attribute);
         assert.deepEqual(owner.attributes.filter(expiry), []);
-        assert.deepEqual(member.attributes.filter(expiry), ["Max-Age=604800"]);
+        assert.deepEqual(member.attributes.filter(expiry), ["Max-Age=2592000"]);
         const hour = 3_600_000;
+        const day = 24 * hour;
         clock.tick(8 * hour - 1);
         assert.equal((await call(owner, "/me")).status, 200);
         clock.tick(1);
         assert.equal((await call(owner, "/me")).status, 401);
-        clock.tick((7 * 24 - 8) * hour - 1);
+        clock.tick(7 * day - 8 * hour);
+        const chats = await call(member, "/chats");
+        assert.equal(chats.status, 200);
+        assert.equal(chats.headers.has("set-cookie"), false);
+        clock.tick((30 - 7) * day - 1);
         const restored = await call(member, "/me");
         assert.equal(restored.status, 200);
         assert.equal(restored.headers.has("set-cookie"), false);
@@ -177,10 +182,10 @@ scenario(
         assert.equal(peer.requests, 4);
     },
 );
-scenario("Given an active session, When its lifetime passes, Then authentication must be renewed", async (t, clock) => {
+scenario("Given an idle member, When returning after 30 days, Then sign-in is required", async (t, clock) => {
     const { call, admin, create } = setup(t);
     const a = await create(await admin(), "alice", first);
-    clock.tick(7 * 86400000);
+    clock.tick(30 * 86400000);
     assert.equal((await call(a, "/me")).status, 401);
 });
 scenario(
